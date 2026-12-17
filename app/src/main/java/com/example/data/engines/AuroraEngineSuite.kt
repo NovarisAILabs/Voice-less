@@ -145,7 +145,7 @@ class AuroraEngineSuite(
             match(AuroraEngineId.WEATHER, listOf("weather", "temperature", "forecast"), "Weather query"),
             match(AuroraEngineId.NAVIGATION, listOf("directions", "navigate", "route to", "how do i get"), "Route query"),
             match(AuroraEngineId.MARKET_DATA, listOf("stock", "share price", "bitcoin", "crypto", "exchange rate"), "Market query"),
-            match(AuroraEngineId.CALCULATOR, listOf("calculate", "compute", "what is ", "plus", "minus", "multiplied"), "Calculation query"),
+            match(AuroraEngineId.CALCULATOR, listOf("calculate", "compute", "plus", "minus", "multiplied", "divided by"), "Calculation query"),
             match(AuroraEngineId.TRANSLATION, listOf("translate", "in french", "in yoruba", "in hausa", "in igbo"), "Translation query"),
             match(AuroraEngineId.DEEP_RESEARCH, listOf("research", "sources", "latest on", "compare studies"), "Research query"),
             match(AuroraEngineId.LEARNING, listOf("flashcard", "quiz me", "test me", "study"), "Learning query"),
@@ -168,13 +168,17 @@ class AuroraEngineSuite(
             AuroraEngineId.CALCULATOR -> {
                 val expression = prompt.trim()
                     .replace(Regex("^(calculate|compute)\\s*", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("\\b(multiplied by|times)\\b", RegexOption.IGNORE_CASE), "*")
+                    .replace(Regex("\\b(divided by|over)\\b", RegexOption.IGNORE_CASE), "/")
+                    .replace(Regex("\\bplus\\b", RegexOption.IGNORE_CASE), "+")
+                    .replace(Regex("\\bminus\\b", RegexOption.IGNORE_CASE), "-")
                     .trim()
                 if (expression.isBlank()) EngineResult(false, "Tell me the calculation to solve.")
                 else calculate(expression)
             }
             AuroraEngineId.NAVIGATION -> {
                 val destination = prompt.trim().replace(
-                    Regex("^(please\\s+)?(navigate|directions|route)\\s+(to|for)\\s*", RegexOption.IGNORE_CASE), ""
+                    Regex("^(please\\s+)?(navigate|directions|route)\\s+(to|for)\\s*|^how\\s+do\\s+i\\s+get\\s+to\\s*", RegexOption.IGNORE_CASE), ""
                 ).trim()
                 if (destination.isBlank()) EngineResult(false, "Tell me where you want to go.")
                 else openNavigation(destination)
@@ -188,7 +192,10 @@ class AuroraEngineSuite(
             }
             AuroraEngineId.CONTACT_EXECUTION -> pickContact()
             AuroraEngineId.ALARM_TIMER, AuroraEngineId.DEVICE_CONTROL -> {
-                val request = VoiceActionParser.parseNaturalLanguage(prompt)
+                val normalizedCommand = prompt.trim().replace(
+                    Regex("^set\\s+", RegexOption.IGNORE_CASE), ""
+                )
+                val request = VoiceActionParser.parseNaturalLanguage(normalizedCommand)
                     ?: return null
                 val outcome = device.execute(request)
                 EngineResult(outcome.executed, outcome.spokenMessage, outcome)
