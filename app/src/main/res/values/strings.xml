@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">AURORA</string>
+    <string name="aurora_tile_label">AURORA Overlay</string>
+    <string name="continue_as_guest">Continue as Guest</string>
+    <string name="guest_mode_label">Guest Session</string>
+    <string name="exit_guest_mode">Sign in</string>
+</resources>

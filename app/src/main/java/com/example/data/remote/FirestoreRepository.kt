@@ -1,0 +1,526 @@
+package com.example.data.remote
+
+import android.content.Context
+import android.util.Log
+import androidx.annotation.Keep
+import com.example.R
+import com.example.domain.model.ConversationSummary
+import com.example.domain.model.PluginItem
+import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+enum class OperationType(val value: String) {
+    CREATE("create"),
+    UPDATE("update"),
+    DELETE("delete"),
+    LIST("list"),
+    GET("get"),
+    WRITE("write"),
+}
+
+fun handleFirestoreError(exception: Throwable, operationType: OperationType, path: String?): String {
+    val causes = generateSequence(exception) { it.cause }
+    val rootError = causes.firstOrNull { it is FirebaseFirestoreException }
+        ?: causes.firstOrNull { it !is CancellationException }
+        ?: exception
+
+    val auth = FirebaseAuth.getInstance()
+    val currentUser = auth.currentUser
+
+    val providerInfoList = currentUser?.providerData?.map { provider ->
+        JSONObject().apply {
+            put("providerId", provider.providerId)
+            put("email", provider.email)
+        }
+    } ?: emptyList()
+
+    val authInfoJson = JSONObject().apply {
+        put("userId", currentUser?.uid)
+        put("email", currentUser?.email)
+        put("emailVerified", currentUser?.isEmailVerified)
+        put("tenantId", currentUser?.tenantId)
+        put("providerInfo", JSONArray(providerInfoList))
+    }
+
+    val errorInfoJson = JSONObject().apply {
+        put("error", rootError.message ?: rootError.toString())
+        put("operationType", operationType.value)
+        put("path", path)
+        put("authInfo", authInfoJson)
+    }
+
+    val jsonString = errorInfoJson.toString()
+    Log.e("FirestoreError", "Firestore Error: $jsonString")
+    return jsonString
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreConversation(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val groupLabel: String = "Today",
+    val iconKey: String = "chat",
+    val seedPrompt: String = "",
+    val pinned: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FirestorePlugin(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val name: String = "",
+    val category: String = "",
+    val iconKey: String = "",
+    val description: String = "",
+    val enabled: Boolean = true,
+    val endpointUrl: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreMemory(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+class FirestoreAuroraRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private fun requireUserId(): String {
+        return auth.currentUser?.uid
+            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+    }
+
+    fun observeConversations(userId: String): Flow<List<ConversationSummary>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch." }
+        val path = "users/$uid/conversations"
+        emitAll(
+            db.collection("users").document(uid).collection("conversations")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        FirestoreConversation::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { (it.updatedAt ?: it.createdAt ?: Timestamp(0, 0)).seconds }
+                        .map { doc ->
+                            ConversationSummary(
+                                id = doc.id,
+                                title = doc.title,
+                                groupLabel = doc.groupLabel,
+                                iconKey = doc.iconKey,
+                                seedPrompt = doc.seedPrompt,
+                                pinned = doc.pinned,
+                                updatedAt = (doc.updatedAt ?: doc.createdAt ?: Timestamp.now()).toDate().time
+                            )
+                        }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observePlugins(userId: String): Flow<List<PluginItem>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch." }
+        val path = "users/$uid/plugins"
+        emitAll(
+            db.collection("users").document(uid).collection("plugins")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        FirestorePlugin::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).map { doc ->
+                        PluginItem(
+                            id = doc.id,
+                            name = doc.name,
+                            category = doc.category,
+                            iconKey = doc.iconKey,
+                            description = doc.description,
+                            enabled = doc.enabled,
+                            endpointUrl = doc.endpointUrl
+                        )
+                    }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeMemories(userId: String): Flow<List<FirestoreMemory>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch." }
+        val path = "users/$uid/memories"
+        emitAll(
+            db.collection("users").document(uid).collection("memories")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        FirestoreMemory::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun seedInitialDataIfNeeded(userId: String): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val userDoc = db.collection("users").document(uid)
+
+            val existingConvs = userDoc.collection("conversations").limit(1).get().await()
+            if (existingConvs.isEmpty) {
+                val seedConversations = listOf(
+                    "conv_1" to mapOf(
+                        "userId" to uid,
+                        "title" to "Quantum Flashcards Deck",
+                        "groupLabel" to "Pinned",
+                        "iconKey" to "layers",
+                        "seedPrompt" to "Quiz me with flashcards on quantum mechanics",
+                        "pinned" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    "conv_2" to mapOf(
+                        "userId" to uid,
+                        "title" to "Q1–Q4 Revenue Trend Analysis",
+                        "groupLabel" to "Today",
+                        "iconKey" to "bar_chart",
+                        "seedPrompt" to "Compare Q1–Q4 revenue trends with a chart",
+                        "pinned" to false,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    "conv_3" to mapOf(
+                        "userId" to uid,
+                        "title" to "Benin City to Lagos Route",
+                        "groupLabel" to "Today",
+                        "iconKey" to "navigation",
+                        "seedPrompt" to "Navigate from Benin City to Lagos",
+                        "pinned" to false,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    "conv_4" to mapOf(
+                        "userId" to uid,
+                        "title" to "Series A Pitch Deck Outline",
+                        "groupLabel" to "Yesterday",
+                        "iconKey" to "presentation",
+                        "seedPrompt" to "Draft a 5-slide pitch deck outline",
+                        "pinned" to false,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    "conv_5" to mapOf(
+                        "userId" to uid,
+                        "title" to "Architectural Pavilion Concepts",
+                        "groupLabel" to "Previous 7 days",
+                        "iconKey" to "image",
+                        "seedPrompt" to "/imagine Architectural pavilion concepts",
+                        "pinned" to false,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                seedConversations.forEach { (id, payload) ->
+                    userDoc.collection("conversations").document(id).set(payload).await()
+                }
+            }
+
+            val existingPlugins = userDoc.collection("plugins").limit(1).get().await()
+            if (existingPlugins.isEmpty) {
+                val seedPlugins = listOf(
+                    "web_search" to mapOf(
+                        "userId" to uid,
+                        "name" to "Live Web Search",
+                        "category" to "Research & Web",
+                        "iconKey" to "globe",
+                        "description" to "Real-time search synthesis with cited sources via DuckDuckGo & Wikipedia.",
+                        "enabled" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    "google_maps" to mapOf(
+                        "userId" to uid,
+                        "name" to "Google Maps & Routing",
+                        "category" to "Productivity",
+                        "iconKey" to "globe",
+                        "description" to "Interactive Google Maps viewport with live Nominatim & OSRM route telemetry.",
+                        "enabled" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    "code_sandbox" to mapOf(
+                        "userId" to uid,
+                        "name" to "Code Interpreter",
+                        "category" to "Developer",
+                        "iconKey" to "terminal",
+                        "description" to "Execute data transforms and chart synthesis in an isolated runtime.",
+                        "enabled" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    "android_actions" to mapOf(
+                        "userId" to uid,
+                        "name" to "Android System Assist",
+                        "category" to "Productivity",
+                        "iconKey" to "smartphone",
+                        "description" to "Voice command parsing, ambient overlay widgets, and TTS feedback.",
+                        "enabled" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                seedPlugins.forEach { (id, payload) ->
+                    userDoc.collection("plugins").document(id).set(payload).await()
+                }
+            }
+
+            val existingMemories = userDoc.collection("memories").limit(1).get().await()
+            if (existingMemories.isEmpty) {
+                val seedMemories = listOf(
+                    "mem_1" to "Prefers concise structured explanations with actionable takeaways.",
+                    "mem_2" to "Primary comparison focus: Benin City / Lagos routing & flagship audio hardware.",
+                    "mem_3" to "Uses interactive Canvas artifacts for pitch decks and revenue models."
+                )
+                seedMemories.forEach { (id, text) ->
+                    userDoc.collection("memories").document(id).set(
+                        mapOf(
+                            "userId" to uid,
+                            "text" to text,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recordConversation(userId: String, prompt: String): Result<Unit> {
+        val docId = "conv_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+        val path = "users/$userId/conversations/$docId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val cleanPrompt = prompt.trim().take(500).ifBlank { return Result.success(Unit) }
+            val cleanTitle = cleanPrompt.take(56).ifBlank { "Untitled Thread" }
+            val lower = cleanPrompt.lowercase()
+            val iconKey = when {
+                lower.contains("navigate") || lower.contains("map") || lower.contains("lagos") -> "navigation"
+                lower.contains("flashcard") || lower.contains("quiz") -> "layers"
+                lower.contains("revenue") || lower.contains("chart") -> "bar_chart"
+                lower.contains("slide") || lower.contains("pitch") -> "presentation"
+                lower.contains("imagine") || lower.contains("visual") -> "image"
+                else -> "chat"
+            }
+
+            val payload = mapOf(
+                "userId" to uid,
+                "title" to cleanTitle,
+                "groupLabel" to "Today",
+                "iconKey" to iconKey,
+                "seedPrompt" to cleanPrompt,
+                "pinned" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("users").document(uid).collection("conversations").document(docId)
+                .set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun togglePin(userId: String, conversationId: String, currentPinned: Boolean): Result<Unit> {
+        val path = "users/$userId/conversations/$conversationId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            require(conversationId.isNotBlank()) { "Conversation ID cannot be blank" }
+            db.collection("users").document(uid).collection("conversations").document(conversationId)
+                .update(
+                    mapOf(
+                        "pinned" to !currentPinned,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteConversation(userId: String, conversationId: String): Result<Unit> {
+        val path = "users/$userId/conversations/$conversationId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            require(conversationId.isNotBlank()) { "Conversation ID cannot be blank" }
+            db.collection("users").document(uid).collection("conversations").document(conversationId)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clearHistory(userId: String): Result<Unit> {
+        val path = "users/$userId/conversations"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val snap = db.collection("users").document(uid).collection("conversations").get().await()
+            for (doc in snap.documents) {
+                doc.reference.delete().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun togglePlugin(userId: String, pluginId: String, currentEnabled: Boolean): Result<Unit> {
+        val path = "users/$userId/plugins/$pluginId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            require(pluginId.isNotBlank()) { "Plugin ID cannot be blank" }
+            db.collection("users").document(uid).collection("plugins").document(pluginId)
+                .update(
+                    mapOf(
+                        "enabled" to !currentEnabled,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addCustomMcpPlugin(userId: String, name: String, endpointUrl: String): Result<Unit> {
+        val pluginId = "mcp_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        val path = "users/$userId/plugins/$pluginId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val cleanName = name.trim().take(100)
+            val cleanUrl = endpointUrl.trim().take(300).takeIf { it.isNotBlank() }
+            require(cleanName.isNotEmpty()) { "Plugin name is required" }
+
+            val payload = mapOf(
+                "userId" to uid,
+                "name" to cleanName,
+                "category" to "Developer",
+                "iconKey" to "plug",
+                "description" to "Custom MCP server connected at ${cleanUrl ?: "endpoint"}",
+                "enabled" to true,
+                "endpointUrl" to cleanUrl,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+
+            db.collection("users").document(uid).collection("plugins").document(pluginId)
+                .set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+}

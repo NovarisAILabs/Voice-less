@@ -1,0 +1,188 @@
+package com.example.assistant
+
+import android.Manifest
+import android.app.SearchManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.MainActivity
+import com.example.di.AuroraAppContainer
+import com.example.domain.model.OverlayWidgetKind
+import com.example.firebase.configureAppCheck
+import com.example.ui.AuroraViewModel
+import com.example.ui.auth.authStateFlow
+import com.example.ui.overlay.AuroraAmbientOverlay
+import com.example.ui.theme.AuroraTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+
+/**
+ * Translucent Android Default Assistant / Voice Command System Overlay Activity.
+ * Displays over other apps when invoked via ACTION_ASSIST, ACTION_VOICE_COMMAND,
+ * Quick Settings Tile, Persistent Shade Shortcut, or any AURORA "Overlay" button.
+ */
+class AssistOverlayActivity : ComponentActivity() {
+    private var incomingAssistQuery by mutableStateOf<String?>(null)
+    private var requestedWidgetKind by mutableStateOf<OverlayWidgetKind?>(null)
+    private var launchEpoch by mutableStateOf(0)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+        }
+        configureAppCheck(this, intent)
+        enableEdgeToEdge()
+        captureAssistIntent(intent)
+
+        setContent {
+            val appCtx = applicationContext
+            val container = remember(appCtx) { AuroraAppContainer(appCtx) }
+            val currentUser by remember { Firebase.auth.authStateFlow() }
+                .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
+            val uid = currentUser?.uid
+            key(uid ?: "assist_guest") {
+                val viewModel: AuroraViewModel = viewModel(
+                    key = uid ?: "assist_guest",
+                    factory = AuroraViewModel.factory(appCtx, container, uid)
+                )
+
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                val settings by viewModel.settings.collectAsStateWithLifecycle()
+                val telemetry by viewModel.deviceTelemetry.collectAsStateWithLifecycle()
+                val orbState by viewModel.voiceEngine.orbState.collectAsStateWithLifecycle()
+                val audioLevel by viewModel.voiceEngine.audioLevel.collectAsStateWithLifecycle()
+                val liveTranscript by viewModel.voiceEngine.liveTranscript.collectAsStateWithLifecycle()
+                val statusMessage by viewModel.voiceEngine.statusMessage.collectAsStateWithLifecycle()
+                val voiceCommandState by viewModel.voiceCommandState.collectAsStateWithLifecycle()
+                val isWakeWordListening by viewModel.voiceEngine.isWakeWordListening.collectAsStateWithLifecycle()
+
+                LaunchedEffect(launchEpoch, uid) {
+                    val q = incomingAssistQuery
+                    val requestedWidget = requestedWidgetKind
+                    if (!q.isNullOrBlank()) {
+                        incomingAssistQuery = null
+                        requestedWidgetKind = null
+                        viewModel.handleOverlayQuery(q)
+                    } else {
+                        requestedWidgetKind = null
+                        val hasMic = ContextCompat.checkSelfPermission(
+                            this@AssistOverlayActivity,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        viewModel.openOverlay(
+                            widget = requestedWidget,
+                            startMic = hasMic && requestedWidget == null && !settings.wakeWordEnabled
+                        )
+                    }
+                }
+
+                AuroraTheme(
+                    themeMode = "dark",
+                    largeTextEnabled = settings.largeTextEnabled,
+                    highContrastEnabled = settings.highContrastEnabled
+                ) {
+                    AuroraAmbientOverlay(
+                        overlayState = uiState.overlay,
+                        settings = settings,
+                        telemetry = telemetry,
+                        orbState = orbState,
+                        audioLevel = audioLevel,
+                        liveTranscript = liveTranscript,
+                        statusMessage = statusMessage,
+                        voiceCommandState = voiceCommandState,
+                        isWakeWordListening = isWakeWordListening,
+                        utilityCatalog = viewModel.utilityCatalog,
+                        isPresenterCardPinned = { card ->
+                            viewModel.isPresenterCardPinned(card, settings.pinnedUtilityIds)
+                        },
+                        onClose = {
+                            viewModel.closeOverlay()
+                            finish()
+                        },
+                        onOpenSheet = { viewModel.openOverlaySheet(it) },
+                        onCloseSheet = { viewModel.closeOverlaySheet() },
+                        onNextSlide = { viewModel.nextPresenterCard() },
+                        onPrevSlide = { viewModel.prevPresenterCard() },
+                        onGoToSlide = { viewModel.goToPresenterCard(it) },
+                        onTogglePinPresenterCard = { viewModel.togglePinPresenterCard(it) },
+                        onToggleUtilityPin = { viewModel.toggleUtilityPinned(it) },
+                        onLaunchUtility = { viewModel.launchUtilityTemplate(it) },
+                        onLaunchCustomPinnedCard = { viewModel.launchPinnedCardOnPresenter(it) },
+                        onDismissPresenter = { viewModel.dismissPresenterStage() },
+                        onSelectCity = { viewModel.selectOverlayCity(it) },
+                        onOrbClick = { hasPermission -> viewModel.cycleOrbStateOrListen(hasPermission) },
+                        onStartListening = {
+                            viewModel.voiceEngine.startListening(settings.language, settings.wakeHapticsEnabled)
+                        },
+                        onSubmitQuery = { viewModel.handleOverlayQuery(it) },
+                        onExecuteDeviceAction = { cmd, param ->
+                            viewModel.executeDeviceCommand(cmd, param, speakResult = true)
+                        },
+                        onRefreshLiveData = { viewModel.refreshOverlayLiveDataNow() },
+                        onToggleLargeText = { viewModel.setLargeTextEnabled(it) },
+                        onToggleHighContrast = { viewModel.setHighContrastEnabled(it) },
+                        onToggleAutoRead = { viewModel.setAutoReadResponses(it) },
+                        onToggleWakeHaptics = { viewModel.setWakeHapticsEnabled(it) },
+                        onToggleWakeWord = { enabled, hasPerm ->
+                            viewModel.setWakeWordEnabled(enabled, hasPerm)
+                        },
+                        onToggleQuickOverlayNotif = { viewModel.setQuickOverlayNotificationEnabled(appCtx, it) },
+                        onReadScreenAloud = { viewModel.readActiveScreenAloud(it) },
+                        onTranslateScreen = { viewModel.analyzeOrTranslateScreen(translate = true, clipboardText = it) },
+                        onAnalyzeScreen = { viewModel.analyzeOrTranslateScreen(translate = false, clipboardText = it) },
+                        onOpenAssistantSettings = { viewModel.openAndroidAssistantSettings(this@AssistOverlayActivity) },
+                        onOpenSystemAccessibilitySettings = { viewModel.openAndroidAccessibilitySettings(this@AssistOverlayActivity) },
+                        onHandoffToApp = { prompt ->
+                            viewModel.closeOverlay()
+                            val mainIntent = Intent(this@AssistOverlayActivity, MainActivity::class.java).apply {
+                                if (prompt.isNotBlank()) {
+                                    putExtra(MainActivity.EXTRA_HANDOFF_PROMPT, prompt)
+                                }
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            }
+                            startActivity(mainIntent)
+                            finish()
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureAssistIntent(intent)
+    }
+
+    private fun captureAssistIntent(intent: Intent?) {
+        val query = intent?.getStringExtra(SearchManager.QUERY)
+            ?: intent?.getStringExtra(Intent.EXTRA_TEXT)
+            ?: intent?.getStringExtra(Intent.EXTRA_SUBJECT)
+        val openAccess = intent?.getBooleanExtra(EXTRA_OPEN_ACCESSIBILITY, false) == true
+        val widgetName = intent?.getStringExtra(EXTRA_OVERLAY_WIDGET)
+        val parsedWidget = when {
+            openAccess -> OverlayWidgetKind.ACCESSIBILITY_MENU
+            !widgetName.isNullOrBlank() -> runCatching { OverlayWidgetKind.valueOf(widgetName) }.getOrNull()
+            else -> null
+        }
+        incomingAssistQuery = query?.trim()?.takeIf { it.isNotEmpty() }
+        requestedWidgetKind = parsedWidget
+        launchEpoch++
+    }
+}

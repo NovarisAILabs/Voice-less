@@ -1,0 +1,1214 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.example.domain.model.CanvasArtifact
+import com.example.domain.model.ChatMessage
+import com.example.domain.model.OrbState
+import com.example.ui.components.Aurora3DGlobeCanvas
+import com.example.ui.components.AuroraGoogleMapViewport
+import com.example.ui.components.GenerativeBlockView
+import com.example.ui.components.GlobeCityPin
+import com.example.ui.components.MarkdownRichText
+import com.example.ui.theme.AuroraColors
+import com.example.ui.theme.LocalAuroraColors
+import com.example.ui.theme.MonoTextStyle
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+
+@Composable
+fun ChatWorkspaceScreen(
+    messages: List<ChatMessage>,
+    composerText: String,
+    attachedFiles: List<String>,
+    isStreaming: Boolean,
+    showSlashMenu: Boolean,
+    orbState: OrbState,
+    liveVoiceTranscript: String,
+    deviceTelemetry: com.example.domain.model.DeviceTelemetryState = com.example.domain.model.DeviceTelemetryState(),
+    activeArtifact: CanvasArtifact?,
+    isDrawerOpen: Boolean,
+    isWideScreen: Boolean,
+    onComposerChange: (String) -> Unit,
+    onSendPrompt: (String?) -> Unit,
+    onStopStreaming: () -> Unit,
+    onStarterOverlayClick: () -> Unit,
+    onToggleSlashMenu: () -> Unit,
+    onSelectSlashCommand: (String) -> Unit,
+    onAddAttachment: (String) -> Unit,
+    onRemoveAttachment: (Int) -> Unit,
+    onStartVoiceInput: () -> Unit,
+    onOpenArtifact: (CanvasArtifact) -> Unit,
+    onCloseDrawer: () -> Unit,
+    onRefineSlides: (String) -> Unit,
+    onRegenerate: (String) -> Unit,
+    onSpeakText: (String) -> Unit,
+    onExecuteDeviceAction: (String, String) -> Unit = { _, _ -> },
+    onRefreshLiveCards: (String) -> Unit = {}
+) {
+    val ext = LocalAuroraColors.current
+
+    if (isDrawerOpen && !isWideScreen) {
+        BackHandler(onBack = onCloseDrawer)
+    }
+
+    Row(modifier = Modifier.fillMaxSize()) {
+        // Primary Chat Column
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .background(if (ext.isDark) MaterialTheme.colorScheme.surface else Color.White)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                if (messages.isEmpty()) {
+                    WelcomeScreenContent(
+                        onStarterPrompt = { onSendPrompt(it) },
+                        onLaunchEarthOverlay = onStarterOverlayClick
+                    )
+                } else {
+                    MessageStreamList(
+                        messages = messages,
+                        deviceTelemetry = deviceTelemetry,
+                        onOpenArtifact = onOpenArtifact,
+                        onFollowUpPrompt = { onSendPrompt(it) },
+                        onRegenerate = onRegenerate,
+                        onSpeakText = onSpeakText,
+                        onExecuteDeviceAction = onExecuteDeviceAction,
+                        onRefreshLiveCards = onRefreshLiveCards
+                    )
+                }
+            }
+
+            AnchoredComposerDock(
+                composerText = composerText,
+                attachedFiles = attachedFiles,
+                isStreaming = isStreaming,
+                showSlashMenu = showSlashMenu,
+                isListening = orbState == OrbState.LISTENING,
+                liveVoiceTranscript = liveVoiceTranscript,
+                onComposerChange = onComposerChange,
+                onSendOrStop = {
+                    if (isStreaming) onStopStreaming() else onSendPrompt(null)
+                },
+                onToggleSlashMenu = onToggleSlashMenu,
+                onSelectSlashCommand = onSelectSlashCommand,
+                onAddAttachment = onAddAttachment,
+                onRemoveAttachment = onRemoveAttachment,
+                onStartVoiceInput = onStartVoiceInput
+            )
+        }
+
+        // Wide Screen Split-Screen Canvas Drawer
+        if (isDrawerOpen && activeArtifact != null && isWideScreen) {
+            Box(
+                modifier = Modifier
+                    .weight(0.85f)
+                    .fillMaxHeight()
+            ) {
+                CanvasArtifactDrawer(
+                    artifact = activeArtifact,
+                    onClose = onCloseDrawer,
+                    onRefineSlides = onRefineSlides,
+                    onDeepDivePrompt = {
+                        onCloseDrawer()
+                        onSendPrompt(it)
+                    }
+                )
+            }
+        }
+    }
+
+    // Compact Screen Fullscreen Overlay Canvas Drawer
+    if (isDrawerOpen && activeArtifact != null && !isWideScreen) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = ext.surfaceLow
+        ) {
+            CanvasArtifactDrawer(
+                artifact = activeArtifact,
+                onClose = onCloseDrawer,
+                onRefineSlides = onRefineSlides,
+                onDeepDivePrompt = {
+                    onCloseDrawer()
+                    onSendPrompt(it)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun WelcomeScreenContent(
+    onStarterPrompt: (String) -> Unit,
+    onLaunchEarthOverlay: () -> Unit
+) {
+    val ext = LocalAuroraColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Column(
+            modifier = Modifier.widthIn(max = 680.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = ext.surfaceContainer
+            ) {
+                Box(modifier = Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Public,
+                        contentDescription = "AURORA Emblem",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Text("AURORA", style = MaterialTheme.typography.displayLarge)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "One intelligence platform. Multiple models. Connected tools.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(28.dp))
+
+            val starters = listOf(
+                Triple("Navigate from Benin City to Lagos", "2D/3D Map Preview & AI directions", Icons.Default.Navigation to MaterialTheme.colorScheme.primary),
+                Triple("Explore Earth in 3D & check local weather", "Launch Siri-style Orb Overlay", Icons.Default.Public to ext.success),
+                Triple("Best wireless headphones under $300", "Horizontal Flow Cards & comparison", Icons.Default.Headphones to MaterialTheme.colorScheme.tertiary),
+                Triple("Create 5 flashcards on Human Anatomy", "Interactive 3D flip-card deck", Icons.Default.Layers to MaterialTheme.colorScheme.secondary)
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                starters.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { (title, subtitle, iconPair) ->
+                            val isOverlayTrigger = title.startsWith("Explore Earth")
+                            Surface(
+                                shape = MaterialTheme.shapes.large,
+                                color = ext.surfaceLow,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag(if (isOverlayTrigger) "starter_overlay_earth" else "starter_card")
+                                    .clip(MaterialTheme.shapes.large)
+                                    .clickable {
+                                        if (isOverlayTrigger) onLaunchEarthOverlay() else onStarterPrompt(title)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Icon(iconPair.first, contentDescription = null, tint = iconPair.second, modifier = Modifier.size(18.dp).padding(top = 2.dp))
+                                    Column {
+                                        Text(title, style = MaterialTheme.typography.bodyMedium)
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MessageStreamList(
+    messages: List<ChatMessage>,
+    deviceTelemetry: com.example.domain.model.DeviceTelemetryState,
+    onOpenArtifact: (CanvasArtifact) -> Unit,
+    onFollowUpPrompt: (String) -> Unit,
+    onRegenerate: (String) -> Unit,
+    onSpeakText: (String) -> Unit,
+    onExecuteDeviceAction: (String, String) -> Unit,
+    onRefreshLiveCards: (String) -> Unit
+) {
+    val ext = LocalAuroraColors.current
+    val context = LocalContext.current
+    val listState = rememberLazyListState()
+    val clipboard = LocalClipboardManager.current
+
+    LaunchedEffect(messages.size, messages.lastOrNull()?.text?.length) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(messages, key = { it.id }) { msg ->
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                if (msg.isUser) {
+                    // Subtle right-aligned ChatGPT-style user bubble
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = 768.dp)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(
+                                topStart = 20.dp,
+                                topEnd = 20.dp,
+                                bottomStart = 20.dp,
+                                bottomEnd = 6.dp
+                            ),
+                            color = if (ext.isDark) Color(0xFF2B2E38) else ext.surfaceHigh,
+                            modifier = Modifier.widthIn(max = 520.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {
+                                if (msg.attachments.isNotEmpty()) {
+                                    Text(
+                                        text = msg.attachments.joinToString(" · "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                }
+                                Text(
+                                    text = msg.text,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = 15.5.sp,
+                                        lineHeight = 22.sp
+                                    ),
+                                    color = if (ext.isDark) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Sleek ChatGPT-style edge-to-edge AI response with small avatar, no heavy borders
+                    var routeExpanded by remember(msg.id) { mutableStateOf(false) }
+
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 768.dp)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Small app avatar + subtle label row
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(enabled = !msg.isStreaming && msg.routeInfo != null) {
+                                    routeExpanded = !routeExpanded
+                                }
+                                .padding(vertical = 2.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(AuroraColors.OrbCobalt, AuroraColors.OrbViolet, AuroraColors.OrbCyan)
+                                        )
+                                    )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = "AURORA avatar",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Text(
+                                text = "AURORA",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (msg.routeInfo != null && !msg.isStreaming) {
+                                Text(
+                                    text = "· ${msg.routeInfo.label}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Icon(
+                                    imageVector = if (routeExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Toggle model info",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = routeExpanded && msg.routeInfo != null) {
+                            Text(
+                                text = "Routed via ${msg.routeInfo?.routedVia ?: ""} (${msg.routeInfo?.modelName ?: ""})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 32.dp)
+                            )
+                        }
+
+                        // Hidden Function Call 3D Earth flyTo viewport (animates live while text streams!)
+                        msg.flyTarget?.let { target ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(210.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xFF040814))
+                            ) {
+                                Aurora3DGlobeCanvas(
+                                    modifier = Modifier.fillMaxSize(),
+                                    initialLonRad = (target.lng * Math.PI / 180.0).toFloat(),
+                                    initialLatRad = (target.lat * Math.PI / 180.0).toFloat(),
+                                    flyZoom = target.zoom.toFloat(),
+                                    cities = listOf(
+                                        GlobeCityPin(
+                                            name = target.name,
+                                            lat = target.lat,
+                                            lon = target.lng,
+                                            color = AuroraColors.OrbCyan
+                                        )
+                                    ),
+                                    autoRotate = target.zoom < 3.0
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xCC020617),
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Public,
+                                            contentDescription = null,
+                                            tint = AuroraColors.OrbCyan,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = target.name,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Smooth pulsing thinking dot only before first streamed token arrives
+                        if (msg.isStreaming && msg.text.isEmpty()) {
+                            StreamingPulseIndicator(
+                                label = msg.thinkingLabel.ifBlank { "Thinking" }
+                            )
+                        }
+
+                        // Clean edge-to-edge Markdown response (zero raw ### or **)
+                        if (msg.text.isNotEmpty()) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                MarkdownRichText(
+                                    markdown = msg.text,
+                                    isStreaming = msg.isStreaming,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                if (msg.isStreaming) {
+                                    Spacer(Modifier.height(4.dp))
+                                    StreamingTypingCursor()
+                                }
+                            }
+                        }
+
+                        if (!msg.isStreaming && msg.block != null) {
+                            GenerativeBlockView(
+                                block = msg.block,
+                                telemetry = deviceTelemetry,
+                                onOpenArtifact = onOpenArtifact,
+                                onFollowUpPrompt = onFollowUpPrompt,
+                                onSpeakText = onSpeakText,
+                                onExecuteDeviceAction = onExecuteDeviceAction,
+                                onRefreshLiveCards = { onRefreshLiveCards(msg.id) }
+                            )
+                        }
+
+                        if (!msg.isStreaming && msg.errorMessage != null) {
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.errorContainer
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = msg.errorMessage,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!msg.isStreaming && msg.sources.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                msg.sources.forEach { src ->
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = ext.surfaceContainer,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(CircleShape)
+                                            .clickable(enabled = src.url.isNotBlank()) {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(Intent.ACTION_VIEW, Uri.parse(src.url))
+                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    )
+                                                }
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(Icons.Default.Public, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
+                                            Text(
+                                                text = "${src.domain}: ${src.title}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!msg.isStreaming && msg.followups.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                msg.followups.forEach { q ->
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = ext.surfaceLow,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(CircleShape)
+                                            .clickable { onFollowUpPrompt(q) }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                                            Text(q, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Subtle ChatGPT-style Copy / Replay / Read icon bar underneath
+                        if (!msg.isStreaming && (msg.text.isNotEmpty() || msg.errorMessage != null)) {
+                            var copied by remember(msg.id) { mutableStateOf(false) }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                if (msg.text.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(msg.text))
+                                            copied = true
+                                        },
+                                        modifier = Modifier.testTag("copy_msg_${msg.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
+                                            contentDescription = if (copied) "Copied reply" else "Copy reply",
+                                            tint = if (copied) ext.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onSpeakText(msg.text) },
+                                        modifier = Modifier.testTag("speak_msg_${msg.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                            contentDescription = "Read reply aloud",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onRegenerate(msg.id) },
+                                    modifier = Modifier.testTag("replay_msg_${msg.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = "Regenerate reply",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreamingPulseIndicator(label: String) {
+    val transition = rememberInfiniteTransition(label = "stream_pulse")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+        label = "pulse_alpha"
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(vertical = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = alpha))
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun StreamingTypingCursor() {
+    val transition = rememberInfiniteTransition(label = "typing_cursor")
+    val alpha by transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse),
+        label = "cursor_alpha"
+    )
+    Box(
+        modifier = Modifier
+            .size(9.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = alpha))
+    )
+}
+
+@Composable
+private fun AnchoredComposerDock(
+    composerText: String,
+    attachedFiles: List<String>,
+    isStreaming: Boolean,
+    showSlashMenu: Boolean,
+    isListening: Boolean,
+    liveVoiceTranscript: String,
+    onComposerChange: (String) -> Unit,
+    onSendOrStop: () -> Unit,
+    onToggleSlashMenu: () -> Unit,
+    onSelectSlashCommand: (String) -> Unit,
+    onAddAttachment: (String) -> Unit,
+    onRemoveAttachment: (Int) -> Unit,
+    onStartVoiceInput: () -> Unit
+) {
+    val ext = LocalAuroraColors.current
+    val context = LocalContext.current
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "image_attachment"
+            onAddAttachment(name)
+        }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) onStartVoiceInput()
+    }
+
+    Surface(
+        color = ext.surfaceLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Spacer(Modifier.height(10.dp))
+
+            Box(modifier = Modifier.widthIn(max = 768.dp).fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Slash Command Popover
+                    AnimatedVisibility(visible = showSlashMenu) {
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = ext.surfaceHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shadowElevation = 8.dp,
+                            modifier = Modifier.widthIn(max = 280.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(6.dp)) {
+                                Text(
+                                    text = "Capabilities & tools",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                                listOf(
+                                    Triple("/cards ", "Real-time connected AI cards", Icons.Default.AutoAwesome),
+                                    Triple("/flashcards ", "Interactive study deck", Icons.Default.Layers),
+                                    Triple("/chart ", "Visualize trends & table", Icons.Default.BarChart),
+                                    Triple("/slides ", "Open split-screen deck", Icons.Default.Slideshow),
+                                    Triple("/imagine ", "2×2 Visual Studio grid", Icons.Default.Image)
+                                ).forEach { (cmd, desc, icon) ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(MaterialTheme.shapes.small)
+                                            .clickable { onSelectSlashCommand(cmd) }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        Column {
+                                            Text(cmd.trim(), style = MonoTextStyle)
+                                            Text(desc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Composer Box
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = ext.surfaceLowest,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                            if (attachedFiles.isNotEmpty()) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(bottom = 6.dp)
+                                ) {
+                                    attachedFiles.forEachIndexed { idx, file ->
+                                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(start = 10.dp, end = 2.dp)
+                                            ) {
+                                                Text(file, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                                IconButton(onClick = { onRemoveAttachment(idx) }) {
+                                                    Icon(Icons.Default.Close, contentDescription = "Remove $file", modifier = Modifier.size(14.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                            ) {
+                                if (composerText.isEmpty()) {
+                                    Text(
+                                        text = if (isListening && liveVoiceTranscript.isNotEmpty()) liveVoiceTranscript else "Ask AURORA anything, or type / for tools...",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                BasicTextField(
+                                    value = composerText,
+                                    onValueChange = onComposerChange,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    maxLines = 5,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("composer_input")
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            photoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("attach_button")
+                                    ) {
+                                        Icon(Icons.Default.AttachFile, contentDescription = "Attach media", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    IconButton(
+                                        onClick = onToggleSlashMenu,
+                                        modifier = Modifier.testTag("slash_tools_button")
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = "Open tools menu", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                            if (granted) onStartVoiceInput() else audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        },
+                                        modifier = Modifier.testTag("voice_input_button")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Mic,
+                                            contentDescription = "Voice input",
+                                            tint = if (isListening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (isListening) {
+                                        Text("Listening...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("send_button")
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onSendOrStop)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (isStreaming) Icons.Default.Stop else Icons.Default.ArrowUpward,
+                                            contentDescription = if (isStreaming) "Stop generating" else "Send message",
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "AURORA routes across GPT, Gemini, Claude & Grok. Verify critical outputs.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CanvasArtifactDrawer(
+    artifact: CanvasArtifact,
+    onClose: () -> Unit,
+    onRefineSlides: (String) -> Unit,
+    onDeepDivePrompt: (String) -> Unit
+) {
+    val ext = LocalAuroraColors.current
+    val clipboard = LocalClipboardManager.current
+    var showCodeTab by remember { mutableStateOf(false) }
+    var refineInput by remember { mutableStateOf("") }
+
+    val headerTitle = when (artifact) {
+        is CanvasArtifact.SlidesArtifact -> artifact.title
+        is CanvasArtifact.FlowCardDetail -> "${artifact.item.title} · ${artifact.item.source}"
+        is CanvasArtifact.SpatialMapDetail -> artifact.data.title
+    }
+
+    val codeString = when (artifact) {
+        is CanvasArtifact.SlidesArtifact -> artifact.slides.joinToString("\n\n---\n\n") { s ->
+            "## Slide ${s.num}: ${s.title}\n_${s.subtitle}_\n" + s.bullets.joinToString("\n") { "- $it" }
+        }
+        is CanvasArtifact.FlowCardDetail -> "${artifact.item.title}\nSource: ${artifact.item.source}\nPrice: ${artifact.item.price}\n${artifact.item.snippet}"
+        is CanvasArtifact.SpatialMapDetail -> "${artifact.data.title}\n${artifact.data.distance} · ${artifact.data.eta}\n" +
+            artifact.data.steps.joinToString("\n") { "${it.id}. ${it.title} (${it.distance})" }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ext.surfaceLow)
+            .navigationBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Text(headerTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(ext.surfaceHigh)
+                        .padding(3.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .background(if (!showCodeTab) ext.surfaceLowest else Color.Transparent)
+                            .clickable { showCodeTab = false }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Preview", style = MaterialTheme.typography.labelSmall)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .background(if (showCodeTab) ext.surfaceLowest else Color.Transparent)
+                            .clickable { showCodeTab = true }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Code", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                IconButton(onClick = { clipboard.setText(AnnotatedString(codeString)) }) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy artifact", modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Default.Close, contentDescription = "Close canvas drawer", modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (showCodeTab) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = ext.surfaceLowest
+                ) {
+                    Text(
+                        text = codeString,
+                        style = MonoTextStyle,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            } else {
+                when (artifact) {
+                    is CanvasArtifact.SlidesArtifact -> {
+                        artifact.slides.forEach { slide ->
+                            Surface(
+                                shape = MaterialTheme.shapes.large,
+                                color = ext.surfaceLowest
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("SLIDE ${slide.num}", style = MonoTextStyle.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.primary)
+                                    Text(slide.title, style = MaterialTheme.typography.headlineMedium)
+                                    Text(slide.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    slide.bullets.forEach { bullet ->
+                                        Text("• $bullet", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    is CanvasArtifact.FlowCardDetail -> {
+                        val item = artifact.item
+                        Text(item.title, style = MaterialTheme.typography.headlineMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Surface(shape = CircleShape, color = ext.surfaceHigh) {
+                                Text(item.source, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                            }
+                            if (item.price.isNotEmpty()) {
+                                Text(item.price, style = MonoTextStyle, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Text(item.rating, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(item.snippet, style = MaterialTheme.typography.bodyLarge)
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = ext.surfaceContainer
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("KEY SPECIFICATIONS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                item.specs.forEach { spec ->
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ext.success, modifier = Modifier.size(16.dp))
+                                        Text(spec, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                        }
+                        Button(onClick = { onDeepDivePrompt("Compare ${item.title} against alternatives in detail") }, shape = CircleShape) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Deep dive on ${item.title}")
+                        }
+                    }
+                    is CanvasArtifact.SpatialMapDetail -> {
+                        val mapData = artifact.data
+                        var mode by remember { mutableStateOf(mapData.initialMode) }
+                        var stepId by remember { mutableIntStateOf(1) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("3d" to "3D Globe", "2d" to "2D Map", "tilted" to "3D Tilted").forEach { (k, lbl) ->
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (mode == k) MaterialTheme.colorScheme.primary else ext.surfaceHigh,
+                                    modifier = Modifier.clip(CircleShape).clickable { mode = k }
+                                ) {
+                                    Text(
+                                        text = lbl,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (mode == k) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp)
+                                .clip(MaterialTheme.shapes.large)
+                        ) {
+                            if (mode == "3d") {
+                                Aurora3DGlobeCanvas(
+                                    modifier = Modifier.fillMaxSize(),
+                                    cities = listOf(
+                                        GlobeCityPin(mapData.origin.name, mapData.origin.lat, mapData.origin.lon, AuroraColors.OrbCyan),
+                                        GlobeCityPin(mapData.destination.name, mapData.destination.lat, mapData.destination.lon, AuroraColors.OrbEmerald)
+                                    ),
+                                    routeArc = mapData.origin to mapData.destination
+                                )
+                            } else {
+                                AuroraGoogleMapViewport(mapData = mapData, activeStepId = stepId, tilted = mode == "tilted", modifier = Modifier.fillMaxSize())
+                            }
+                        }
+                        mapData.steps.forEach { step ->
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = if (stepId == step.id) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { stepId = step.id }
+                            ) {
+                                Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("${step.id}. ${step.title}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                    Text(step.distance, style = MonoTextStyle.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (artifact is CanvasArtifact.SlidesArtifact) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ext.surfaceContainer)
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = refineInput,
+                    onValueChange = { refineInput = it },
+                    placeholder = { Text("Refine artifact (e.g., Add GTM slide)...", style = MaterialTheme.typography.bodyMedium) },
+                    singleLine = true,
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        onRefineSlides(refineInput)
+                        refineInput = ""
+                    },
+                    shape = CircleShape
+                ) {
+                    Text("Refine")
+                }
+            }
+        }
+    }
+}

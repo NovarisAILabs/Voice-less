@@ -1,0 +1,412 @@
+package com.example
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.assistant.launchAuroraSystemOverlay
+import com.example.di.AuroraAppContainer
+import com.example.domain.model.OverlayWidgetKind
+import com.example.domain.model.WorkspaceView
+import com.example.firebase.configureAppCheck
+import com.example.ui.AuroraViewModel
+import com.example.ui.auth.AuroraAuthScreen
+import com.example.ui.auth.authStateFlow
+import com.example.ui.auth.signOut
+import com.example.ui.components.AuroraSidebarContent
+import com.example.ui.components.AuroraTopHeader
+import com.example.ui.components.WorkspaceMemoryDialog
+import com.example.ui.screens.ChatWorkspaceScreen
+import com.example.ui.screens.ExploreScreen
+import com.example.ui.screens.PluginsScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.AuroraTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_HANDOFF_PROMPT = "extra_handoff_prompt"
+    }
+
+    private var pendingHandoffPrompt by mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
+        enableEdgeToEdge()
+        extractHandoffPrompt(intent)
+
+        setContent {
+            val appCtx = applicationContext
+            val container = remember(appCtx) { AuroraAppContainer(appCtx) }
+            val currentUser by remember { Firebase.auth.authStateFlow() }
+                .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
+            val themeSettings by container.preferencesRepository.settings
+                .collectAsStateWithLifecycle(initialValue = com.example.data.preferences.UserSettings())
+
+            var isGuestMode by rememberSaveable { mutableStateOf(false) }
+
+            val user = currentUser
+            LaunchedEffect(user?.uid) {
+                if (user != null && isGuestMode) {
+                    isGuestMode = false
+                }
+            }
+
+            if (user == null && !isGuestMode) {
+                AuroraTheme(
+                    themeMode = themeSettings.themeMode,
+                    largeTextEnabled = themeSettings.largeTextEnabled,
+                    highContrastEnabled = themeSettings.highContrastEnabled
+                ) {
+                    AuroraAuthScreen(
+                        onAuthSuccess = { isGuestMode = false },
+                        onContinueAsGuest = { isGuestMode = true }
+                    )
+                }
+            } else {
+                val activeUid = user?.uid
+                val vmKey = activeUid ?: "guest_workspace"
+                key(vmKey) {
+                    val viewModel: AuroraViewModel = viewModel(
+                        key = vmKey,
+                        factory = AuroraViewModel.factory(appCtx, container, activeUid)
+                    )
+                    val prompt = pendingHandoffPrompt
+                    LaunchedEffect(vmKey, prompt) {
+                        if (!prompt.isNullOrBlank()) {
+                            pendingHandoffPrompt = null
+                            viewModel.sendPrompt(prompt)
+                        }
+                    }
+                    AuroraApp(
+                        viewModel = viewModel,
+                        userDisplayName = if (user != null) {
+                            user.displayName ?: user.email ?: "Personal Workspace"
+                        } else {
+                            "Guest Session"
+                        },
+                        userEmail = user?.email.orEmpty(),
+                        isGuest = user == null,
+                        onSignOutComplete = { isGuestMode = false },
+                        onGuestSignIn = { isGuestMode = false }
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractHandoffPrompt(intent)
+    }
+
+    private fun extractHandoffPrompt(intent: Intent?) {
+        val handoffPrompt = intent?.getStringExtra(EXTRA_HANDOFF_PROMPT)?.trim().orEmpty()
+        if (handoffPrompt.isNotEmpty()) {
+            intent?.removeExtra(EXTRA_HANDOFF_PROMPT)
+            pendingHandoffPrompt = handoffPrompt
+        }
+    }
+}
+
+@Composable
+fun AuroraApp(
+    viewModel: AuroraViewModel,
+    userDisplayName: String = "Personal Workspace",
+    userEmail: String = "",
+    isGuest: Boolean = false,
+    onSignOutComplete: () -> Unit = {},
+    onGuestSignIn: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val telemetry by viewModel.deviceTelemetry.collectAsStateWithLifecycle()
+    val conversations by viewModel.conversations.collectAsStateWithLifecycle()
+    val plugins by viewModel.plugins.collectAsStateWithLifecycle()
+    val memories by viewModel.memories.collectAsStateWithLifecycle()
+
+    val orbState by viewModel.voiceEngine.orbState.collectAsStateWithLifecycle()
+    val liveTranscript by viewModel.voiceEngine.liveTranscript.collectAsStateWithLifecycle()
+
+    val allProviders = listOf(
+        com.example.domain.model.AiProviderSpec("auto", "Auto-Route", "Adaptive Router", "Smart routing across Gemini 4, live cards & device tools", true)
+    ) + uiState.providerOrder
+    val selectedProviderLabel = allProviders.find { it.id == settings.selectedProviderId }?.label ?: "Auto-Route"
+    val activePluginCount = plugins.count { it.enabled }
+
+    val initials = remember(userDisplayName) {
+        val parts = userDisplayName.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        when {
+            parts.size >= 2 -> "${parts[0].first()}${parts[1].first()}".uppercase()
+            parts.size == 1 -> parts[0].take(2).uppercase()
+            else -> "AU"
+        }
+    }
+
+    AuroraTheme(
+        themeMode = settings.themeMode,
+        largeTextEnabled = settings.largeTextEnabled,
+        highContrastEnabled = settings.highContrastEnabled
+    ) {
+        val isDark = MaterialTheme.colorScheme.surface.red < 0.5f
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWideScreen = maxWidth >= 900.dp
+            val drawerState = rememberDrawerState(DrawerValue.Closed)
+
+            if (uiState.activeView != WorkspaceView.CHAT) {
+                BackHandler { viewModel.switchView(WorkspaceView.CHAT) }
+            }
+
+            val sidebarContent: @Composable ((() -> Unit)?) -> Unit = { closeDrawer ->
+                AuroraSidebarContent(
+                    activeView = uiState.activeView,
+                    selectedProviderId = settings.selectedProviderId,
+                    providers = allProviders,
+                    activePluginCount = activePluginCount,
+                    conversations = conversations,
+                    historySearchQuery = uiState.historySearchQuery,
+                    onHistorySearchChange = viewModel::updateHistorySearch,
+                    onNewChat = {
+                        viewModel.startNewChat()
+                        closeDrawer?.invoke()
+                    },
+                    onSelectProvider = viewModel::setSelectedProvider,
+                    onSelectView = { view ->
+                        viewModel.switchView(view)
+                        closeDrawer?.invoke()
+                    },
+                    onLaunchStudio = { prompt ->
+                        viewModel.sendPrompt(prompt)
+                        closeDrawer?.invoke()
+                    },
+                    onOpenConversation = { conv ->
+                        viewModel.openConversation(conv)
+                        closeDrawer?.invoke()
+                    },
+                    onTogglePin = viewModel::togglePinConversation,
+                    onDeleteConversation = viewModel::deleteConversation,
+                    userDisplayName = userDisplayName,
+                    userInitials = initials,
+                    isGuest = isGuest,
+                    onGuestSignIn = {
+                        closeDrawer?.invoke()
+                        onGuestSignIn()
+                    },
+                    onCloseSidebar = closeDrawer
+                )
+            }
+
+            val workspaceMain: @Composable () -> Unit = {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    AuroraTopHeader(
+                        activeView = uiState.activeView,
+                        selectedProviderLabel = selectedProviderLabel,
+                        showMenuButton = !isWideScreen,
+                        showMemoryPill = uiState.showMemoryPill,
+                        hasArtifact = uiState.activeArtifact != null && uiState.activeView == WorkspaceView.CHAT,
+                        isDarkTheme = isDark,
+                        onOpenMenu = { scope.launch { drawerState.open() } },
+                        onOpenMemoryDialog = { viewModel.setMemoryDialogVisible(true) },
+                        onDismissMemoryPill = viewModel::dismissMemoryPill,
+                        onOpenOverlay = {
+                            launchAuroraSystemOverlay(context)
+                        },
+                        onOpenAccessibility = {
+                            launchAuroraSystemOverlay(context, openAccessibilityMenu = true)
+                        },
+                        onToggleCanvas = viewModel::toggleDrawer,
+                        onToggleTheme = viewModel::toggleLightDarkTheme
+                    )
+
+                    Box(modifier = Modifier.weight(1f)) {
+                        when (uiState.activeView) {
+                            WorkspaceView.CHAT -> {
+                                ChatWorkspaceScreen(
+                                    messages = uiState.messages,
+                                    composerText = uiState.composerText,
+                                    attachedFiles = uiState.attachedFiles,
+                                    isStreaming = uiState.isStreaming,
+                                    showSlashMenu = uiState.showSlashMenu,
+                                    orbState = orbState,
+                                    liveVoiceTranscript = liveTranscript,
+                                    deviceTelemetry = telemetry,
+                                    activeArtifact = uiState.activeArtifact,
+                                    isDrawerOpen = uiState.isDrawerOpen,
+                                    isWideScreen = isWideScreen,
+                                    onComposerChange = viewModel::updateComposerText,
+                                    onSendPrompt = { viewModel.sendPrompt(it) },
+                                    onStopStreaming = viewModel::stopStreaming,
+                                    onStarterOverlayClick = {
+                                        launchAuroraSystemOverlay(context, widgetKind = OverlayWidgetKind.EARTH_WEATHER)
+                                    },
+                                    onToggleSlashMenu = { viewModel.toggleSlashMenu() },
+                                    onSelectSlashCommand = viewModel::selectSlashCommand,
+                                    onAddAttachment = viewModel::addAttachment,
+                                    onRemoveAttachment = viewModel::removeAttachment,
+                                    onStartVoiceInput = {
+                                        viewModel.voiceEngine.startListening(settings.language, settings.wakeHapticsEnabled)
+                                    },
+                                    onOpenArtifact = viewModel::openCanvasArtifact,
+                                    onCloseDrawer = viewModel::closeDrawer,
+                                    onRefineSlides = viewModel::refineSlidesArtifact,
+                                    onRegenerate = viewModel::regenerateMessage,
+                                    onSpeakText = { text ->
+                                        viewModel.voiceEngine.speak(text, settings.speechSpeed, autoRead = true)
+                                    },
+                                    onExecuteDeviceAction = { cmd, param ->
+                                        viewModel.executeDeviceCommand(cmd, param, speakResult = true)
+                                    },
+                                    onRefreshLiveCards = { msgId -> viewModel.refreshChatLiveCards(msgId) }
+                                )
+                            }
+
+                            WorkspaceView.EXPLORE -> {
+                                ExploreScreen(
+                                    templates = viewModel.exploreTemplates,
+                                    trending = viewModel.trendingWorkflows,
+                                    searchQuery = uiState.exploreSearchQuery,
+                                    activeCategory = uiState.activeExploreCategory,
+                                    onSearchChange = viewModel::updateExploreSearch,
+                                    onCategoryChange = viewModel::selectExploreCategory,
+                                    onTryInChat = { prompt -> viewModel.sendPrompt(prompt) }
+                                )
+                            }
+
+                            WorkspaceView.PLUGINS -> {
+                                PluginsScreen(
+                                    plugins = plugins,
+                                    searchQuery = uiState.pluginsSearchQuery,
+                                    activeCategory = uiState.activePluginCategory,
+                                    showMcpDialog = uiState.showMcpDialog,
+                                    onSearchChange = viewModel::updatePluginsSearch,
+                                    onCategoryChange = viewModel::selectPluginCategory,
+                                    onTogglePlugin = viewModel::togglePlugin,
+                                    onOpenMcpDialog = { viewModel.setMcpDialogVisible(true) },
+                                    onCloseMcpDialog = { viewModel.setMcpDialogVisible(false) },
+                                    onAddCustomMcp = viewModel::addCustomMcp
+                                )
+                            }
+
+                            WorkspaceView.SETTINGS -> {
+                                SettingsScreen(
+                                    settings = settings,
+                                    telemetry = telemetry,
+                                    activeTab = uiState.activeSettingsTab,
+                                    providers = uiState.providerOrder,
+                                    conversations = conversations,
+                                    onSelectTab = viewModel::selectSettingsTab,
+                                    onSetThemeMode = viewModel::setThemeMode,
+                                    onSetResponseStyle = viewModel::setResponseStyle,
+                                    onSetRoutingStrategy = viewModel::setRoutingStrategy,
+                                    onToggleProvider = viewModel::toggleProviderEnabled,
+                                    onMoveProvider = viewModel::moveProvider,
+                                    onSetVoice = viewModel::setSelectedVoice,
+                                    onSetSpeechSpeed = viewModel::setSpeechSpeed,
+                                    onSetAutoRead = viewModel::setAutoReadResponses,
+                                    onSetScreenContext = viewModel::setScreenContextEnabled,
+                                    onSetWakeHaptics = viewModel::setWakeHapticsEnabled,
+                                    onSetSavedMemories = viewModel::setSavedMemoriesEnabled,
+                                    onSetLargeText = viewModel::setLargeTextEnabled,
+                                    onSetHighContrast = viewModel::setHighContrastEnabled,
+                                    onSetQuickOverlayNotif = { enabled ->
+                                        viewModel.setQuickOverlayNotificationEnabled(context, enabled)
+                                    },
+                                    onExecuteDeviceAction = { cmd, param ->
+                                        viewModel.executeDeviceCommand(cmd, param, speakResult = true)
+                                    },
+                                    onLaunchOverlayTest = {
+                                        launchAuroraSystemOverlay(context)
+                                    },
+                                    onOpenOverlayAccessibility = {
+                                        launchAuroraSystemOverlay(context, openAccessibilityMenu = true)
+                                    },
+                                    onOpenAssistantSystemSettings = { viewModel.openAndroidAssistantSettings(context) },
+                                    onOpenSystemAccessibilitySettings = { viewModel.openAndroidAccessibilitySettings(context) },
+                                    onClearHistory = viewModel::clearHistory,
+                                    userEmail = userEmail,
+                                    isGuest = isGuest,
+                                    onSignOut = {
+                                        signOut(credentialManager, scope, onSignOutComplete)
+                                    },
+                                    onGuestSignIn = onGuestSignIn
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isWideScreen) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    sidebarContent(null)
+                    VerticalDivider(
+                        modifier = Modifier.fillMaxHeight(),
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        workspaceMain()
+                    }
+                }
+            } else {
+                ModalNavigationDrawer(
+                    drawerState = drawerState,
+                    drawerContent = {
+                        ModalDrawerSheet {
+                            sidebarContent {
+                                scope.launch { drawerState.close() }
+                            }
+                        }
+                    }
+                ) {
+                    workspaceMain()
+                }
+            }
+
+            if (uiState.showMemoryDialog) {
+                WorkspaceMemoryDialog(
+                    memories = memories,
+                    onDismiss = { viewModel.setMemoryDialogVisible(false) }
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,854 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.preferences.UserSettings
+import com.example.domain.model.AiProviderSpec
+import com.example.domain.model.ConversationSummary
+import com.example.domain.model.DeviceTelemetryState
+import com.example.domain.model.ExploreTemplate
+import com.example.domain.model.PluginItem
+import com.example.domain.model.TrendingWorkflow
+import com.example.ui.components.AuroraAccessibilityMenu
+import com.example.ui.theme.LocalAuroraColors
+import com.example.ui.theme.MonoTextStyle
+
+@Composable
+fun ExploreScreen(
+    templates: List<ExploreTemplate>,
+    trending: List<TrendingWorkflow>,
+    searchQuery: String,
+    activeCategory: String,
+    onSearchChange: (String) -> Unit,
+    onCategoryChange: (String) -> Unit,
+    onTryInChat: (String) -> Unit
+) {
+    val ext = LocalAuroraColors.current
+    val categories = listOf("All", "Research & Learning", "Coding & Dev", "Slides & Decks", "Data & Sheets", "Creative Visuals", "Productivity")
+
+    val filtered = remember(templates, searchQuery, activeCategory) {
+        val q = searchQuery.trim().lowercase()
+        templates.filter { t ->
+            (activeCategory == "All" || t.category == activeCategory) &&
+                (q.isEmpty() || t.title.lowercase().contains(q) || t.description.lowercase().contains(q))
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Explore AURORA", style = MaterialTheme.typography.headlineLarge)
+            Text(
+                "Launch multi-model workflows, interactive study decks, financial charts, and split-screen canvas templates in one tap.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(4.dp))
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                placeholder = { Text("Search templates, prompts, or workflows...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            categories.forEach { cat ->
+                val active = activeCategory == cat
+                Surface(
+                    shape = CircleShape,
+                    color = if (active) MaterialTheme.colorScheme.primary else ext.surfaceContainer,
+                    border = if (active) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable { onCategoryChange(cat) }
+                ) {
+                    Text(
+                        text = cat,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
+        if (searchQuery.trim().isNotEmpty()) {
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = ext.surfaceHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .clickable { onTryInChat("Search the live web for: ${searchQuery.trim()}") }
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Default.Public, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        Column {
+                            Text("Search Live Web for \"${searchQuery.trim()}\"", style = MaterialTheme.typography.titleMedium)
+                            Text("Run DuckDuckGo & Wikipedia lookup grounded by Gemini 4", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Launch live web search", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        Text("Featured smart templates", style = MaterialTheme.typography.headlineMedium)
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            filtered.forEach { template ->
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = ext.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(shape = MaterialTheme.shapes.small, color = ext.surfaceHigh) {
+                                Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                                    Icon(templateIcon(template.iconKey), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                                Text(
+                                    text = template.badge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        Text(template.title, style = MaterialTheme.typography.titleMedium)
+                        Text(template.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Button(onClick = { onTryInChat(template.prompt) }, shape = CircleShape) {
+                                Text("Try in Chat")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Text("Trending workflows", style = MaterialTheme.typography.headlineMedium)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            trending.forEach { wf ->
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = ext.surfaceLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable { onTryInChat(wf.prompt) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(wf.title, style = MaterialTheme.typography.bodyMedium)
+                            Text(wf.tag, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PluginsScreen(
+    plugins: List<PluginItem>,
+    searchQuery: String,
+    activeCategory: String,
+    showMcpDialog: Boolean,
+    onSearchChange: (String) -> Unit,
+    onCategoryChange: (String) -> Unit,
+    onTogglePlugin: (String, Boolean) -> Unit,
+    onOpenMcpDialog: () -> Unit,
+    onCloseMcpDialog: () -> Unit,
+    onAddCustomMcp: (String, String) -> Unit
+) {
+    val ext = LocalAuroraColors.current
+    val tabs = listOf("All", "Connected", "Research & Web", "Productivity", "Developer", "Media")
+    val enabledCount = plugins.count { it.enabled }
+
+    val filtered = remember(plugins, searchQuery, activeCategory) {
+        val q = searchQuery.trim().lowercase()
+        plugins.filter { p ->
+            val catMatch = when (activeCategory) {
+                "All" -> true
+                "Connected" -> p.enabled
+                else -> p.category == activeCategory
+            }
+            val qMatch = q.isEmpty() || p.name.lowercase().contains(q) || p.description.lowercase().contains(q)
+            catMatch && qMatch
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Plugins & Tools", style = MaterialTheme.typography.headlineLarge)
+                    Surface(shape = CircleShape, color = ext.successContainer) {
+                        Text(
+                            text = "$enabledCount Active",
+                            style = MonoTextStyle.copy(fontSize = 11.sp),
+                            color = ext.onSuccessContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                Text(
+                    "Connect MCP-compatible tools, live web search, code sandboxes, and Android device actions.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Button(onClick = onOpenMcpDialog, shape = CircleShape) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Add Custom MCP / API")
+        }
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchChange,
+            placeholder = { Text("Filter plugins...") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            singleLine = true,
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            tabs.forEach { tab ->
+                val active = activeCategory == tab
+                Surface(
+                    shape = CircleShape,
+                    color = if (active) MaterialTheme.colorScheme.primary else ext.surfaceContainer,
+                    border = if (active) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable { onCategoryChange(tab) }
+                ) {
+                    Text(
+                        text = tab,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            filtered.forEach { plugin ->
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = ext.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(shape = MaterialTheme.shapes.small, color = ext.surfaceHigh) {
+                                Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                                    Icon(templateIcon(plugin.iconKey), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            Surface(shape = CircleShape, color = ext.surfaceHigh) {
+                                Text(
+                                    text = plugin.category,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        Text(plugin.name, style = MaterialTheme.typography.titleMedium)
+                        Text(plugin.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (plugin.enabled) "Connected" else "Disabled",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (plugin.enabled) ext.success else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Switch(
+                                checked = plugin.enabled,
+                                onCheckedChange = { onTogglePlugin(plugin.id, plugin.enabled) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showMcpDialog) {
+        var name by remember { mutableStateOf("") }
+        var url by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = onCloseMcpDialog,
+            title = { Text("Add Custom MCP / API", style = MaterialTheme.typography.headlineMedium) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Integration Name") },
+                        placeholder = { Text("e.g., Linear Issue Tracker") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        label = { Text("MCP Server / Worker URL") },
+                        placeholder = { Text("https://mcp.novaris.ai/linear") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { if (name.isNotBlank() && url.isNotBlank()) onAddCustomMcp(name, url) },
+                    enabled = name.isNotBlank() && url.isNotBlank()
+                ) {
+                    Text("Connect Tool")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onCloseMcpDialog) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+fun SettingsScreen(
+    settings: UserSettings,
+    telemetry: DeviceTelemetryState,
+    activeTab: String,
+    providers: List<AiProviderSpec>,
+    conversations: List<ConversationSummary>,
+    onSelectTab: (String) -> Unit,
+    onSetThemeMode: (String) -> Unit,
+    onSetResponseStyle: (String) -> Unit,
+    onSetRoutingStrategy: (String) -> Unit,
+    onToggleProvider: (String) -> Unit,
+    onMoveProvider: (Int, Int) -> Unit,
+    onSetVoice: (String) -> Unit,
+    onSetSpeechSpeed: (Float) -> Unit,
+    onSetAutoRead: (Boolean) -> Unit,
+    onSetScreenContext: (Boolean) -> Unit,
+    onSetWakeHaptics: (Boolean) -> Unit,
+    onSetSavedMemories: (Boolean) -> Unit,
+    onSetLargeText: (Boolean) -> Unit,
+    onSetHighContrast: (Boolean) -> Unit,
+    onSetQuickOverlayNotif: (Boolean) -> Unit,
+    onExecuteDeviceAction: (String, String) -> Unit,
+    onLaunchOverlayTest: () -> Unit,
+    onOpenOverlayAccessibility: () -> Unit,
+    onOpenAssistantSystemSettings: () -> Unit,
+    onOpenSystemAccessibilitySettings: () -> Unit,
+    onClearHistory: () -> Unit,
+    userEmail: String = "",
+    isGuest: Boolean = false,
+    onSignOut: () -> Unit = {},
+    onGuestSignIn: () -> Unit = {}
+) {
+    val ext = LocalAuroraColors.current
+    val clipboard = LocalClipboardManager.current
+    var exportNotice by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("Settings", style = MaterialTheme.typography.headlineLarge)
+        Text(
+            "Configure appearance, Intelligence Router providers, Android Assistant overlay, Accessibility controls, and workspace data.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                "general" to "General & Appearance",
+                "accessibility" to "Accessibility & Controls",
+                "router" to "Intelligence Router",
+                "voice" to "Voice & Android",
+                "data" to "Data & Privacy"
+            ).forEach { (key, label) ->
+                val selected = activeTab == key
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (selected) ext.surfaceHigh else ext.surfaceContainer,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable { onSelectTab(key) }
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = ext.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                when (activeTab) {
+                    "general" -> {
+                        Text("General & Appearance", style = MaterialTheme.typography.headlineMedium)
+                        Text("Theme Mode", style = MaterialTheme.typography.labelLarge)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(ext.surfaceHigh)
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf("dark" to "Dark", "light" to "Light", "system" to "System").forEach { (mode, label) ->
+                                val selected = settings.themeMode == mode
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(MaterialTheme.shapes.small)
+                                        .background(if (selected) ext.surfaceLowest else Color.Transparent)
+                                        .clickable { onSetThemeMode(mode) }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(label, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+
+                        Text("Default Response Style", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("concise" to "Concise", "balanced" to "Balanced", "detailed" to "Detailed").forEach { (key, label) ->
+                                val selected = settings.responseStyle == key
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else ext.surfaceLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .clickable { onSetResponseStyle(key) }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    "accessibility" -> {
+                        AuroraAccessibilityMenu(
+                            settings = settings,
+                            telemetry = telemetry,
+                            onExecuteCommand = onExecuteDeviceAction,
+                            onToggleLargeText = onSetLargeText,
+                            onToggleHighContrast = onSetHighContrast,
+                            onToggleAutoRead = onSetAutoRead,
+                            onToggleWakeHaptics = onSetWakeHaptics,
+                            onToggleQuickOverlayNotif = onSetQuickOverlayNotif,
+                            onOpenAssistantSettings = onOpenAssistantSystemSettings,
+                            onOpenSystemAccessibilitySettings = onOpenSystemAccessibilitySettings,
+                            onTriggerVoiceWake = onLaunchOverlayTest,
+                            darkGlassStyle = false
+                        )
+                    }
+
+                    "router" -> {
+                        Text("Intelligence Router & Providers", style = MaterialTheme.typography.headlineMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            listOf("smart" to "Auto-Route Smart", "latency" to "Fastest Latency", "reasoning" to "Deep Reasoning").forEach { (key, label) ->
+                                val selected = settings.routingStrategy == key
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else ext.surfaceLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .clickable { onSetRoutingStrategy(key) }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        providers.forEachIndexed { idx, provider ->
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = ext.surfaceLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(provider.label, style = MaterialTheme.typography.titleMedium)
+                                        Text(provider.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = { onMoveProvider(idx, -1) }, enabled = idx > 0) {
+                                            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move ${provider.label} up")
+                                        }
+                                        IconButton(onClick = { onMoveProvider(idx, 1) }, enabled = idx < providers.lastIndex) {
+                                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move ${provider.label} down")
+                                        }
+                                        Switch(checked = provider.enabled, onCheckedChange = { onToggleProvider(provider.id) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    "voice" -> {
+                        Text("Voice & Android Assistant Mode", style = MaterialTheme.typography.headlineMedium)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("Nova" to "Warm", "Orion" to "Deep", "Lyra" to "Bright", "Atlas" to "Neutral").forEach { (voice, tone) ->
+                                val selected = settings.selectedVoice == voice
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceLow,
+                                    border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .clickable { onSetVoice(voice) }
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        Text(voice, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                        Text(tone, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+
+                        Column {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Speech Speed", style = MaterialTheme.typography.labelLarge)
+                                Text(String.format("%.2fx", settings.speechSpeed), style = MonoTextStyle, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Slider(
+                                value = settings.speechSpeed,
+                                onValueChange = onSetSpeechSpeed,
+                                valueRange = 0.75f..1.5f
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Auto-read responses", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = settings.autoReadResponses, onCheckedChange = onSetAutoRead)
+                        }
+
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = ext.surfaceLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Default.Smartphone, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Text("Android Default Assistant", style = MaterialTheme.typography.titleMedium)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = onLaunchOverlayTest, shape = CircleShape) {
+                                        Text("Launch System Overlay", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    OutlinedButton(onClick = onOpenOverlayAccessibility, shape = CircleShape) {
+                                        Text("Open Overlay Accessibility", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                OutlinedButton(onClick = onOpenAssistantSystemSettings, shape = CircleShape) {
+                                    Text("Set as Default Assistant", style = MaterialTheme.typography.labelSmall)
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Screen Context", style = MaterialTheme.typography.bodyMedium)
+                                    Checkbox(checked = settings.screenContextEnabled, onCheckedChange = onSetScreenContext)
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Wake Haptics", style = MaterialTheme.typography.bodyMedium)
+                                    Checkbox(checked = settings.wakeHapticsEnabled, onCheckedChange = onSetWakeHaptics)
+                                }
+                            }
+                        }
+                    }
+
+                    "data" -> {
+                        Text("Data, Memory & Privacy", style = MaterialTheme.typography.headlineMedium)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Saved Workspace Memories", style = MaterialTheme.typography.labelLarge)
+                                Text("Allow AURORA to recall preferences across threads.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = settings.savedMemoriesEnabled, onCheckedChange = onSetSavedMemories)
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val json = conversations.joinToString(",\n") { """{"id":"${it.id}","title":"${it.title}"}""" }
+                                    clipboard.setText(AnnotatedString("[\n$json\n]"))
+                                    exportNotice = "Exported JSON to clipboard"
+                                },
+                                shape = CircleShape
+                            ) {
+                                Text("Export JSON", style = MaterialTheme.typography.labelSmall)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val md = conversations.joinToString("\n") { "- **${it.title}** (${it.groupLabel})" }
+                                    clipboard.setText(AnnotatedString(md))
+                                    exportNotice = "Exported Markdown to clipboard"
+                                },
+                                shape = CircleShape
+                            ) {
+                                Text("Export Markdown", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        if (exportNotice.isNotEmpty()) {
+                            Text(exportNotice, style = MaterialTheme.typography.labelSmall, color = ext.success)
+                        }
+
+                        Button(
+                            onClick = onClearHistory,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        ) {
+                            Text("Clear conversation history")
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isGuest) "Guest Mode" else "Google Account",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                Text(
+                                    text = if (isGuest) "Local session only · Sign in to sync" else userEmail.ifBlank { "Signed in via Google" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isGuest) {
+                                Button(onClick = onGuestSignIn, shape = CircleShape) {
+                                    Text("Sign in with Google", style = MaterialTheme.typography.labelSmall)
+                                }
+                            } else {
+                                OutlinedButton(onClick = onSignOut, shape = CircleShape) {
+                                    Text("Sign out", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun templateIcon(key: String): ImageVector = when (key) {
+    "layers" -> Icons.Default.Layers
+    "bar_chart" -> Icons.Default.BarChart
+    "presentation" -> Icons.Default.Slideshow
+    "image" -> Icons.Default.Image
+    "cpu" -> Icons.Default.Memory
+    "globe" -> Icons.Default.Public
+    "terminal" -> Icons.Default.Terminal
+    "folder" -> Icons.Default.Folder
+    "bot" -> Icons.Default.SmartToy
+    "smartphone" -> Icons.Default.Smartphone
+    "plug" -> Icons.Default.Extension
+    else -> Icons.Default.Description
+}

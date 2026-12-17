@@ -1,0 +1,1683 @@
+package com.example.ui
+
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.assistant.AuroraQuickOverlayNotifier
+import com.example.assistant.PhoneActionRequest
+import com.example.assistant.PhoneActionType
+import com.example.assistant.VoiceActionParser
+import com.example.assistant.VoiceAssistantEngine
+import com.example.data.ai.AiStreamEvent
+import com.example.data.preferences.UserSettings
+import com.example.data.remote.FirestoreMemory
+import com.example.di.AuroraAppContainer
+import com.example.domain.model.AiProviderSpec
+import com.example.domain.model.CanvasArtifact
+import com.example.domain.model.ChatMessage
+import com.example.domain.model.ConversationSummary
+import com.example.domain.model.DeviceTelemetryState
+import com.example.domain.model.DynamicLiveCard
+import com.example.domain.model.ExploreTemplate
+import com.example.domain.model.GenerativeBlock
+import com.example.domain.model.LiveCardKind
+import com.example.domain.model.LiveMarketQuote
+import com.example.domain.model.LiveWeatherState
+import com.example.domain.model.MapPin
+import com.example.domain.model.MapPoint
+import com.example.domain.model.OrbState
+import com.example.domain.model.OverlaySheetMode
+import com.example.domain.model.OverlayWidgetKind
+import com.example.domain.model.PinnedUtilityTemplate
+import com.example.domain.model.PluginItem
+import com.example.domain.model.RouteStep
+import com.example.domain.model.SlideItem
+import com.example.domain.model.SpatialMapData
+import com.example.domain.model.TrendingWorkflow
+import com.example.domain.model.UtilityCategory
+import com.example.domain.model.VoiceCommandUiState
+import com.example.domain.model.WorkspaceView
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class OverlayUiState(
+    val isVisible: Boolean = false,
+    val activeWidget: OverlayWidgetKind = OverlayWidgetKind.EARTH_WEATHER,
+    val activeSheet: OverlaySheetMode = OverlaySheetMode.NONE,
+    val selectedCityKey: String = "lagos",
+    val weather: LiveWeatherState = LiveWeatherState(),
+    val liveMarketQuote: LiveMarketQuote? = null,
+    val activeRoute: SpatialMapData? = null,
+    val dynamicCards: List<DynamicLiveCard> = emptyList(),
+    val presenterCards: List<DynamicLiveCard> = emptyList(),
+    val presenterIndex: Int = 0,
+    val isPresenterVisible: Boolean = false,
+    val spokenCaption: String = "",
+    val customPinnedCards: List<DynamicLiveCard> = emptyList(),
+    val lastPhoneActionStatus: String? = null,
+    val voiceResponseTitle: String = "AURORA Ambient",
+    val voiceResponseBody: String = "",
+    val handoffPrompt: String = "Explore Earth in 3D & check local weather",
+    val focusSecondsRemaining: Int = 14 * 60 + 59,
+    val isTimerPaused: Boolean = false,
+    val flashcardRevealed: Boolean = false,
+    val dismissedWidgets: Boolean = false
+)
+
+data class MainUiState(
+    val activeView: WorkspaceView = WorkspaceView.CHAT,
+    val messages: List<ChatMessage> = emptyList(),
+    val isStreaming: Boolean = false,
+    val composerText: String = "",
+    val attachedFiles: List<String> = emptyList(),
+    val showSlashMenu: Boolean = false,
+    val activeArtifact: CanvasArtifact? = null,
+    val isDrawerOpen: Boolean = false,
+    val showMemoryPill: Boolean = false,
+    val showMemoryDialog: Boolean = false,
+    val showMcpDialog: Boolean = false,
+    val historySearchQuery: String = "",
+    val exploreSearchQuery: String = "",
+    val activeExploreCategory: String = "All",
+    val pluginsSearchQuery: String = "",
+    val activePluginCategory: String = "All",
+    val activeSettingsTab: String = "general",
+    val providerOrder: List<AiProviderSpec> = emptyList(),
+    val syncErrorMessage: String? = null,
+    val overlay: OverlayUiState = OverlayUiState()
+)
+
+class AuroraViewModel(
+    appContext: Context,
+    private val container: AuroraAppContainer,
+    private val currentUserId: String?
+) : ViewModel() {
+
+    val voiceEngine = VoiceAssistantEngine(appContext.applicationContext, viewModelScope)
+
+    val deviceTelemetry: StateFlow<DeviceTelemetryState> = container.deviceActionController.telemetry
+
+    private val _voiceCommandState = MutableStateFlow(VoiceCommandUiState())
+    val voiceCommandState: StateFlow<VoiceCommandUiState> = _voiceCommandState.asStateFlow()
+
+    val settings: StateFlow<UserSettings> = container.preferencesRepository.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserSettings())
+
+    private val _guestConversations = MutableStateFlow<List<ConversationSummary>>(emptyList())
+    private val _guestPlugins = MutableStateFlow(defaultGuestPlugins())
+    private val _guestMemories = MutableStateFlow(
+        listOf(
+            FirestoreMemory(
+                id = "guest_mem_1",
+                text = "Guest Mode active — chats and plugins stay on this device for this session."
+            ),
+            FirestoreMemory(
+                id = "guest_mem_2",
+                text = "Sign in with Google anytime from Settings to sync history across devices."
+            )
+        )
+    )
+
+    val conversations: StateFlow<List<ConversationSummary>> =
+        if (currentUserId != null) {
+            container.firestoreRepository.observeConversations(currentUserId)
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    _uiState.update {
+                        it.copy(syncErrorMessage = fsError?.localizedMessage ?: error.localizedMessage)
+                    }
+                    emit(emptyList())
+                }
+        } else {
+            _guestConversations.asStateFlow()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val plugins: StateFlow<List<PluginItem>> =
+        if (currentUserId != null) {
+            container.firestoreRepository.observePlugins(currentUserId)
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    _uiState.update {
+                        it.copy(syncErrorMessage = fsError?.localizedMessage ?: error.localizedMessage)
+                    }
+                    emit(emptyList())
+                }
+        } else {
+            _guestPlugins.asStateFlow()
+        }.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            if (currentUserId == null) defaultGuestPlugins() else emptyList()
+        )
+
+    val memories: StateFlow<List<FirestoreMemory>> =
+        if (currentUserId != null) {
+            container.firestoreRepository.observeMemories(currentUserId)
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    _uiState.update {
+                        it.copy(syncErrorMessage = fsError?.localizedMessage ?: error.localizedMessage)
+                    }
+                    emit(emptyList())
+                }
+        } else {
+            _guestMemories.asStateFlow()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _uiState = MutableStateFlow(
+        MainUiState(providerOrder = container.aiRepository.providers.filter { it.id != "auto" })
+    )
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    val exploreTemplates: List<ExploreTemplate> = listOf(
+        ExploreTemplate("t0", "Live Connected Dashboard", "Generate live-updating cards for weather, BTC/NVDA markets, and phone controls.", "Productivity", "Live Cards", "globe", "/cards Generate live cards for Tokyo weather, BTC price, and phone status"),
+        ExploreTemplate("t1", "Quantum Study Deck", "Generate flip-able flashcards with spaced-repetition mastery tracking.", "Research & Learning", "Flashcards", "layers", "Quiz me with flashcards on quantum mechanics"),
+        ExploreTemplate("t2", "Quarterly Revenue Analyzer", "Plot interactive bar, line, and donut charts paired with a sortable CSV table.", "Data & Sheets", "Gemini 4", "bar_chart", "Compare Q1–Q4 revenue trends with a chart"),
+        ExploreTemplate("t3", "Series A Pitch Deck", "Draft a structured 5-slide narrative inside the split-screen Canvas drawer.", "Slides & Decks", "Canvas", "presentation", "Draft a 5-slide pitch deck outline"),
+        ExploreTemplate("t4", "Visual Studio Concepts", "Generate 4 parallel architectural or product concepts grounded via live search.", "Creative Visuals", "Gemini 4", "image", "/imagine Architectural studio concepts"),
+        ExploreTemplate("t5", "Neural Architecture Explainer", "Clear, structured breakdown of complex technical concepts without clutter.", "Coding & Dev", "Gemini 4", "cpu", "Explain neural networks simply")
+    )
+
+    val trendingWorkflows: List<TrendingWorkflow> = listOf(
+        TrendingWorkflow("Generate live cards for BTC, weather & device controls", "Real-Time Cards", "/cards Generate live cards for BTC price, Lagos weather, and device status"),
+        TrendingWorkflow("Turn lecture notes into an interactive flashcard deck", "Study Mode", "Quiz me with flashcards on quantum mechanics"),
+        TrendingWorkflow("Compare 3 SaaS competitors in a sortable table", "Sheets & Data", "Compare Q1–Q4 revenue trends with a chart"),
+        TrendingWorkflow("Navigate from Benin City to Lagos on Google Maps", "Spatial Maps", "Navigate from Benin City to Lagos")
+    )
+
+    private var streamJob: Job? = null
+    private var timerJob: Job? = null
+    private var liveCardRefreshJob: Job? = null
+
+    init {
+        if (currentUserId != null) {
+            viewModelScope.launch {
+                container.firestoreRepository.seedInitialDataIfNeeded(currentUserId)
+            }
+        }
+
+        // Seed initial default live cards so Live AI Cards stage is immediately alive
+        viewModelScope.launch {
+            val initialCards = defaultSeedLiveCards()
+            val hydrated = container.aiRepository.refreshCardsRealtime(initialCards, deviceTelemetry.value)
+            _uiState.update { it.copy(overlay = it.overlay.copy(dynamicCards = hydrated)) }
+        }
+
+        // Keep device telemetry synced with DeviceActionController changes for DEVICE_CONTROL cards
+        viewModelScope.launch {
+            deviceTelemetry.collect { snap ->
+                val currentDynamic = _uiState.value.overlay.dynamicCards
+                val currentPresenter = _uiState.value.overlay.presenterCards
+                fun refreshDeviceList(list: List<DynamicLiveCard>): List<DynamicLiveCard> = list.map { card ->
+                    if (card.kind == LiveCardKind.DEVICE_CONTROL) {
+                        card.copy(
+                            primaryValue = "${snap.batteryPercent}% ${if (snap.isCharging) "Charging" else "Battery"}",
+                            secondaryValue = "${snap.networkLabel} · Vol ${snap.mediaVolumePercent}%",
+                            badge = if (snap.flashlightOn) "Torch ON" else "Live Device",
+                            details = listOf(
+                                "Flashlight: ${if (snap.flashlightOn) "ON" else "OFF"}",
+                                "Volume: ${snap.mediaVolumePercent}% (${snap.ringerModeLabel})",
+                                "Network: ${snap.networkLabel}",
+                                "Free Storage: ${snap.freeStorageGb}"
+                            ),
+                            updatedAtMillis = snap.updatedAtMillis
+                        )
+                    } else card
+                }
+                if (currentDynamic.any { it.kind == LiveCardKind.DEVICE_CONTROL } ||
+                    currentPresenter.any { it.kind == LiveCardKind.DEVICE_CONTROL }
+                ) {
+                    _uiState.update {
+                        it.copy(
+                            overlay = it.overlay.copy(
+                                dynamicCards = refreshDeviceList(currentDynamic),
+                                presenterCards = refreshDeviceList(currentPresenter)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Real-time incremental voice command parsing bound to StateFlow
+        viewModelScope.launch {
+            voiceEngine.liveTranscript.collect { transcript ->
+                val clean = transcript.trim()
+                if (clean.isEmpty()) {
+                    _voiceCommandState.value = VoiceCommandUiState()
+                    return@collect
+                }
+                val isListening = voiceEngine.orbState.value == OrbState.LISTENING
+                val parsed = container.aiRepository.parseVoiceIntentRealtime(clean, isPartial = isListening)
+                _voiceCommandState.value = parsed
+
+                if (_uiState.value.overlay.isVisible) {
+                    val prevCity = _uiState.value.overlay.selectedCityKey
+                    _uiState.update { state ->
+                        state.copy(
+                            overlay = state.overlay.copy(
+                                selectedCityKey = parsed.targetCityKey,
+                                spokenCaption = clean
+                            )
+                        )
+                    }
+                    if (parsed.targetWidget == OverlayWidgetKind.EARTH_WEATHER && parsed.targetCityKey != prevCity) {
+                        fetchWeatherForCity(parsed.targetCityKey)
+                    }
+                } else if (isListening) {
+                    _uiState.update { it.copy(composerText = clean) }
+                }
+            }
+        }
+
+        // Final recognized speech dispatch
+        viewModelScope.launch {
+            voiceEngine.finalTranscripts.collect { transcript ->
+                val parsed = container.aiRepository.parseVoiceIntentRealtime(transcript, isPartial = false)
+                _voiceCommandState.value = parsed
+                if (_uiState.value.overlay.isVisible) {
+                    handleOverlayQuery(transcript)
+                } else {
+                    _uiState.update { it.copy(composerText = transcript) }
+                    sendPrompt(transcript)
+                }
+            }
+        }
+
+        // Continuous "Hey AURORA" wake-word listener handoff while overlay is active
+        viewModelScope.launch {
+            voiceEngine.wakeWordDetected.collect { remainder ->
+                if (_uiState.value.overlay.isVisible) {
+                    if (remainder.isNotBlank()) {
+                        handleOverlayQuery(remainder)
+                    } else {
+                        voiceEngine.startListening(settings.value.language, settings.value.wakeHapticsEnabled)
+                    }
+                }
+            }
+        }
+    }
+
+    // Navigation & Shell
+    fun switchView(view: WorkspaceView) {
+        _uiState.update { it.copy(activeView = view) }
+    }
+
+    fun startNewChat() {
+        streamJob?.cancel()
+        _uiState.update {
+            it.copy(
+                activeView = WorkspaceView.CHAT,
+                messages = emptyList(),
+                isStreaming = false,
+                activeArtifact = null,
+                isDrawerOpen = false
+            )
+        }
+    }
+
+    fun updateComposerText(text: String) {
+        _uiState.update {
+            it.copy(
+                composerText = text,
+                showSlashMenu = text == "/"
+            )
+        }
+    }
+
+    fun toggleSlashMenu(force: Boolean? = null) {
+        _uiState.update { it.copy(showSlashMenu = force ?: !it.showSlashMenu) }
+    }
+
+    fun selectSlashCommand(cmd: String) {
+        _uiState.update { it.copy(composerText = cmd, showSlashMenu = false) }
+    }
+
+    fun addAttachment(label: String) {
+        if (label.isBlank()) return
+        _uiState.update { it.copy(attachedFiles = (it.attachedFiles + label).distinct()) }
+    }
+
+    fun removeAttachment(index: Int) {
+        _uiState.update { state ->
+            val next = state.attachedFiles.toMutableList()
+            if (index in next.indices) next.removeAt(index)
+            state.copy(attachedFiles = next)
+        }
+    }
+
+    fun stopStreaming() {
+        streamJob?.cancel()
+        _uiState.update { state ->
+            val updated = state.messages.map { msg ->
+                if (msg.isStreaming) msg.copy(isStreaming = false, thinkingLabel = "") else msg
+            }
+            state.copy(isStreaming = false, messages = updated)
+        }
+    }
+
+    fun sendPrompt(overridePrompt: String? = null, recordInHistory: Boolean = true) {
+        val raw = (overridePrompt ?: _uiState.value.composerText).trim()
+        if (raw.isEmpty()) return
+        if (_uiState.value.isStreaming) {
+            stopStreaming()
+            return
+        }
+
+        val currentAttachments = _uiState.value.attachedFiles
+        val userMessage = ChatMessage(
+            id = "u_${System.currentTimeMillis()}",
+            isUser = true,
+            text = raw,
+            attachments = currentAttachments
+        )
+        val assistantId = "a_${System.currentTimeMillis() + 1}"
+        val initialAssistant = ChatMessage(
+            id = assistantId,
+            isUser = false,
+            text = "",
+            thinkingLabel = "Routing via IntelligenceRouter...",
+            isStreaming = true
+        )
+
+        _uiState.update {
+            it.copy(
+                activeView = WorkspaceView.CHAT,
+                composerText = if (overridePrompt == null) "" else it.composerText,
+                attachedFiles = if (overridePrompt == null) emptyList() else it.attachedFiles,
+                showSlashMenu = false,
+                isStreaming = true,
+                messages = it.messages + userMessage + initialAssistant
+            )
+        }
+
+        if (recordInHistory) {
+            if (currentUserId != null) {
+                viewModelScope.launch {
+                    container.firestoreRepository.recordConversation(currentUserId, raw)
+                }
+            } else {
+                val lower = raw.lowercase()
+                val iconKey = when {
+                    lower.contains("navigate") || lower.contains("map") || lower.contains("lagos") -> "navigation"
+                    lower.contains("flashcard") || lower.contains("quiz") -> "layers"
+                    lower.contains("revenue") || lower.contains("chart") -> "bar_chart"
+                    lower.contains("slide") || lower.contains("pitch") -> "presentation"
+                    lower.contains("imagine") || lower.contains("visual") -> "image"
+                    else -> "chat"
+                }
+                val entry = ConversationSummary(
+                    id = "guest_conv_${System.currentTimeMillis()}",
+                    title = raw.take(56).ifBlank { "Untitled Thread" },
+                    groupLabel = "Today",
+                    iconKey = iconKey,
+                    seedPrompt = raw.take(500),
+                    pinned = false,
+                    updatedAt = System.currentTimeMillis()
+                )
+                _guestConversations.update { listOf(entry) + it }
+            }
+        }
+
+        val selectedProvider = settings.value.selectedProviderId
+        val responseStyle = settings.value.responseStyle
+
+        streamJob = viewModelScope.launch {
+            container.aiRepository.streamResponse(
+                prompt = raw,
+                selectedProviderId = selectedProvider,
+                attachments = currentAttachments,
+                responseStyle = responseStyle
+            ).collect { event ->
+                when (event) {
+                    is AiStreamEvent.Thinking -> {
+                        updateAssistantMessage(assistantId) {
+                            it.copy(routeInfo = event.route, thinkingLabel = event.label)
+                        }
+                    }
+                    is AiStreamEvent.Delta -> {
+                        updateAssistantMessage(assistantId) {
+                            it.copy(text = event.accumulatedMarkdown, thinkingLabel = "")
+                        }
+                    }
+                    is AiStreamEvent.MapFlyTo -> {
+                        updateAssistantMessage(assistantId) {
+                            it.copy(flyTarget = event.target)
+                        }
+                    }
+                    is AiStreamEvent.Completed -> {
+                        event.phoneAction?.let { executePhoneRequest(it, speakResult = false) }
+                        val finalBlock = if (event.block is GenerativeBlock.LiveCards) {
+                            val hydrated = container.aiRepository.refreshCardsRealtime(
+                                event.block.cards,
+                                deviceTelemetry.value
+                            )
+                            GenerativeBlock.LiveCards(event.block.title, hydrated)
+                        } else {
+                            event.block
+                        }
+                        val slidesArtifact = (finalBlock as? GenerativeBlock.SlidesPreview)?.let {
+                            CanvasArtifact.SlidesArtifact(it.artifactTitle, it.slides)
+                        }
+                        _uiState.update { state ->
+                            val updatedMessages = state.messages.map { msg ->
+                                if (msg.id == assistantId) {
+                                    msg.copy(
+                                        text = event.fullMarkdown,
+                                        routeInfo = event.route,
+                                        thinkingLabel = "",
+                                        isStreaming = false,
+                                        isSampleNotice = event.isSampleNotice,
+                                        sources = event.sources,
+                                        block = finalBlock,
+                                        flyTarget = event.flyTarget ?: msg.flyTarget,
+                                        followups = event.followups
+                                    )
+                                } else msg
+                            }
+                            state.copy(
+                                messages = updatedMessages,
+                                isStreaming = false,
+                                showMemoryPill = settings.value.savedMemoriesEnabled,
+                                activeArtifact = slidesArtifact ?: state.activeArtifact,
+                                isDrawerOpen = if (slidesArtifact != null) true else state.isDrawerOpen
+                            )
+                        }
+                    }
+                    is AiStreamEvent.Error -> {
+                        _uiState.update { state ->
+                            val updatedMessages = state.messages.map { msg ->
+                                if (msg.id == assistantId) {
+                                    msg.copy(
+                                        thinkingLabel = "",
+                                        isStreaming = false,
+                                        errorMessage = event.message
+                                    )
+                                } else msg
+                            }
+                            state.copy(messages = updatedMessages, isStreaming = false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun refreshChatLiveCards(messageId: String) {
+        val msg = _uiState.value.messages.find { it.id == messageId } ?: return
+        val block = msg.block as? GenerativeBlock.LiveCards ?: return
+        viewModelScope.launch {
+            val snap = container.deviceActionController.refreshTelemetry()
+            val refreshed = container.aiRepository.refreshCardsRealtime(block.cards, snap)
+            updateAssistantMessage(messageId) {
+                it.copy(block = block.copy(cards = refreshed))
+            }
+        }
+    }
+
+    private fun updateAssistantMessage(id: String, transform: (ChatMessage) -> ChatMessage) {
+        _uiState.update { state ->
+            state.copy(
+                messages = state.messages.map { if (it.id == id) transform(it) else it }
+            )
+        }
+    }
+
+    fun regenerateMessage(assistantMessageId: String) {
+        val list = _uiState.value.messages
+        val idx = list.indexOfFirst { it.id == assistantMessageId }
+        if (idx <= 0) return
+        val userMsg = list.subList(0, idx).lastOrNull { it.isUser } ?: return
+        _uiState.update {
+            it.copy(messages = list.filterNot { m -> m.id == assistantMessageId || m.id == userMsg.id })
+        }
+        sendPrompt(userMsg.text, recordInHistory = false)
+    }
+
+    fun openConversation(summary: ConversationSummary) {
+        _uiState.update {
+            it.copy(
+                activeView = WorkspaceView.CHAT,
+                messages = emptyList(),
+                activeArtifact = null,
+                isDrawerOpen = false
+            )
+        }
+        sendPrompt(summary.seedPrompt, recordInHistory = false)
+    }
+
+    // Canvas Drawer
+    fun openCanvasArtifact(artifact: CanvasArtifact) {
+        _uiState.update { it.copy(activeArtifact = artifact, isDrawerOpen = true) }
+    }
+
+    fun toggleDrawer() {
+        _uiState.update { it.copy(isDrawerOpen = !it.isDrawerOpen) }
+    }
+
+    fun closeDrawer() {
+        _uiState.update { it.copy(isDrawerOpen = false) }
+    }
+
+    fun refineSlidesArtifact(instruction: String) {
+        val current = _uiState.value.activeArtifact as? CanvasArtifact.SlidesArtifact ?: return
+        val clean = instruction.trim()
+        if (clean.isEmpty()) return
+        val nextNum = (current.slides.size + 1).toString().padStart(2, '0')
+        val updated = current.copy(
+            slides = current.slides + SlideItem(
+                num = nextNum,
+                title = clean,
+                subtitle = "Refined inline via AURORA Canvas",
+                bullets = listOf(
+                    "Synthesized directly into active presentation structure",
+                    "Ready for export or further iteration"
+                )
+            )
+        )
+        _uiState.update { it.copy(activeArtifact = updated) }
+    }
+
+    // Memory & History & Plugins (Firestore)
+    fun dismissMemoryPill() {
+        _uiState.update { it.copy(showMemoryPill = false) }
+    }
+
+    fun setMemoryDialogVisible(visible: Boolean) {
+        _uiState.update { it.copy(showMemoryDialog = visible) }
+    }
+
+    fun setMcpDialogVisible(visible: Boolean) {
+        _uiState.update { it.copy(showMcpDialog = visible) }
+    }
+
+    fun updateHistorySearch(q: String) {
+        _uiState.update { it.copy(historySearchQuery = q) }
+    }
+
+    fun togglePinConversation(id: String, pinned: Boolean) {
+        val uid = currentUserId
+        if (uid == null) {
+            _guestConversations.update { list ->
+                list.map { if (it.id == id) it.copy(pinned = !pinned) else it }
+            }
+            return
+        }
+        viewModelScope.launch {
+            container.firestoreRepository.togglePin(uid, id, pinned)
+        }
+    }
+
+    fun deleteConversation(id: String) {
+        val uid = currentUserId
+        if (uid == null) {
+            _guestConversations.update { list -> list.filterNot { it.id == id } }
+            return
+        }
+        viewModelScope.launch {
+            container.firestoreRepository.deleteConversation(uid, id)
+        }
+    }
+
+    fun clearHistory() {
+        val uid = currentUserId
+        if (uid == null) {
+            _guestConversations.value = emptyList()
+            _uiState.update { it.copy(messages = emptyList()) }
+            return
+        }
+        viewModelScope.launch {
+            container.firestoreRepository.clearHistory(uid)
+        }
+    }
+
+    fun updateExploreSearch(q: String) {
+        _uiState.update { it.copy(exploreSearchQuery = q) }
+    }
+
+    fun selectExploreCategory(cat: String) {
+        _uiState.update { it.copy(activeExploreCategory = cat) }
+    }
+
+    fun updatePluginsSearch(q: String) {
+        _uiState.update { it.copy(pluginsSearchQuery = q) }
+    }
+
+    fun selectPluginCategory(cat: String) {
+        _uiState.update { it.copy(activePluginCategory = cat) }
+    }
+
+    fun togglePlugin(id: String, enabled: Boolean) {
+        val uid = currentUserId
+        if (uid == null) {
+            _guestPlugins.update { list ->
+                list.map { if (it.id == id) it.copy(enabled = !enabled) else it }
+            }
+            return
+        }
+        viewModelScope.launch {
+            container.firestoreRepository.togglePlugin(uid, id, enabled)
+        }
+    }
+
+    fun addCustomMcp(name: String, url: String) {
+        val uid = currentUserId
+        if (uid == null) {
+            val cleanName = name.trim().take(100)
+            val cleanUrl = url.trim().take(300)
+            if (cleanName.isNotEmpty()) {
+                val item = PluginItem(
+                    id = "guest_mcp_${System.currentTimeMillis()}",
+                    name = cleanName,
+                    category = "Developer",
+                    iconKey = "plug",
+                    description = "Custom MCP server connected at ${cleanUrl.ifBlank { "endpoint" }}",
+                    enabled = true,
+                    endpointUrl = cleanUrl.ifBlank { null }
+                )
+                _guestPlugins.update { it + item }
+            }
+            _uiState.update { it.copy(showMcpDialog = false) }
+            return
+        }
+        viewModelScope.launch {
+            container.firestoreRepository.addCustomMcpPlugin(uid, name, url)
+            _uiState.update { it.copy(showMcpDialog = false) }
+        }
+    }
+
+    // Settings & Accessibility Preferences
+    fun selectSettingsTab(tab: String) {
+        _uiState.update { it.copy(activeSettingsTab = tab) }
+    }
+
+    fun setThemeMode(mode: String) {
+        viewModelScope.launch { container.preferencesRepository.setThemeMode(mode) }
+    }
+
+    fun toggleLightDarkTheme() {
+        val next = if (settings.value.themeMode == "dark") "light" else "dark"
+        setThemeMode(next)
+    }
+
+    fun setSelectedProvider(providerId: String) {
+        viewModelScope.launch { container.preferencesRepository.setSelectedProvider(providerId) }
+    }
+
+    fun setRoutingStrategy(strategy: String) {
+        viewModelScope.launch { container.preferencesRepository.setRoutingStrategy(strategy) }
+    }
+
+    fun setResponseStyle(style: String) {
+        viewModelScope.launch { container.preferencesRepository.setResponseStyle(style) }
+    }
+
+    fun setLanguage(language: String) {
+        viewModelScope.launch { container.preferencesRepository.setLanguage(language) }
+    }
+
+    fun setSelectedVoice(voice: String) {
+        viewModelScope.launch { container.preferencesRepository.setSelectedVoice(voice) }
+    }
+
+    fun setSpeechSpeed(speed: Float) {
+        viewModelScope.launch { container.preferencesRepository.setSpeechSpeed(speed) }
+    }
+
+    fun setAutoReadResponses(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setAutoReadResponses(enabled) }
+    }
+
+    fun setScreenContextEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setScreenContextEnabled(enabled) }
+    }
+
+    fun setWakeHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setWakeHapticsEnabled(enabled) }
+    }
+
+    fun setOverlayTheme(theme: String) {
+        viewModelScope.launch { container.preferencesRepository.setOverlayTheme(theme) }
+    }
+
+    fun setSavedMemoriesEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setSavedMemoriesEnabled(enabled) }
+    }
+
+    fun setLargeTextEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setLargeTextEnabled(enabled) }
+    }
+
+    fun setHighContrastEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setHighContrastEnabled(enabled) }
+    }
+
+    fun setQuickOverlayNotificationEnabled(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.setQuickOverlayNotificationEnabled(enabled)
+            if (enabled) AuroraQuickOverlayNotifier.show(context) else AuroraQuickOverlayNotifier.dismiss(context)
+        }
+    }
+
+    fun setWakeWordEnabled(enabled: Boolean, hasAudioPermission: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.setWakeWordEnabled(enabled)
+        }
+        if (enabled && hasAudioPermission && _uiState.value.overlay.isVisible) {
+            voiceEngine.startWakeWordListener(settings.value.language)
+        } else {
+            voiceEngine.stopWakeWordListener()
+        }
+    }
+
+    fun toggleUtilityPinned(utilityId: String) {
+        viewModelScope.launch {
+            container.preferencesRepository.togglePinnedUtility(utilityId)
+        }
+    }
+
+    fun isPresenterCardPinned(card: DynamicLiveCard, pinnedIds: Set<String>): Boolean {
+        val matchingUtil = utilityCatalog.find { it.id == card.id || (it.card.kind == card.kind && it.card.queryKey.equals(card.queryKey, ignoreCase = true)) }
+        if (matchingUtil != null && matchingUtil.id in pinnedIds) return true
+        return _uiState.value.overlay.customPinnedCards.any { it.id == card.id || (it.kind == card.kind && it.title == card.title) }
+    }
+
+    fun togglePinPresenterCard(card: DynamicLiveCard) {
+        val matchingUtil = utilityCatalog.find { it.id == card.id || (it.card.kind == card.kind && it.card.queryKey.equals(card.queryKey, ignoreCase = true)) }
+        if (matchingUtil != null) {
+            toggleUtilityPinned(matchingUtil.id)
+            return
+        }
+        _uiState.update { state ->
+            val current = state.overlay.customPinnedCards
+            val exists = current.any { it.id == card.id || (it.kind == card.kind && it.title == card.title) }
+            val next = if (exists) {
+                current.filterNot { it.id == card.id || (it.kind == card.kind && it.title == card.title) }
+            } else {
+                listOf(card) + current
+            }
+            state.copy(overlay = state.overlay.copy(customPinnedCards = next))
+        }
+    }
+
+    fun toggleProviderEnabled(providerId: String) {
+        _uiState.update { state ->
+            state.copy(
+                providerOrder = state.providerOrder.map {
+                    if (it.id == providerId) it.copy(enabled = !it.enabled) else it
+                }
+            )
+        }
+    }
+
+    fun moveProvider(index: Int, delta: Int) {
+        _uiState.update { state ->
+            val target = index + delta
+            if (target !in state.providerOrder.indices) return@update state
+            val list = state.providerOrder.toMutableList()
+            val item = list.removeAt(index)
+            list.add(target, item)
+            state.copy(providerOrder = list)
+        }
+    }
+
+    fun openAndroidAssistantSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }.onFailure {
+            val fallback = Intent(Settings.ACTION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(fallback) }
+        }
+    }
+
+    fun openAndroidAccessibilitySettings(context: Context) {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }.onFailure {
+            val fallback = Intent(Settings.ACTION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(fallback) }
+        }
+    }
+
+    // =========================================================================
+    // Native Phone Control Execution & Ambient Presenter Overlay
+    // =========================================================================
+    val utilityCatalog: List<PinnedUtilityTemplate> = listOf(
+        // Device & System
+        PinnedUtilityTemplate(
+            id = "util_torch_device",
+            title = "Flashlight & Device Status",
+            subtitle = "Torch toggle, battery & live volume",
+            category = UtilityCategory.DEVICE_SYSTEM,
+            card = DynamicLiveCard(
+                id = "util_torch_device",
+                kind = LiveCardKind.DEVICE_CONTROL,
+                title = "Device Quick Control",
+                subtitle = "Torch, Battery & Audio",
+                actionCommand = "flashlight_toggle",
+                actionLabel = "Toggle Torch",
+                secondaryActionCommand = "open_wifi",
+                secondaryActionLabel = "Wi-Fi Panel",
+                isLive = true
+            )
+        ),
+        PinnedUtilityTemplate(
+            id = "util_volume_brightness",
+            title = "Volume & Display Brightness",
+            subtitle = "Audio panel, media keys & display",
+            category = UtilityCategory.DEVICE_SYSTEM,
+            card = DynamicLiveCard(
+                id = "util_volume_brightness",
+                kind = LiveCardKind.ACTION_SHORTCUT,
+                title = "Volume & Brightness",
+                subtitle = "Quick audio & screen luminance controls",
+                primaryValue = "Sound & Display",
+                secondaryValue = "Tap below to adjust volume or open Display Settings",
+                details = listOf("Vol - / Vol + adjust media stream", "Brightness opens Android Display panel"),
+                actionCommand = "open_volume_panel",
+                actionLabel = "Volume Panel",
+                secondaryActionCommand = "open_display",
+                secondaryActionLabel = "Brightness",
+                isLive = true
+            )
+        ),
+        PinnedUtilityTemplate(
+            id = "util_wifi_bt_battery",
+            title = "Wi-Fi, Bluetooth & Battery",
+            subtitle = "Connectivity panels & power telemetry",
+            category = UtilityCategory.DEVICE_SYSTEM,
+            card = DynamicLiveCard(
+                id = "util_wifi_bt_battery",
+                kind = LiveCardKind.DEVICE_CONTROL,
+                title = "Connectivity & Power",
+                subtitle = "Wi-Fi · Bluetooth · Battery",
+                actionCommand = "open_wifi",
+                actionLabel = "Wi-Fi Panel",
+                secondaryActionCommand = "open_bluetooth",
+                secondaryActionLabel = "Bluetooth",
+                isLive = true
+            )
+        ),
+        PinnedUtilityTemplate(
+            id = "util_quick_launcher",
+            title = "Quick App Launcher",
+            subtitle = "Camera, Clock, YouTube & Settings",
+            category = UtilityCategory.DEVICE_SYSTEM,
+            card = DynamicLiveCard(
+                id = "util_quick_launcher",
+                kind = LiveCardKind.ACTION_SHORTCUT,
+                title = "Quick App Launcher",
+                subtitle = "One-tap native Android app launch",
+                primaryValue = "Apps Ready",
+                secondaryValue = "Launch Camera or YouTube immediately",
+                details = listOf("Say \"Open Spotify\" or \"Open Maps\" anytime"),
+                actionCommand = "open_camera",
+                actionLabel = "Open Camera",
+                secondaryActionCommand = "launch_app:youtube",
+                secondaryActionLabel = "Open YouTube",
+                isLive = true
+            )
+        ),
+        // Live Telemetry & Location
+        PinnedUtilityTemplate(
+            id = "util_weather",
+            title = "Live Weather & Air Quality",
+            subtitle = "Real-time temperature & wind feed",
+            category = UtilityCategory.LIVE_TELEMETRY,
+            card = DynamicLiveCard(
+                id = "util_weather",
+                kind = LiveCardKind.WEATHER,
+                title = "Live Weather — Lagos, Nigeria",
+                subtitle = "Open-Meteo real-time telemetry",
+                queryKey = "lagos",
+                isLive = true
+            )
+        ),
+        PinnedUtilityTemplate(
+            id = "util_earth_3d",
+            title = "3D Earth Explorer",
+            subtitle = "Interactive globe & city fly-to",
+            category = UtilityCategory.LIVE_TELEMETRY,
+            card = DynamicLiveCard(
+                id = "util_earth_3d",
+                kind = LiveCardKind.EARTH_3D,
+                title = "3D Earth Explorer",
+                subtitle = "Interactive MapLibre 3D Globe",
+                queryKey = "lagos",
+                isLive = true
+            )
+        ),
+        PinnedUtilityTemplate(
+            id = "util_route_lagos",
+            title = "Turn-by-Turn Route Card",
+            subtitle = "Benin City → Lagos live ETA",
+            category = UtilityCategory.LIVE_TELEMETRY,
+            card = DynamicLiveCard(
+                id = "util_route_lagos",
+                kind = LiveCardKind.ROUTE_MAP,
+                title = "Benin City → Lagos",
+                subtitle = "Live Google Maps & OSRM guidance",
+                queryKey = "Benin City Nigeria->Victoria Island Lagos Nigeria",
+                route = defaultLagosRoute,
+                isLive = true
+            )
+        ),
+        PinnedUtilityTemplate(
+            id = "util_market_btc",
+            title = "Crypto & Market Ticker",
+            subtitle = "Live BTC & market sparkline",
+            category = UtilityCategory.LIVE_TELEMETRY,
+            card = DynamicLiveCard(
+                id = "util_market_btc",
+                kind = LiveCardKind.MARKET_QUOTE,
+                title = "BTC · Bitcoin Live",
+                subtitle = "Real-time CoinGecko feed",
+                queryKey = "BTC",
+                isLive = true
+            )
+        ),
+        // Productivity & Focus
+        PinnedUtilityTemplate(
+            id = "util_focus_timer",
+            title = "Live Countdown Timer",
+            subtitle = "15-min deep focus countdown",
+            category = UtilityCategory.PRODUCTIVITY_FOCUS,
+            card = DynamicLiveCard(
+                id = "util_focus_timer",
+                kind = LiveCardKind.FOCUS_TIMER,
+                title = "Focus Countdown Timer",
+                subtitle = "Deep work sprint · Syncs with Clock",
+                timerSeconds = 15 * 60,
+                actionCommand = "set_timer",
+                actionLabel = "Sync System Clock",
+                isLive = true
+            )
+        ),
+        PinnedUtilityTemplate(
+            id = "util_quick_note",
+            title = "Quick Voice Note",
+            subtitle = "Capture spoken memos cleanly",
+            category = UtilityCategory.PRODUCTIVITY_FOCUS,
+            card = DynamicLiveCard(
+                id = "util_quick_note",
+                kind = LiveCardKind.QUICK_NOTE,
+                title = "Quick Voice Note",
+                subtitle = "Ambient scratchpad",
+                primaryValue = "Tap Mic or Ask AURORA to dictate a quick note.",
+                secondaryValue = "Ready to capture meeting thoughts or reminders.",
+                details = listOf("Say \"Take a note about tomorrow's standup\""),
+                isLive = true
+            )
+        ),
+        PinnedUtilityTemplate(
+            id = "util_flashcards",
+            title = "Flashcard Study Deck",
+            subtitle = "Active recall flip card",
+            category = UtilityCategory.PRODUCTIVITY_FOCUS,
+            card = DynamicLiveCard(
+                id = "util_flashcards",
+                kind = LiveCardKind.FLASHCARD,
+                title = "Quick Recall Flashcard",
+                subtitle = "Tap card to flip answer",
+                flashcard = com.example.domain.model.FlashcardItem(
+                    front = "How does Edge AI improve mobile assistant latency?",
+                    back = "Small models execute tokenization and intent routing locally on NPU before cloud calls."
+                ),
+                isLive = true
+            )
+        ),
+        PinnedUtilityTemplate(
+            id = "util_clipboard_summary",
+            title = "Clipboard / Screen Summary",
+            subtitle = "Summarize or translate copied text",
+            category = UtilityCategory.PRODUCTIVITY_FOCUS,
+            card = DynamicLiveCard(
+                id = "util_clipboard_summary",
+                kind = LiveCardKind.QUICK_NOTE,
+                title = "Clipboard & Screen Summary",
+                subtitle = "Ready for instant synthesis",
+                primaryValue = "Copy any text on screen or paste into AURORA to summarize or translate.",
+                secondaryValue = "Supports instant TTS Read Aloud.",
+                details = listOf("Use Accessibility Menu -> Read Screen Aloud or Translate Screen"),
+                isLive = true
+            )
+        )
+    )
+
+    fun executeDeviceCommand(commandToken: String, param: String = "", speakResult: Boolean = true) {
+        val request = VoiceActionParser.parseStructuredCommand(commandToken, param)
+            ?: VoiceActionParser.parseNaturalLanguage(commandToken)
+            ?: return
+        executePhoneRequest(request, speakResult)
+    }
+
+    fun executePhoneRequest(request: PhoneActionRequest, speakResult: Boolean = false) {
+        voiceEngine.triggerWakeHaptic(settings.value.wakeHapticsEnabled)
+        val outcome = container.deviceActionController.execute(request)
+
+        if (request.type == PhoneActionType.SHOW_ACCESSIBILITY_MENU) {
+            _uiState.update {
+                it.copy(
+                    overlay = it.overlay.copy(
+                        activeSheet = OverlaySheetMode.ACCESSIBILITY_MENU,
+                        lastPhoneActionStatus = outcome.summary,
+                        spokenCaption = outcome.spokenMessage
+                    )
+                )
+            }
+        } else if (outcome.summary.isNotBlank()) {
+            _uiState.update {
+                it.copy(
+                    overlay = it.overlay.copy(
+                        lastPhoneActionStatus = outcome.summary,
+                        spokenCaption = if (outcome.spokenMessage.isNotBlank()) outcome.spokenMessage else outcome.summary
+                    )
+                )
+            }
+            _voiceCommandState.update {
+                it.copy(executedDeviceAction = outcome.summary)
+            }
+        }
+
+        outcome.timerSecondsStarted?.let { secs ->
+            _uiState.update {
+                it.copy(overlay = it.overlay.copy(focusSecondsRemaining = secs, isTimerPaused = false))
+            }
+            startFocusTimer()
+        }
+
+        if (speakResult && outcome.spokenMessage.isNotBlank()) {
+            voiceEngine.speak(
+                text = outcome.spokenMessage,
+                speed = settings.value.speechSpeed,
+                autoRead = settings.value.autoReadResponses
+            )
+        }
+    }
+
+    fun refreshOverlayLiveDataNow() {
+        viewModelScope.launch {
+            val snap = container.deviceActionController.refreshTelemetry()
+            val quote = container.realTimeCardDataRepository.fetchLiveMarketQuote("NVDA")
+            val refreshedDynamic = container.aiRepository.refreshCardsRealtime(_uiState.value.overlay.dynamicCards, snap)
+            val refreshedPresenter = if (_uiState.value.overlay.presenterCards.isNotEmpty()) {
+                container.aiRepository.refreshCardsRealtime(_uiState.value.overlay.presenterCards, snap)
+            } else {
+                emptyList()
+            }
+            _uiState.update {
+                it.copy(
+                    overlay = it.overlay.copy(
+                        liveMarketQuote = quote,
+                        dynamicCards = refreshedDynamic,
+                        presenterCards = refreshedPresenter
+                    )
+                )
+            }
+            fetchWeatherForCity(_uiState.value.overlay.selectedCityKey)
+        }
+    }
+
+    fun openOverlay(widget: OverlayWidgetKind? = null, startMic: Boolean = false) {
+        val initialCards: List<DynamicLiveCard>
+        val initialSheet: OverlaySheetMode
+        val showPresenter: Boolean
+
+        when (widget) {
+            null -> {
+                initialCards = emptyList()
+                initialSheet = OverlaySheetMode.NONE
+                showPresenter = false
+            }
+            OverlayWidgetKind.ACCESSIBILITY_MENU -> {
+                initialCards = emptyList()
+                initialSheet = OverlaySheetMode.ACCESSIBILITY_MENU
+                showPresenter = false
+                container.deviceActionController.refreshTelemetry()
+            }
+            OverlayWidgetKind.EARTH_WEATHER -> {
+                initialCards = listOf(
+                    utilityCatalog.first { it.id == "util_weather" }.card,
+                    utilityCatalog.first { it.id == "util_earth_3d" }.card
+                )
+                initialSheet = OverlaySheetMode.NONE
+                showPresenter = true
+            }
+            OverlayWidgetKind.ROUTE_LAGOS -> {
+                initialCards = listOf(utilityCatalog.first { it.id == "util_route_lagos" }.card)
+                initialSheet = OverlaySheetMode.NONE
+                showPresenter = true
+                if (_uiState.value.overlay.activeRoute == null) fetchDefaultLagosRoute()
+            }
+            OverlayWidgetKind.STOCK_TIMER -> {
+                initialCards = listOf(
+                    utilityCatalog.first { it.id == "util_market_btc" }.card,
+                    utilityCatalog.first { it.id == "util_focus_timer" }.card
+                )
+                initialSheet = OverlaySheetMode.NONE
+                showPresenter = true
+                startFocusTimer()
+            }
+            OverlayWidgetKind.FLASHCARD_PEEK -> {
+                initialCards = listOf(utilityCatalog.first { it.id == "util_flashcards" }.card)
+                initialSheet = OverlaySheetMode.NONE
+                showPresenter = true
+            }
+            OverlayWidgetKind.LIVE_CARDS,
+            OverlayWidgetKind.VOICE_RESPONSE -> {
+                initialCards = defaultSeedLiveCards()
+                initialSheet = OverlaySheetMode.NONE
+                showPresenter = true
+            }
+        }
+
+        _uiState.update {
+            it.copy(
+                overlay = it.overlay.copy(
+                    isVisible = true,
+                    activeWidget = widget ?: OverlayWidgetKind.VOICE_RESPONSE,
+                    activeSheet = initialSheet,
+                    presenterCards = initialCards,
+                    presenterIndex = 0,
+                    isPresenterVisible = showPresenter,
+                    spokenCaption = "",
+                    dismissedWidgets = !showPresenter
+                )
+            )
+        }
+
+        if (showPresenter && initialCards.isNotEmpty()) {
+            viewModelScope.launch {
+                val snap = container.deviceActionController.refreshTelemetry()
+                val hydrated = container.aiRepository.refreshCardsRealtime(initialCards, snap)
+                _uiState.update { state ->
+                    if (state.overlay.isVisible && state.overlay.isPresenterVisible) {
+                        state.copy(overlay = state.overlay.copy(presenterCards = hydrated))
+                    } else state
+                }
+            }
+        }
+
+        startLiveCardRefreshLoop()
+        if (startMic) {
+            voiceEngine.startListening(settings.value.language, settings.value.wakeHapticsEnabled)
+        } else {
+            voiceEngine.setOrbStateManual(OrbState.IDLE, "AURORA Ambient · Ready")
+            if (settings.value.wakeWordEnabled) {
+                voiceEngine.startWakeWordListener(settings.value.language)
+            }
+        }
+    }
+
+    fun closeOverlay() {
+        voiceEngine.stopWakeWordListener()
+        voiceEngine.stopListening()
+        voiceEngine.stopSpeaking()
+        timerJob?.cancel()
+        liveCardRefreshJob?.cancel()
+        _voiceCommandState.value = VoiceCommandUiState()
+        _uiState.update {
+            it.copy(
+                overlay = it.overlay.copy(
+                    isVisible = false,
+                    activeSheet = OverlaySheetMode.NONE,
+                    isPresenterVisible = false
+                )
+            )
+        }
+    }
+
+    fun openOverlaySheet(sheet: OverlaySheetMode) {
+        if (sheet == OverlaySheetMode.ACCESSIBILITY_MENU) {
+            container.deviceActionController.refreshTelemetry()
+        }
+        _uiState.update {
+            it.copy(
+                overlay = it.overlay.copy(
+                    activeSheet = if (it.overlay.activeSheet == sheet) OverlaySheetMode.NONE else sheet
+                )
+            )
+        }
+    }
+
+    fun closeOverlaySheet() {
+        _uiState.update { it.copy(overlay = it.overlay.copy(activeSheet = OverlaySheetMode.NONE)) }
+    }
+
+    fun nextPresenterCard() {
+        _uiState.update { state ->
+            val cards = state.overlay.presenterCards
+            if (cards.size <= 1) return@update state
+            val nextIdx = (state.overlay.presenterIndex + 1).coerceAtMost(cards.lastIndex)
+            state.copy(overlay = state.overlay.copy(presenterIndex = nextIdx))
+        }
+    }
+
+    fun prevPresenterCard() {
+        _uiState.update { state ->
+            val cards = state.overlay.presenterCards
+            if (cards.size <= 1) return@update state
+            val prevIdx = (state.overlay.presenterIndex - 1).coerceAtLeast(0)
+            state.copy(overlay = state.overlay.copy(presenterIndex = prevIdx))
+        }
+    }
+
+    fun goToPresenterCard(index: Int) {
+        _uiState.update { state ->
+            val cards = state.overlay.presenterCards
+            if (index !in cards.indices) return@update state
+            state.copy(overlay = state.overlay.copy(presenterIndex = index))
+        }
+    }
+
+    fun dismissPresenterStage() {
+        _uiState.update {
+            it.copy(
+                overlay = it.overlay.copy(
+                    isPresenterVisible = false,
+                    dismissedWidgets = true
+                )
+            )
+        }
+    }
+
+    fun launchUtilityTemplate(template: PinnedUtilityTemplate) {
+        launchPinnedCardOnPresenter(template.card)
+    }
+
+    fun launchPinnedCardOnPresenter(card: DynamicLiveCard) {
+        _uiState.update {
+            it.copy(
+                overlay = it.overlay.copy(
+                    activeSheet = OverlaySheetMode.NONE,
+                    presenterCards = listOf(card),
+                    presenterIndex = 0,
+                    isPresenterVisible = true,
+                    dismissedWidgets = false,
+                    selectedCityKey = if (card.kind == LiveCardKind.WEATHER || card.kind == LiveCardKind.EARTH_3D) {
+                        card.queryKey.ifBlank { it.overlay.selectedCityKey }
+                    } else it.overlay.selectedCityKey
+                )
+            )
+        }
+        if (card.kind == LiveCardKind.FOCUS_TIMER) {
+            _uiState.update {
+                it.copy(
+                    overlay = it.overlay.copy(
+                        focusSecondsRemaining = card.timerSeconds.coerceAtLeast(60),
+                        isTimerPaused = false
+                    )
+                )
+            }
+            startFocusTimer()
+        }
+        viewModelScope.launch {
+            val snap = container.deviceActionController.refreshTelemetry()
+            val hydrated = container.aiRepository.refreshCardsRealtime(listOf(card), snap)
+            _uiState.update { state ->
+                if (state.overlay.isPresenterVisible) {
+                    state.copy(overlay = state.overlay.copy(presenterCards = hydrated))
+                } else state
+            }
+        }
+    }
+
+    fun readActiveScreenAloud(clipboardText: String) {
+        val ov = _uiState.value.overlay
+        val activeCard = ov.presenterCards.getOrNull(ov.presenterIndex)
+        val textToRead = when {
+            activeCard != null -> "${activeCard.title}. ${activeCard.primaryValue}. ${activeCard.secondaryValue}".trim()
+            ov.spokenCaption.isNotBlank() -> ov.spokenCaption
+            clipboardText.isNotBlank() -> clipboardText
+            else -> "Your screen is clear. Battery is ${deviceTelemetry.value.batteryPercent} percent and ${deviceTelemetry.value.networkLabel} is connected."
+        }
+        _uiState.update {
+            it.copy(
+                overlay = it.overlay.copy(
+                    activeSheet = OverlaySheetMode.NONE,
+                    spokenCaption = textToRead
+                )
+            )
+        }
+        voiceEngine.speak(
+            text = textToRead,
+            speed = settings.value.speechSpeed,
+            autoRead = true
+        )
+    }
+
+    fun analyzeOrTranslateScreen(translate: Boolean, clipboardText: String) {
+        closeOverlaySheet()
+        val cleanClip = clipboardText.trim().take(600)
+        val prompt = if (translate) {
+            if (cleanClip.isNotBlank()) {
+                "Translate this text concisely to clear English and show a quick note card: $cleanClip"
+            } else {
+                "Explain the current AURORA workspace tools concisely."
+            }
+        } else {
+            if (cleanClip.isNotBlank()) {
+                "Summarize this clipboard text into a Quick Note card: $cleanClip"
+            } else {
+                "Give me a quick live status summary card of my battery, network, and weather."
+            }
+        }
+        handleOverlayQuery(prompt)
+    }
+
+    fun selectOverlayWidget(kind: OverlayWidgetKind) {
+        openOverlay(widget = kind, startMic = false)
+    }
+
+    fun selectOverlayCity(cityKey: String) {
+        _uiState.update { it.copy(overlay = it.overlay.copy(selectedCityKey = cityKey)) }
+        fetchWeatherForCity(cityKey)
+        viewModelScope.launch {
+            val snap = container.deviceActionController.refreshTelemetry()
+            val updated = _uiState.value.overlay.presenterCards.map { c ->
+                if (c.kind == LiveCardKind.WEATHER || c.kind == LiveCardKind.EARTH_3D) {
+                    container.realTimeCardDataRepository.hydrateCard(c.copy(queryKey = cityKey), snap)
+                } else c
+            }
+            _uiState.update { it.copy(overlay = it.overlay.copy(presenterCards = updated)) }
+        }
+    }
+
+    private fun fetchWeatherForCity(cityKey: String) {
+        viewModelScope.launch {
+            val weather = container.weatherRepository.fetchCityWeather(cityKey)
+            _uiState.update { state ->
+                if (state.overlay.selectedCityKey == cityKey) {
+                    state.copy(overlay = state.overlay.copy(weather = weather))
+                } else state
+            }
+        }
+    }
+
+    private fun fetchLiveStockQuote(symbol: String = "NVDA") {
+        viewModelScope.launch {
+            val quote = container.realTimeCardDataRepository.fetchLiveMarketQuote(symbol)
+            _uiState.update { state ->
+                state.copy(overlay = state.overlay.copy(liveMarketQuote = quote))
+            }
+        }
+    }
+
+    private fun fetchDefaultLagosRoute() {
+        viewModelScope.launch {
+            val route = container.searchAndMapRepository.fetchLiveRoute(
+                "Benin City Nigeria",
+                "Victoria Island Lagos Nigeria"
+            )
+            if (route != null) {
+                _uiState.update { it.copy(overlay = it.overlay.copy(activeRoute = route)) }
+            }
+        }
+    }
+
+    fun handleOverlayQuery(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        val parsed = container.aiRepository.parseVoiceIntentRealtime(clean, isPartial = false)
+        _voiceCommandState.value = parsed
+        voiceEngine.setOrbStateManual(OrbState.THINKING, "Thinking...")
+        _uiState.update {
+            it.copy(
+                overlay = it.overlay.copy(
+                    activeSheet = OverlaySheetMode.NONE,
+                    spokenCaption = "\"$clean\""
+                )
+            )
+        }
+        viewModelScope.launch {
+            val snap = container.deviceActionController.refreshTelemetry()
+            val result = container.aiRepository.processVoiceCommand(clean, snap)
+            result.phoneAction?.let { executePhoneRequest(it, speakResult = false) }
+
+            val showCards = result.presentCards && result.cards.isNotEmpty()
+            _uiState.update { state ->
+                state.copy(
+                    overlay = state.overlay.copy(
+                        isVisible = true,
+                        activeWidget = if (result.openAccessibilityMenu) OverlayWidgetKind.ACCESSIBILITY_MENU else result.widgetKind,
+                        activeSheet = if (result.openAccessibilityMenu) OverlaySheetMode.ACCESSIBILITY_MENU else OverlaySheetMode.NONE,
+                        selectedCityKey = result.cityKey,
+                        activeRoute = result.routeData ?: state.overlay.activeRoute,
+                        dynamicCards = if (result.cards.isNotEmpty()) result.cards else state.overlay.dynamicCards,
+                        presenterCards = if (showCards) result.cards.take(3) else emptyList(),
+                        presenterIndex = 0,
+                        isPresenterVisible = showCards && !result.openAccessibilityMenu,
+                        spokenCaption = result.spokenReply,
+                        voiceResponseTitle = result.subtitle,
+                        voiceResponseBody = result.spokenReply,
+                        handoffPrompt = result.handoffPrompt,
+                        dismissedWidgets = !showCards
+                    )
+                )
+            }
+            if (result.cards.any { it.kind == LiveCardKind.FOCUS_TIMER }) {
+                val secs = result.cards.first { it.kind == LiveCardKind.FOCUS_TIMER }.timerSeconds
+                if (secs > 0) {
+                    _uiState.update { it.copy(overlay = it.overlay.copy(focusSecondsRemaining = secs, isTimerPaused = false)) }
+                }
+                startFocusTimer()
+            }
+            voiceEngine.speak(
+                text = result.spokenReply,
+                speed = settings.value.speechSpeed,
+                autoRead = settings.value.autoReadResponses
+            )
+        }
+    }
+
+    fun cycleOrbStateOrListen(hasAudioPermission: Boolean) {
+        when (voiceEngine.orbState.value) {
+            OrbState.IDLE -> {
+                if (hasAudioPermission) {
+                    voiceEngine.startListening(settings.value.language, settings.value.wakeHapticsEnabled)
+                } else {
+                    voiceEngine.setOrbStateManual(OrbState.LISTENING)
+                }
+            }
+            OrbState.LISTENING -> {
+                voiceEngine.stopListening()
+                voiceEngine.setOrbStateManual(OrbState.THINKING)
+            }
+            OrbState.THINKING -> voiceEngine.setOrbStateManual(OrbState.SPEAKING)
+            OrbState.SPEAKING -> {
+                voiceEngine.stopSpeaking()
+                voiceEngine.setOrbStateManual(OrbState.IDLE)
+            }
+        }
+    }
+
+    fun toggleFocusTimer() {
+        val paused = !_uiState.value.overlay.isTimerPaused
+        _uiState.update { it.copy(overlay = it.overlay.copy(isTimerPaused = paused)) }
+    }
+
+    fun resetFocusTimer() {
+        _uiState.update { it.copy(overlay = it.overlay.copy(focusSecondsRemaining = 15 * 60)) }
+    }
+
+    fun toggleOverlayFlashcardReveal() {
+        _uiState.update {
+            it.copy(overlay = it.overlay.copy(flashcardRevealed = !it.overlay.flashcardRevealed))
+        }
+    }
+
+    fun dismissOverlayWidgets() {
+        dismissPresenterStage()
+    }
+
+    fun restoreOverlayWidgets() {
+        _uiState.update {
+            val cards = it.overlay.presenterCards.ifEmpty { it.overlay.dynamicCards.take(3) }
+            it.copy(
+                overlay = it.overlay.copy(
+                    presenterCards = cards,
+                    presenterIndex = 0,
+                    isPresenterVisible = cards.isNotEmpty(),
+                    dismissedWidgets = false
+                )
+            )
+        }
+    }
+
+    fun handoffOverlayToChat(prompt: String) {
+        closeOverlay()
+        switchView(WorkspaceView.CHAT)
+        sendPrompt(prompt)
+    }
+
+    private fun startFocusTimer() {
+        timerJob?.cancel()
+        timerJob = viewModelScope.launch {
+            while (isActive) {
+                delay(1_000)
+                val ov = _uiState.value.overlay
+                if (!ov.isTimerPaused && ov.focusSecondsRemaining > 0) {
+                    _uiState.update {
+                        it.copy(overlay = it.overlay.copy(focusSecondsRemaining = ov.focusSecondsRemaining - 1))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startLiveCardRefreshLoop() {
+        liveCardRefreshJob?.cancel()
+        liveCardRefreshJob = viewModelScope.launch {
+            while (isActive) {
+                delay(15_000)
+                if (!_uiState.value.overlay.isVisible) continue
+                val snap = container.deviceActionController.refreshTelemetry()
+                val presenter = _uiState.value.overlay.presenterCards
+                if (presenter.isNotEmpty() && _uiState.value.overlay.isPresenterVisible) {
+                    val refreshed = container.aiRepository.refreshCardsRealtime(presenter, snap)
+                    _uiState.update { state ->
+                        if (state.overlay.isPresenterVisible) {
+                            state.copy(overlay = state.overlay.copy(presenterCards = refreshed))
+                        } else state
+                    }
+                }
+            }
+        }
+    }
+
+    private fun defaultSeedLiveCards(): List<DynamicLiveCard> = listOf(
+        DynamicLiveCard(
+            id = "seed_device",
+            kind = LiveCardKind.DEVICE_CONTROL,
+            title = "Android Device Controls",
+            subtitle = "Instant hardware & system telemetry",
+            actionCommand = "flashlight_toggle",
+            actionLabel = "Toggle Torch",
+            secondaryActionCommand = "open_wifi",
+            secondaryActionLabel = "Wi-Fi Panel"
+        ),
+        DynamicLiveCard(
+            id = "seed_btc",
+            kind = LiveCardKind.MARKET_QUOTE,
+            title = "BTC · Bitcoin Live",
+            subtitle = "Real-time CoinGecko feed",
+            queryKey = "BTC"
+        ),
+        DynamicLiveCard(
+            id = "seed_weather",
+            kind = LiveCardKind.WEATHER,
+            title = "Lagos Live Weather",
+            subtitle = "Open-Meteo real-time telemetry",
+            queryKey = "lagos"
+        )
+    )
+
+    override fun onCleared() {
+        super.onCleared()
+        voiceEngine.release()
+        container.deviceActionController.release()
+    }
+
+    companion object {
+        private fun defaultGuestPlugins(): List<PluginItem> = listOf(
+            PluginItem("web_search", "Live Web Search", "Research & Web", "globe", "Real-time search synthesis with cited sources via DuckDuckGo & Wikipedia.", true),
+            PluginItem("google_maps", "Google Maps & Routing", "Productivity", "globe", "Interactive Google Maps viewport with live Nominatim & OSRM route telemetry.", true),
+            PluginItem("code_sandbox", "Code Interpreter", "Developer", "terminal", "Execute data transforms and chart synthesis in an isolated runtime.", true),
+            PluginItem("android_actions", "Android System Assist", "Productivity", "smartphone", "Voice command parsing, ambient overlay widgets, and TTS feedback.", true)
+        )
+
+        fun factory(
+            appContext: Context,
+            container: AuroraAppContainer,
+            userId: String?
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                AuroraViewModel(
+                    appContext = appContext.applicationContext,
+                    container = container,
+                    currentUserId = userId
+                )
+            }
+        }
+
+        val defaultLagosRoute: SpatialMapData = SpatialMapData(
+            title = "Benin City → Lagos · A121 / Sagamu-Benin Expy",
+            initialMode = "2d",
+            origin = MapPoint("Benin City", 6.3350, 5.6037),
+            destination = MapPoint("Lagos (Victoria Island)", 6.4281, 3.4219),
+            distance = "312 km",
+            eta = "4 hr 38 min",
+            traffic = "Moderate near Ore Junction",
+            steps = listOf(
+                RouteStep(1, "Depart Ring Road, Benin City via Lagos-Benin Expy", "14 km · 18 min", "Head northwest out of Ring Road toward Oluku Junction."),
+                RouteStep(2, "Continue west on Benin–Ore–Sagamu Expy (A121)", "178 km · 2 hr 25 min", "Stay on A121 past Okada and Ore."),
+                RouteStep(3, "Merge onto Lagos–Ibadan Expy at Sagamu", "84 km · 1 hr 12 min", "Keep left at Sagamu Interchange toward Lagos."),
+                RouteStep(4, "Cross Third Mainland Bridge to Victoria Island", "36 km · 43 min", "Take Third Mainland Bridge exit to Ahmadu Bello Way.")
+            ),
+            pins = listOf(
+                MapPin("Ore Junction", "Rest Stop", 0.38f, 0.58f),
+                MapPin("Sagamu Interchange", "Highway Split", 0.62f, 0.44f),
+                MapPin("Third Mainland Bridge", "Lagos Entry", 0.80f, 0.33f)
+            ),
+            routePolyline = listOf(
+                MapPoint("Benin City", 6.3350, 5.6037),
+                MapPoint("Ore", 6.7475, 4.8761),
+                MapPoint("Ijebu-Ode", 6.8194, 3.9173),
+                MapPoint("Sagamu", 6.8485, 3.6463),
+                MapPoint("Lagos", 6.4281, 3.4219)
+            )
+        )
+    }
+}

@@ -1,0 +1,161 @@
+{
+  "entities": {
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A user-owned AURORA workspace conversation thread summary.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Thread display title (1-160 chars)."
+        },
+        "groupLabel": {
+          "type": "string",
+          "description": "Temporal group header such as Today or Yesterday."
+        },
+        "iconKey": {
+          "type": "string",
+          "description": "Icon identifier for the thread."
+        },
+        "seedPrompt": {
+          "type": "string",
+          "description": "Initial prompt used to reopen the thread."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the conversation is pinned."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "groupLabel",
+        "iconKey",
+        "seedPrompt",
+        "pinned",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Plugin": {
+      "title": "Plugin",
+      "description": "Connected plugin or custom MCP integration belonging to the user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the tool or MCP integration."
+        },
+        "category": {
+          "type": "string",
+          "description": "Plugin category label."
+        },
+        "iconKey": {
+          "type": "string",
+          "description": "Icon identifier."
+        },
+        "description": {
+          "type": "string",
+          "description": "Short description of the tool."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the tool is currently active."
+        },
+        "endpointUrl": {
+          "type": "string",
+          "description": "Optional custom MCP/API endpoint URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "category",
+        "iconKey",
+        "description",
+        "enabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Memory": {
+      "title": "Memory",
+      "description": "Saved user workspace preference memory.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "text": {
+          "type": "string",
+          "description": "Memory preference summary text."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "text",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": {
+        "$ref": "#/entities/Conversation"
+      },
+      "description": "User-scoped conversation summaries."
+    },
+    "/users/{userId}/plugins/{pluginId}": {
+      "schema": {
+        "$ref": "#/entities/Plugin"
+      },
+      "description": "User-scoped plugin and MCP tool states."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": {
+        "$ref": "#/entities/Memory"
+      },
+      "description": "User-scoped saved workspace memories."
+    }
+  }
+}
