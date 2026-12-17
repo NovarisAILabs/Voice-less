@@ -72,6 +72,9 @@ class VoiceAssistantEngine(
     private var liveLanguageTag = "en-US"
     private var liveHapticsEnabled = true
     private var liveRestartJob: Job? = null
+    private var liveRetryAttempt = 0
+    private val liveRetryBaseMs = 650L
+    private val liveRetryMaxMs = 6_000L
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pulseJob: Job? = null
@@ -272,6 +275,7 @@ class VoiceAssistantEngine(
         liveLanguageTag = languageTag
         liveHapticsEnabled = hapticsEnabled
         liveConversationEnabled = true
+        liveRetryAttempt = 0
         liveRestartJob?.cancel()
         stopWakeWordListener()
         startListening(liveLanguageTag, liveHapticsEnabled)
@@ -280,6 +284,7 @@ class VoiceAssistantEngine(
     /** Ends the live session and releases any active recognition/speech playback. */
     fun stopLiveConversation() {
         liveConversationEnabled = false
+        liveRetryAttempt = 0
         liveRestartJob?.cancel()
         liveRestartJob = null
         stopListening()
@@ -294,13 +299,22 @@ class VoiceAssistantEngine(
         if (!liveConversationEnabled) return
         liveRestartJob?.cancel()
         liveRestartJob = scope.launch {
-            delay(delayMs)
+            delay(delayMs.coerceIn(0L, liveRetryMaxMs))
             if (liveConversationEnabled && !commandListeningActive &&
                 _orbState.value != OrbState.SPEAKING
             ) {
+                liveRetryAttempt = 0
                 startListening(liveLanguageTag, liveHapticsEnabled)
             }
         }
+    }
+
+    private fun scheduleLiveListeningRetry() {
+        if (!liveConversationEnabled) return
+        val exponent = liveRetryAttempt.coerceAtMost(4)
+        val delayMs = (liveRetryBaseMs * (1L shl exponent)).coerceAtMost(liveRetryMaxMs)
+        liveRetryAttempt = (liveRetryAttempt + 1).coerceAtMost(5)
+        resumeLiveListening(delayMs)
     }
 
     fun startListening(languageTag: String = "en-US", hapticsEnabled: Boolean = true) {
@@ -365,7 +379,7 @@ class VoiceAssistantEngine(
                         } else if (liveConversationEnabled &&
                             error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
                         ) {
-                            resumeLiveListening(900L)
+                            scheduleLiveListeningRetry()
                         }
                     }
 
@@ -374,6 +388,7 @@ class VoiceAssistantEngine(
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val best = matches?.firstOrNull()?.trim().orEmpty()
                         if (best.isNotEmpty()) {
+                            liveRetryAttempt = 0
                             _liveTranscript.value = best
                             _orbState.value = OrbState.THINKING
                             _statusMessage.value = "AURORA Ambient · Processing \"$best\""
