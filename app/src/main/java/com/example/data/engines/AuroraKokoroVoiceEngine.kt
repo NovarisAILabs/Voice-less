@@ -7,6 +7,8 @@ import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -38,6 +40,8 @@ class AuroraKokoroVoiceEngine(context: Context) {
     private val lexiconFile get() = File(modelDir, "lexicon-en-us.txt")
 
     @Volatile private var runtime: OfflineTts? = null
+    // sherpa-onnx OfflineTts instances are native resources; serialize generation and release.
+    private val synthesisMutex = Mutex()
 
     enum class Style(val speed: Float, val pauseMillis: Int) {
         NATURAL(1.0f, 120),
@@ -140,37 +144,44 @@ class AuroraKokoroVoiceEngine(context: Context) {
         voiceId: Int = 0,
         style: Style = Style.NATURAL
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
-            val cleaned = normalizeText(text)
-            require(cleaned.isNotBlank()) { "Text to speak is required." }
-            require(cleaned.length <= MAX_INPUT_CHARS) { "Voice input is limited to 6,000 characters." }
-            require(voices.any { it.id == voiceId }) { "Unknown Kokoro voice ID." }
-            check(isModelInstalled()) { "Kokoro model is not installed. Call prepareModel() first; the download is about 330 MB." }
+        synthesisMutex.withLock {
+            runCatching {
+                val cleaned = normalizeText(text)
+                require(cleaned.isNotBlank()) { "Text to speak is required." }
+                require(cleaned.length <= MAX_INPUT_CHARS) { "Voice input is limited to 6,000 characters." }
+                require(voices.any { it.id == voiceId }) { "Unknown Kokoro voice ID." }
+                check(isModelInstalled()) { "Kokoro model is not installed. Call prepareModel() first; the download is about 330 MB." }
 
-            val tts = runtime ?: createRuntime().also { runtime = it }
-            val pieces = splitIntoNaturalChunks(cleaned, 360)
-            val generated = ArrayList<Pair<FloatArray, Int>>(pieces.size)
-            pieces.forEach { piece ->
-                val audio = tts.generate(piece, voiceId, style.speed)
-                require(audio.samples.isNotEmpty() && audio.sampleRate > 0) { "Kokoro returned empty audio." }
-                generated += audio.samples to audio.sampleRate
+                val tts = runtime ?: createRuntime().also { runtime = it }
+                val pieces = splitIntoNaturalChunks(cleaned, 360)
+                val generated = ArrayList<Pair<FloatArray, Int>>(pieces.size)
+                pieces.forEach { piece ->
+                    val audio = tts.generate(piece, voiceId, style.speed)
+                    require(audio.samples.isNotEmpty() && audio.sampleRate > 0) { "Kokoro returned empty audio." }
+                    generated += audio.samples to audio.sampleRate
+                }
+                val sampleRate = generated.first().second
+                require(generated.all { it.second == sampleRate }) { "Kokoro returned inconsistent sample rates." }
+                val silence = FloatArray((sampleRate * style.pauseMillis / 1000f).toInt())
+                val samples = ArrayList<Float>((generated.sumOf { it.first.size } + silence.size * (generated.size - 1)))
+                generated.forEachIndexed { index, part ->
+                    if (index > 0) silence.forEach(samples::add)
+                    part.first.forEach(samples::add)
+                }
+                val peak = samples.maxOfOrNull { kotlin.math.abs(it) } ?: 0f
+                val gain = if (peak > 0.0001f) minOf(0.89f / peak, 1.8f) else 1f
+                val output = File(appContext.cacheDir, "aurora_kokoro_${System.currentTimeMillis()}.wav")
+                try {
+                    writeWav(output, samples, sampleRate, gain)
+                    check(VoiceAudioQualityChecks.hasValidPcmWavHeader(output)) {
+                        "Kokoro generated an invalid PCM WAV file."
+                    }
+                    output
+                } catch (error: Exception) {
+                    output.delete()
+                    throw error
+                }
             }
-            val sampleRate = generated.first().second
-            require(generated.all { it.second == sampleRate }) { "Kokoro returned inconsistent sample rates." }
-            val silence = FloatArray((sampleRate * style.pauseMillis / 1000f).toInt())
-            val samples = ArrayList<Float>((generated.sumOf { it.first.size } + silence.size * (generated.size - 1)))
-            generated.forEachIndexed { index, part ->
-                if (index > 0) silence.forEach(samples::add)
-                part.first.forEach(samples::add)
-            }
-            val peak = samples.maxOfOrNull { kotlin.math.abs(it) } ?: 0f
-            val gain = if (peak > 0.0001f) minOf(0.89f / peak, 1.8f) else 1f
-            val output = File(appContext.cacheDir, "aurora_kokoro_${System.currentTimeMillis()}.wav")
-            writeWav(output, samples, sampleRate, gain)
-            check(VoiceAudioQualityChecks.hasValidPcmWavHeader(output)) {
-                "Kokoro generated an invalid PCM WAV file."
-            }
-            output
         }
     }
 
