@@ -1,7 +1,6 @@
 package com.example.data.engines
 
 import android.content.Context
-import com.example.BuildConfig
 import android.os.StatFs
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
@@ -241,8 +240,9 @@ class AuroraKokoroVoiceEngine(context: Context) {
     private data class RemoteManifest(val archiveUrl: String, val archiveBytes: Long, val archiveSha256: String, val lexiconUrl: String, val lexiconBytes: Long, val lexiconSha256: String)
 
     private fun fetchRemoteManifest(): RemoteManifest? {
-        val endpoint = BuildConfig.AURORA_VOICE_MODEL_MANIFEST_URL.trim()
-            .ifBlank { DEFAULT_HF_MANIFEST_URL }
+        // Keep the hosting endpoint in this engine so CI builds do not depend on optional
+        // Gradle properties or secrets-plugin environment expansion.
+        val endpoint = DEFAULT_HF_MANIFEST_URL
         require(endpoint.startsWith("https://")) { "AURORA voice manifest must use HTTPS." }
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000; readTimeout = 20_000; instanceFollowRedirects = true
