@@ -1,0 +1,54 @@
+name: Publish Kokoro model to Hugging Face
+
+on:
+  workflow_dispatch:
+    inputs:
+      hf_repo_id:
+        description: "Public Hugging Face model repo (owner/name)"
+        required: false
+        default: "AuroraFoundation/aurora-voice-model"
+        type: string
+  push:
+    branches:
+      - feat/aurora-22-feature-suite
+    paths:
+      - ".github/workflows/publish-kokoro-huggingface.yml"
+      - "scripts/publish_kokoro_to_huggingface.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-kokoro-model
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Download, hash, and publish Kokoro assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - name: Explain missing Hugging Face secret
+        if: ${{ env.HF_TOKEN == '' }}
+        run: |
+          echo "::notice::Publishing was skipped because the repository secret HF_TOKEN is not set."
+          echo "Add HF_TOKEN under Settings > Secrets and variables > Actions, then rerun this workflow."
+      - name: Set up Python
+        if: ${{ env.HF_TOKEN != '' }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install publisher dependency
+        if: ${{ env.HF_TOKEN != '' }}
+        run: python -m pip install --upgrade "huggingface_hub[hf_xet]"
+      - name: Publish model and verified manifest
+        if: ${{ env.HF_TOKEN != '' }}
+        env:
+          HF_REPO_ID: ${{ inputs.hf_repo_id || 'AuroraFoundation/aurora-voice-model' }}
+        run: python scripts/publish_kokoro_to_huggingface.py

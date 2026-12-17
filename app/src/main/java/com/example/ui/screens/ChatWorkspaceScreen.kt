@@ -101,6 +101,7 @@ import androidx.core.content.ContextCompat
 import com.example.domain.model.CanvasArtifact
 import com.example.domain.model.ChatMessage
 import com.example.domain.model.OrbState
+import com.example.domain.model.ResearchInfo
 import com.example.ui.components.Aurora3DGlobeCanvas
 import com.example.ui.components.AuroraGoogleMapViewport
 import com.example.ui.components.GenerativeBlockView
@@ -575,6 +576,10 @@ private fun MessageStreamList(
                                     )
                                 }
                             }
+                        }
+
+                        if (!msg.isStreaming && msg.researchInfo != null) {
+                            ResearchTrailCard(info = msg.researchInfo)
                         }
 
                         if (!msg.isStreaming && msg.sources.isNotEmpty()) {
@@ -1207,6 +1212,63 @@ fun CanvasArtifactDrawer(
                     shape = CircleShape
                 ) {
                     Text("Refine")
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ResearchTrailCard(info: ResearchInfo) {
+    var expanded by remember(info) { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { expanded = !expanded },
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Default.Public,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(17.dp)
+                )
+                Text(
+                    text = "Research trail · " + info.branchCount + " branches · " + info.subBranchCount + " follow-ups · " + info.sourceCount + " sources",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Collapse research details" else "Expand research details"
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier.padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    info.branchNames.forEachIndexed { index, name ->
+                        Text(
+                            text = (index + 1).toString() + ". " + name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = "Sources are attached below. The answer above is written by your selected AI provider using this research as context.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

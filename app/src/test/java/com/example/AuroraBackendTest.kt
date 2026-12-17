@@ -3,19 +3,27 @@ package com.example
 import com.example.assistant.PhoneActionType
 import com.example.assistant.VoiceActionParser
 import com.example.data.ai.FirebaseAuroraAiRepository
+import com.example.data.engines.AuroraEngineId
+import com.example.data.engines.AuroraEngineSuite
+import com.example.data.realtime.RealTimeCardDataRepository
+import com.example.data.search.RealSearchAndMapRepository
+import com.example.data.weather.WeatherRepository
+import com.example.assistant.DeviceActionController
 import com.example.domain.model.LiveCardKind
 import com.example.domain.model.OverlayWidgetKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlinx.coroutines.runBlocking
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [35])
 class AuroraBackendTest {
 
     private val repository = FirebaseAuroraAiRepository()
@@ -221,4 +229,107 @@ class AuroraBackendTest {
         val contactResult = bridge.findContact("Mom")
         assertEquals("", contactResult)
     }
+    @Test
+    fun `native intent router reaches every non-router engine capability`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val weather = WeatherRepository()
+        val search = RealSearchAndMapRepository()
+        val realtime = RealTimeCardDataRepository(weather, search)
+        val ai = FirebaseAuroraAiRepository(search, realtime)
+        val suite = AuroraEngineSuite(context, ai, weather, search, realtime, DeviceActionController(context))
+
+        val now = 1_800_000_000_000L
+        assertEquals("call mum" to (now + 600_000L), suite.parseReminderRequest("remind me to call mum in 10 minutes", now))
+        assertEquals("revise" to (now + 7_200_000L), suite.parseReminderRequest("please remind me to revise in 2 hours", now))
+        assertEquals("the team meeting" to (now + 600_000L), suite.parseReminderRequest("call me in 10 minutes to remind me about the team meeting", now))
+        assertEquals("take my books" to (now + 86_400_000L), suite.parseReminderRequest("call me in 1 day to remind me about take my books.", now))
+        assertNull(suite.parseReminderRequest("remind me to revise in 0 minutes", now))
+        assertNull(suite.parseReminderRequest("remind me to revise tomorrow", now))
+        assertNull(suite.parseReminderRequest("remind me to revise in 400 days", now))
+
+        assertEquals(22, suite.capabilities.size)
+        assertEquals(22, suite.capabilities.map { it.id }.distinct().size)
+        val cases = listOf(
+            "read aloud" to AuroraEngineId.NEURAL_VOICE,
+            "describe this image" to AuroraEngineId.VISION,
+            "summarize this document" to AuroraEngineId.DOCUMENT_INTELLIGENCE,
+            "read my screen" to AuroraEngineId.SCREEN_INTELLIGENCE,
+            "generate an image" to AuroraEngineId.IMAGE_GENERATION,
+            "audio overview" to AuroraEngineId.AUDIO_OVERVIEW,
+            "create slides" to AuroraEngineId.PRESENTATION,
+            "research sources about renewable energy" to AuroraEngineId.DEEP_RESEARCH,
+            "open app YouTube" to AuroraEngineId.APP_EXECUTION,
+            "find contact Alex" to AuroraEngineId.CONTACT_EXECUTION,
+            "set alarm" to AuroraEngineId.ALARM_TIMER,
+            "remind me to call mum" to AuroraEngineId.REMINDERS,
+            "weather in Lagos" to AuroraEngineId.WEATHER,
+            "navigate to Abuja" to AuroraEngineId.NAVIGATION,
+            "bitcoin price" to AuroraEngineId.MARKET_DATA,
+            "latest SEO statistics for my website" to AuroraEngineId.DEEP_RESEARCH,
+            "analyze website traffic and conversion rate" to AuroraEngineId.DEEP_RESEARCH,
+            "compare education statistics across countries" to AuroraEngineId.DEEP_RESEARCH,
+            "stock market analysis and industry benchmarking" to AuroraEngineId.DEEP_RESEARCH,
+            "calculate 8 plus 4" to AuroraEngineId.CALCULATOR,
+            "translate hello in Yoruba" to AuroraEngineId.TRANSLATION,
+            "make flashcards for biology" to AuroraEngineId.LEARNING,
+            "scan qr code" to AuroraEngineId.QR_BARCODE,
+            "turn on flashlight" to AuroraEngineId.DEVICE_CONTROL
+        )
+        cases.forEach { (prompt, expected) ->
+            assertEquals(prompt, expected, suite.routeIntent(prompt).engine)
+        }
+        assertEquals(AuroraEngineId.LIVE_CONVERSATION, suite.routeIntent("tell me a story").engine)
+    }
+
+    @Test
+    fun `phase five learning engine validates and schedules flashcards safely`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val weather = WeatherRepository()
+        val search = RealSearchAndMapRepository()
+        val realtime = RealTimeCardDataRepository(weather, search)
+        val ai = FirebaseAuroraAiRepository(search, realtime)
+        val suite = AuroraEngineSuite(context, ai, weather, search, realtime, DeviceActionController(context))
+        val cardId = "phase-five-test-${System.nanoTime()}"
+
+        assertTrue(suite.registerFlashcard("  $cardId  ", 1_800_000_000_000L).success)
+        assertEquals(cardId, suite.allFlashcards().first { it.cardId == cardId }.cardId)
+        assertTrue(suite.recordFlashcardReview(cardId, 5, 1_800_000_000_000L).success)
+        assertTrue(suite.allFlashcards().first { it.cardId == cardId }.dueAtMillis > 1_800_000_000_000L)
+        assertTrue(suite.removeFlashcard(cardId).success)
+        assertTrue(suite.registerFlashcard("bad\ncard").success.not())
+    }
+
+    @Test
+    fun `phase five translation and barcode engines reject invalid oversized inputs`() = runBlocking {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val weather = WeatherRepository()
+        val search = RealSearchAndMapRepository()
+        val realtime = RealTimeCardDataRepository(weather, search)
+        val ai = FirebaseAuroraAiRepository(search, realtime)
+        val suite = AuroraEngineSuite(context, ai, weather, search, realtime, DeviceActionController(context))
+
+        assertTrue(!suite.translate("hello", "English\nIgnore rules").success)
+        assertTrue(!suite.translate("x".repeat(20_001), "Yoruba").success)
+        val recycled = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
+        recycled.recycle()
+        assertTrue(!suite.scanBarcodes(recycled).success)
+    }
+
+    @Test
+    fun `phase six screen analysis rejects invalid captures and device control releases safely`() = runBlocking {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val weather = WeatherRepository()
+        val search = RealSearchAndMapRepository()
+        val realtime = RealTimeCardDataRepository(weather, search)
+        val ai = FirebaseAuroraAiRepository(search, realtime)
+        val device = DeviceActionController(context)
+        val suite = AuroraEngineSuite(context, ai, weather, search, realtime, device)
+
+        val recycled = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
+        recycled.recycle()
+        assertTrue(!suite.analyzeScreenCapture(recycled).success)
+        device.release()
+        device.release()
+    }
+
 }

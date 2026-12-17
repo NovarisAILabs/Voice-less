@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.assistant.DeviceActionController
 import com.example.data.ai.AiRepository
 import com.example.data.ai.FirebaseAuroraAiRepository
+import com.example.data.engines.AuroraEngineSuite
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.realtime.RealTimeCardDataRepository
 import com.example.data.remote.FirestoreAuroraRepository
@@ -29,5 +30,8 @@ class AuroraAppContainer(context: Context) {
     }
     val preferencesRepository: UserPreferencesRepository by lazy {
         UserPreferencesRepository(appContext)
+    }
+    val engineSuite: AuroraEngineSuite by lazy {
+        AuroraEngineSuite(appContext, aiRepository, weatherRepository, searchAndMapRepository, realTimeCardDataRepository, deviceActionController)
     }
 }
