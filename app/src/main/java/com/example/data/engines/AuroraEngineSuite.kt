@@ -196,8 +196,16 @@ class AuroraEngineSuite(
                 }
             }
             AuroraEngineId.MARKET_DATA -> {
-                val symbol = Regex("\\b[A-Z]{2,8}\\b").find(prompt.uppercase(Locale.ROOT))?.value
-                if (symbol == null) EngineResult(false, "Tell me the stock or market symbol to check.")
+                val normalized = prompt.lowercase(Locale.ROOT)
+                val symbol = when {
+                    "bitcoin" in normalized -> "BTC"
+                    "ethereum" in normalized -> "ETH"
+                    "solana" in normalized -> "SOL"
+                    "dogecoin" in normalized -> "DOGE"
+                    else -> Regex("\\b(?:symbol|ticker|stock)\\s+([A-Z]{1,8})\\b", RegexOption.IGNORE_CASE)
+                        .find(prompt)?.groupValues?.getOrNull(1)?.uppercase(Locale.ROOT)
+                }
+                if (symbol == null) EngineResult(false, "Tell me a market name (for example Bitcoin) or an explicit ticker symbol.")
                 else market(symbol).let { result ->
                     val details = result.payload?.toString().orEmpty()
                     EngineResult(result.success, if (details.isBlank()) result.text else "${result.text}\\n$details", result.payload)
