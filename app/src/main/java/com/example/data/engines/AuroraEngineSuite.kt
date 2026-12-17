@@ -502,13 +502,13 @@ class AuroraEngineSuite(
             newPage()
             slides.forEachIndexed { index, slide ->
                 if (y > pageHeight - 150f) newPage()
-                drawWrapped("\${slide.num.ifBlank { (index + 1).toString() }}. \${slide.title}", headingPaint)
+                drawWrapped("${slide.num.ifBlank { (index + 1).toString() }}. ${slide.title}", headingPaint)
                 if (slide.subtitle.isNotBlank()) drawWrapped(slide.subtitle, mutedPaint)
                 slide.bullets.forEach { bullet -> drawWrapped("• $bullet", bodyPaint, 12f) }
                 y += 22f
             }
             page?.let { document.finishPage(it) }
-            val output = File(appContext.cacheDir, "aurora_presentation_\${System.currentTimeMillis()}.pdf")
+            val output = File(appContext.cacheDir, "aurora_presentation_${System.currentTimeMillis()}.pdf")
             output.outputStream().use { document.writeTo(it) }
             EngineResult(true, "Presentation PDF exported.", output.absolutePath)
         } catch (error: Exception) {
@@ -521,7 +521,7 @@ class AuroraEngineSuite(
     /** Uses the device's installed TTS voice to synthesize a local audio file. */
     suspend fun generateAudioOverview(text: String): EngineResult {
         if (text.isBlank()) return EngineResult(false, "There is no text to narrate.")
-        val output = File(appContext.cacheDir, "aurora_audio_\${System.currentTimeMillis()}.wav")
+        val output = File(appContext.cacheDir, "aurora_audio_${System.currentTimeMillis()}.wav")
         return suspendCancellableCoroutine { continuation ->
             var engine: TextToSpeech? = null
             var finished = false
