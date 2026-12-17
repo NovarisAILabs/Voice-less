@@ -486,8 +486,9 @@ class AuroraEngineSuite(
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching {
-            val handler = intent.resolveActivity(appContext.packageManager)
-                ?: return@runCatching EngineResult(false, "No contacts app is available to handle contact selection.")
+            if (intent.resolveActivity(appContext.packageManager) == null) {
+                return@runCatching EngineResult(false, "No contacts app is available to handle contact selection.")
+            }
             appContext.startActivity(intent)
             EngineResult(
                 true,
