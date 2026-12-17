@@ -75,7 +75,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.PARTIAL, "Current Android SpeechRecognizer and TextToSpeech path; neural ONNX voice model is not bundled."),
         EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.PARTIAL, "Streaming AI and speech components exist; true full-duplex VAD/barge-in is not yet wired."),
         EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.REQUIRES_PERMISSION, "CameraX capture and true multimodal image payload handling are not yet connected."),
-        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV and DOCX extraction plus PDF page OCR; XLSX formula-aware parsing remains unavailable."),
+        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV, DOCX and XLSX cell extraction plus PDF page OCR; XLSX formulas are reported with cached values when present."),
         EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.REQUIRES_PERMISSION, "Android screen capture requires a user-approved MediaProjection session."),
         EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.REQUIRES_PROVIDER, "Needs a configured image provider and image-byte handling."),
         EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Can use Android TTS; two-speaker synthesis/export pipeline is not yet wired."),
@@ -239,15 +239,90 @@ class AuroraEngineSuite(
                             val nodes = document.getElementsByTagName("w:t")
                             (0 until nodes.length).joinToString(" ") { nodes.item(it).textContent }
                         }
+                        name.endsWith(".xlsx") || mime.contains("spreadsheetml") ->
+                            extractXlsx(input)
                         name.endsWith(".txt") || name.endsWith(".csv") || mime.startsWith("text/") ->
                             BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { it.readText() }
-                        else -> throw IllegalArgumentException("Supported local formats: TXT, CSV and DOCX. PDF/XLSX parsers are not installed.")
+                        else -> throw IllegalArgumentException("Supported local formats: TXT, CSV, DOCX and XLSX. Use PDF OCR for PDF files.")
                     }
                 } ?: throw IllegalArgumentException("Could not open the selected document.")
                 EngineResult(true, "Extracted " + extracted.length + " characters.", extracted.take(200000))
             }.getOrElse { EngineResult(false, it.message ?: "Document extraction failed.") }
         }
 
+
+    /** Reads workbook cells, shared strings, inline strings, formulas and cached formula values. */
+    private fun extractXlsx(input: java.io.InputStream): String {
+        val entries = LinkedHashMap<String, ByteArray>()
+        ZipInputStream(input).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.isDirectory && (
+                    entry.name == "xl/sharedStrings.xml" ||
+                    entry.name.matches(Regex("xl/worksheets/sheet\d+\.xml"))
+                )) {
+                    entries[entry.name] = zip.readBytes()
+                }
+                zip.closeEntry()
+            }
+        }
+        require(entries.keys.any { it.startsWith("xl/worksheets/sheet") }) {
+            "No worksheet XML was found in this XLSX file."
+        }
+        fun parseXml(bytes: ByteArray): org.w3c.dom.Document {
+            val factory = DocumentBuilderFactory.newInstance().apply {
+                setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+                setFeature("http://xml.org/sax/features/external-general-entities", false)
+                setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+                isXIncludeAware = false
+                isExpandEntityReferences = false
+            }
+            return factory.newDocumentBuilder().parse(
+                org.xml.sax.InputSource(java.io.ByteArrayInputStream(bytes))
+            )
+        }
+        val sharedStrings = entries["xl/sharedStrings.xml"]?.let { bytes ->
+            val nodes = parseXml(bytes).getElementsByTagNameNS("*", "si")
+            (0 until nodes.length).map { index ->
+                val textNodes = (nodes.item(index) as org.w3c.dom.Element)
+                    .getElementsByTagNameNS("*", "t")
+                (0 until textNodes.length).joinToString("") { textNodes.item(it).textContent }
+            }
+        }.orEmpty()
+        val output = StringBuilder()
+        entries.filterKeys { it.matches(Regex("xl/worksheets/sheet\d+\.xml")) }
+            .toSortedMap().forEach { (sheetPath, bytes) ->
+                val sheetNumber = Regex("sheet(\d+)").find(sheetPath)?.groupValues?.get(1) ?: "?"
+                output.append("[Sheet ").append(sheetNumber).append("]\n")
+                val rows = parseXml(bytes).getElementsByTagNameNS("*", "row")
+                for (rowIndex in 0 until rows.length) {
+                    val cells = (rows.item(rowIndex) as org.w3c.dom.Element)
+                        .getElementsByTagNameNS("*", "c")
+                    val rowValues = mutableListOf<String>()
+                    for (cellIndex in 0 until cells.length) {
+                        val cell = cells.item(cellIndex) as org.w3c.dom.Element
+                        val type = cell.getAttribute("t")
+                        val valueNode = cell.getElementsByTagNameNS("*", "v").item(0)
+                        val raw = valueNode?.textContent.orEmpty()
+                        val value = when (type) {
+                            "s" -> raw.toIntOrNull()?.let { sharedStrings.getOrNull(it) } ?: raw
+                            "inlineStr" -> {
+                                val textNodes = cell.getElementsByTagNameNS("*", "t")
+                                (0 until textNodes.length).joinToString("") { textNodes.item(it).textContent }
+                            }
+                            else -> raw
+                        }
+                        val formula = cell.getElementsByTagNameNS("*", "f").item(0)?.textContent
+                        if (value.isNotBlank() || !formula.isNullOrBlank()) {
+                            rowValues += cell.getAttribute("r") + "=" + value +
+                                if (!formula.isNullOrBlank()) " [formula: =$formula]" else ""
+                        }
+                    }
+                    if (rowValues.isNotEmpty()) output.append(rowValues.joinToString(" | ")).append('\n')
+                }
+            }
+        return output.toString().take(200000)
+    }
 
     fun scheduleReminder(id: Int, title: String, message: String, atMillis: Long): EngineResult {
         if (title.isBlank()) return EngineResult(false, "A reminder title is required.")
