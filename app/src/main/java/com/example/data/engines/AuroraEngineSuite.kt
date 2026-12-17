@@ -211,6 +211,26 @@ class AuroraEngineSuite(
                     EngineResult(result.success, if (details.isBlank()) result.text else "${result.text}\\n$details", result.payload)
                 }
             }
+            AuroraEngineId.DEEP_RESEARCH -> {
+                val query = prompt.trim().replace(
+                    Regex("^(please\\s+)?(do\\s+)?(deep\\s+)?research(\\s+on|\\s+about)?\\s*", RegexOption.IGNORE_CASE), ""
+                ).trim()
+                if (query.isBlank()) EngineResult(false, "What topic should I research?")
+                else {
+                    val result = deepResearch(query)
+                    val synthesis = (result.payload as? Map<*, *>)?.get("synthesis")?.toString()
+                    EngineResult(result.success, synthesis?.takeIf { it.isNotBlank() } ?: result.text, result.payload)
+                }
+            }
+            AuroraEngineId.TRANSLATION -> {
+                val match = Regex("^(?:please\\s+)?translate\\s+(.+?)\\s+(?:to|into|in)\\s+([\\p{L} -]{2,40})$", RegexOption.IGNORE_CASE)
+                    .find(prompt.trim())
+                if (match == null) EngineResult(false, "Use: translate [text] to [language].")
+                else translate(match.groupValues[1].trim(), match.groupValues[2].trim()).let { result ->
+                    val translated = result.payload?.toString().orEmpty()
+                    EngineResult(result.success, if (translated.isNotBlank()) translated else result.text, result.payload)
+                }
+            }
             AuroraEngineId.APP_EXECUTION -> {
                 val appName = prompt.trim().replace(
                     Regex("^(please\\s+)?(open|launch|start)(\\s+app)?\\s*", RegexOption.IGNORE_CASE), ""
