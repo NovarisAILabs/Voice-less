@@ -1627,9 +1627,10 @@ class AuroraViewModel(
     )
 
     override fun onCleared() {
-        super.onCleared()
+        engineSuite.releaseKokoroVoice()
         voiceEngine.release()
         container.deviceActionController.release()
+        super.onCleared()
     }
 
     companion object {
