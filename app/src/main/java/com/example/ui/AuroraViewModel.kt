@@ -119,6 +119,7 @@ class AuroraViewModel(
     @Volatile private var liveVoiceSession = false
     @Volatile private var liveScreenViewActive = false
     @Volatile private var latestLiveScreenFramePath: String? = null
+    @Volatile private var latestLiveScreenAudioPath: String? = null
     /** Shared native engine gateway for voice, vision, documents, research and device capabilities. */
     val engineSuite = container.engineSuite
 
@@ -1499,12 +1500,25 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         }
     }
 
+    fun setLiveScreenAudio(filePath: String) {
+        if (filePath.isBlank()) return
+        if (_uiState.value.overlay.isVisible) {
+            File(filePath).delete()
+            return
+        }
+        val previous = latestLiveScreenAudioPath
+        latestLiveScreenAudioPath = filePath
+        if (previous != null && previous != filePath) File(previous).delete()
+    }
+
     fun endLiveScreenView(error: String? = null) {
         liveScreenViewActive = false
         voiceEngine.stopWakeWordListener()
         voiceEngine.stopListening()
         latestLiveScreenFramePath?.let { File(it).delete() }
         latestLiveScreenFramePath = null
+        latestLiveScreenAudioPath?.let { File(it).delete() }
+        latestLiveScreenAudioPath = null
         if (!error.isNullOrBlank()) {
             openOverlay(startMic = false)
             handleOverlayQuery("Live View ended: $error")
@@ -1636,6 +1650,10 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
             val frame = if (liveScreenViewActive && !framePath.isNullOrBlank()) {
                 runCatching { BitmapFactory.decodeFile(framePath) }.getOrNull()
             } else null
+            val audioPath = latestLiveScreenAudioPath
+            val audioBytes = if (liveScreenViewActive && !audioPath.isNullOrBlank()) {
+                runCatching { File(audioPath).readBytes().takeIf { it.size <= 256_000 } }.getOrNull()
+            } else null
             val snap = container.deviceActionController.refreshTelemetry()
             val visualContext = if (frame != null) {
                 try {
@@ -1646,9 +1664,18 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                     frame.recycle()
                 }
             } else ""
-            val effectiveQuery = if (visualContext.isNotBlank()) {
-                "$clean\n\n[VISUAL CONTEXT FROM THE CURRENT USER-SHARED SCREEN]\n$visualContext"
-            } else clean
+            val audioContext = if (audioBytes != null) {
+                runCatching { container.aiRepository.analyzeLiveScreenAudio(audioBytes, clean) }.getOrNull().orEmpty()
+            } else ""
+            if (!audioPath.isNullOrBlank()) {
+                File(audioPath).delete()
+                if (latestLiveScreenAudioPath == audioPath) latestLiveScreenAudioPath = null
+            }
+            val contextParts = buildList {
+                if (visualContext.isNotBlank()) add("[VISUAL CONTEXT FROM THE CURRENT USER-SHARED SCREEN]\n$visualContext")
+                if (audioContext.isNotBlank()) add("[AUDIO CONTEXT FROM ELIGIBLE USER-SHARED APP PLAYBACK]\n$audioContext")
+            }
+            val effectiveQuery = if (contextParts.isNotEmpty()) "$clean\n\n${contextParts.joinToString("\n\n")}" else clean
             val result = container.aiRepository.processVoiceCommand(effectiveQuery, snap)
             result.phoneAction?.let { executePhoneRequest(it, speakResult = false) }
 
