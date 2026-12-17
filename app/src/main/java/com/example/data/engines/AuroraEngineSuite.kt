@@ -309,6 +309,7 @@ class AuroraEngineSuite(
 
         return runCatching {
             val planningPrompt = """
+                [AURORA_INTERNAL_RESEARCH_PLANNING]
                 You are the research director. Break this question into exactly four
                 non-overlapping branches: background/definitions, current evidence/
                 developments, competing explanations/limitations, and implications/
@@ -371,6 +372,7 @@ class AuroraEngineSuite(
             }.take(12000)
             val parentBranchList = branches.joinToString("\n") { it.first }
             val expansionPrompt = """
+                [AURORA_INTERNAL_RESEARCH_PLANNING]
                 Identify only important unresolved sub-questions that could materially improve
                 the answer. Create zero, one or two child investigations per parent, at most
                 six children total. Do not repeat queries or invent parent names.
