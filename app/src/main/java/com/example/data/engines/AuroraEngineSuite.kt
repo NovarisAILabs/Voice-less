@@ -36,6 +36,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 /**
@@ -356,6 +357,10 @@ class AuroraEngineSuite(
 
     suspend fun scanBarcodes(bitmap: Bitmap): EngineResult = suspendCancellableCoroutine { continuation ->
         val scanner = BarcodeScanning.getClient()
+        val closed = AtomicBoolean(false)
+        fun closeScanner() {
+            if (closed.compareAndSet(false, true)) scanner.close()
+        }
         scanner.process(InputImage.fromBitmap(bitmap, 0))
             .addOnSuccessListener { results ->
                 val values = results.mapNotNull { it.rawValue }.filter { it.isNotBlank() }
@@ -365,13 +370,13 @@ class AuroraEngineSuite(
                         else EngineResult(true, "Detected ${values.size} code(s).", values)
                     )
                 }
-                scanner.close()
+                closeScanner()
             }
             .addOnFailureListener { error ->
                 if (continuation.isActive) continuation.resume(EngineResult(false, error.message ?: "Barcode scan failed."))
-                scanner.close()
+                closeScanner()
             }
-        continuation.invokeOnCancellation { scanner.close() }
+        continuation.invokeOnCancellation { closeScanner() }
     }
 
     suspend fun extractPdfText(uri: Uri, maxPages: Int = 20): EngineResult =
