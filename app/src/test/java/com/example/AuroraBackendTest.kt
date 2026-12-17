@@ -250,7 +250,7 @@ class AuroraBackendTest {
             "open app YouTube" to AuroraEngineId.APP_EXECUTION,
             "find contact Alex" to AuroraEngineId.CONTACT_EXECUTION,
             "set alarm" to AuroraEngineId.ALARM_TIMER,
-            "remind me to study" to AuroraEngineId.REMINDERS,
+            "remind me to call mum" to AuroraEngineId.REMINDERS,
             "weather in Lagos" to AuroraEngineId.WEATHER,
             "navigate to Abuja" to AuroraEngineId.NAVIGATION,
             "bitcoin price" to AuroraEngineId.MARKET_DATA,
