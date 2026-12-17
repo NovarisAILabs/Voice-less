@@ -259,7 +259,7 @@ class AuroraEngineSuite(
                 val entry = zip.nextEntry ?: break
                 if (!entry.isDirectory && (
                     entry.name == "xl/sharedStrings.xml" ||
-                    entry.name.matches(Regex("xl/worksheets/sheet\d+\.xml"))
+                    entry.name.matches(Regex("xl/worksheets/sheet\\d+\\.xml"))
                 )) {
                     entries[entry.name] = zip.readBytes()
                 }
@@ -290,9 +290,9 @@ class AuroraEngineSuite(
             }
         }.orEmpty()
         val output = StringBuilder()
-        entries.filterKeys { it.matches(Regex("xl/worksheets/sheet\d+\.xml")) }
+        entries.filterKeys { it.matches(Regex("xl/worksheets/sheet\\d+\\.xml")) }
             .toSortedMap().forEach { (sheetPath, bytes) ->
-                val sheetNumber = Regex("sheet(\d+)").find(sheetPath)?.groupValues?.get(1) ?: "?"
+                val sheetNumber = Regex("sheet(\\d+)").find(sheetPath)?.groupValues?.get(1) ?: "?"
                 output.append("[Sheet ").append(sheetNumber).append("]\n")
                 val rows = parseXml(bytes).getElementsByTagNameNS("*", "row")
                 for (rowIndex in 0 until rows.length) {
