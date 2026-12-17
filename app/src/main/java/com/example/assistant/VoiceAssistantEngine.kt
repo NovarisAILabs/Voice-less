@@ -68,6 +68,10 @@ class VoiceAssistantEngine(
     private var wakeLanguageTag: String = "en-US"
     private var wakeLoopDesired = false
     private var commandListeningActive = false
+    @Volatile private var liveConversationEnabled = false
+    private var liveLanguageTag = "en-US"
+    private var liveHapticsEnabled = true
+    private var liveRestartJob: Job? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pulseJob: Job? = null
@@ -99,6 +103,7 @@ class VoiceAssistantEngine(
                                 _orbState.value = OrbState.IDLE
                                 _statusMessage.value = "AURORA Ambient · Idle (Tap orb or ask below)"
                             }
+                            resumeLiveListening()
                         }
 
                         @Deprecated("Deprecated in Java")
@@ -108,6 +113,7 @@ class VoiceAssistantEngine(
                             if (_orbState.value == OrbState.SPEAKING) {
                                 _orbState.value = OrbState.IDLE
                             }
+                            resumeLiveListening()
                         }
                     })
                 }
@@ -258,6 +264,45 @@ class VoiceAssistantEngine(
         _wakeWordDetected.tryEmit(remainder)
     }
 
+    /**
+     * Starts a hands-free turn-taking session. Android's recognizer listens for one utterance
+     * at a time; after the response is spoken, listening resumes automatically.
+     */
+    fun startLiveConversation(languageTag: String = "en-US", hapticsEnabled: Boolean = true) {
+        liveLanguageTag = languageTag
+        liveHapticsEnabled = hapticsEnabled
+        liveConversationEnabled = true
+        liveRestartJob?.cancel()
+        stopWakeWordListener()
+        startListening(liveLanguageTag, liveHapticsEnabled)
+    }
+
+    /** Ends the live session and releases any active recognition/speech playback. */
+    fun stopLiveConversation() {
+        liveConversationEnabled = false
+        liveRestartJob?.cancel()
+        liveRestartJob = null
+        stopListening()
+        stopSpeaking()
+        _orbState.value = OrbState.IDLE
+        _statusMessage.value = "AURORA Ambient · Live conversation stopped"
+    }
+
+    fun isLiveConversationActive(): Boolean = liveConversationEnabled
+
+    private fun resumeLiveListening(delayMs: Long = 450L) {
+        if (!liveConversationEnabled) return
+        liveRestartJob?.cancel()
+        liveRestartJob = scope.launch {
+            delay(delayMs)
+            if (liveConversationEnabled && !commandListeningActive &&
+                _orbState.value != OrbState.SPEAKING
+            ) {
+                startListening(liveLanguageTag, liveHapticsEnabled)
+            }
+        }
+    }
+
     fun startListening(languageTag: String = "en-US", hapticsEnabled: Boolean = true) {
         triggerWakeHaptic(hapticsEnabled)
         stopSpeaking()
@@ -315,8 +360,12 @@ class VoiceAssistantEngine(
                             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required for voice"
                             else -> "Voice paused · Tap orb or type below"
                         }
-                        if (wakeLoopDesired) {
+                        if (wakeLoopDesired && !liveConversationEnabled) {
                             launchWakeRecognizerPass()
+                        } else if (liveConversationEnabled &&
+                            error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
+                        ) {
+                            resumeLiveListening(900L)
                         }
                     }
 
@@ -333,11 +382,13 @@ class VoiceAssistantEngine(
                             _orbState.value = OrbState.IDLE
                             _statusMessage.value = "AURORA Ambient · Idle"
                         }
-                        if (wakeLoopDesired) {
+                        if (wakeLoopDesired && !liveConversationEnabled) {
                             wakeRestartJob = scope.launch {
                                 delay(1200)
                                 launchWakeRecognizerPass()
                             }
+                        } else if (liveConversationEnabled && best.isEmpty()) {
+                            resumeLiveListening(700L)
                         }
                     }
 
@@ -472,6 +523,7 @@ class VoiceAssistantEngine(
                     _orbState.value = OrbState.IDLE
                     _statusMessage.value = "AURORA Ambient · Idle (Tap orb or ask below)"
                 }
+                resumeLiveListening()
             }
             player.setOnErrorListener { media, _, _ ->
                 runCatching { media.release() }
@@ -511,6 +563,8 @@ class VoiceAssistantEngine(
 
     fun release() {
         wakeLoopDesired = false
+        liveConversationEnabled = false
+        liveRestartJob?.cancel(); liveRestartJob = null
         neuralSpeechJob?.cancel(); neuralSpeechJob = null
         neuralPlayer?.let { player -> runCatching { player.setOnCompletionListener(null); player.release() } }
         neuralPlayer = null; neuralAudioFile?.delete(); neuralAudioFile = null
