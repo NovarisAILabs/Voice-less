@@ -303,7 +303,6 @@ class VoiceAssistantEngine(
             if (liveConversationEnabled && !commandListeningActive &&
                 _orbState.value != OrbState.SPEAKING
             ) {
-                liveRetryAttempt = 0
                 startListening(liveLanguageTag, liveHapticsEnabled)
             }
         }
