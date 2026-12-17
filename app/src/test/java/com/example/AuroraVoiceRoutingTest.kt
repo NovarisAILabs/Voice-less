@@ -51,6 +51,20 @@ class AuroraVoiceRoutingTest {
 
     @Test
     fun pcmWavHeaderCheckAcceptsValidMonoPcmAndRejectsInvalidBytes() {
+        val header = wavHeader(dataBytes = 2)
+        assertTrue(VoiceAudioQualityChecks.hasValidPcmWavHeader(header))
+        assertFalse(VoiceAudioQualityChecks.hasValidPcmWavHeader(ByteArray(44)))
+    }
+
+    @Test
+    fun pcmWavHeaderRejectsInconsistentRiffLengthAndInvalidSampleRate() {
+        val badLength = wavHeader(dataBytes = 2).also { it[4] = 0 }
+        val badRate = wavHeader(dataBytes = 2).also { it[24] = 0 }
+        assertFalse(VoiceAudioQualityChecks.hasValidPcmWavHeader(badLength))
+        assertFalse(VoiceAudioQualityChecks.hasValidPcmWavHeader(badRate))
+    }
+
+    private fun wavHeader(dataBytes: Int): ByteArray {
         val header = ByteArray(44)
         fun putAscii(offset: Int, value: String) {
             value.forEachIndexed { index, char -> header[offset + index] = char.code.toByte() }
@@ -62,12 +76,10 @@ class AuroraVoiceRoutingTest {
         fun put32(offset: Int, value: Int) {
             repeat(4) { index -> header[offset + index] = (value shr (8 * index)).toByte() }
         }
-        putAscii(0, "RIFF"); put32(4, 40); putAscii(8, "WAVE")
+        putAscii(0, "RIFF"); put32(4, 36 + dataBytes); putAscii(8, "WAVE")
         putAscii(12, "fmt "); put32(16, 16); put16(20, 1); put16(22, 1)
         put32(24, 24000); put32(28, 48000); put16(32, 2); put16(34, 16)
-        putAscii(36, "data"); put32(40, 2)
-
-        assertTrue(VoiceAudioQualityChecks.hasValidPcmWavHeader(header))
-        assertFalse(VoiceAudioQualityChecks.hasValidPcmWavHeader(ByteArray(44)))
+        putAscii(36, "data"); put32(40, dataBytes)
+        return header
     }
 }
