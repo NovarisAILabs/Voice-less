@@ -167,8 +167,10 @@ class AssistOverlayActivity : ComponentActivity() {
                         onTranslateScreen = { viewModel.analyzeOrTranslateScreen(translate = true, clipboardText = it) },
                         onAnalyzeScreen = {
                             screenCaptureResultHandler = { path, error ->
+                                viewModel.openOverlay(startMic = false)
                                 viewModel.analyzeCapturedScreen(path, error)
                             }
+                            viewModel.closeOverlay()
                             startActivity(Intent(this@AssistOverlayActivity, ScreenCaptureActivity::class.java))
                         },
                         onOpenAssistantSettings = { viewModel.openAndroidAssistantSettings(this@AssistOverlayActivity) },
