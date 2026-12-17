@@ -273,6 +273,20 @@ class AuroraEngineSuite(
         }
 
 
+    private fun readZipEntryLimitedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= maxBytes) { "The selected document contains an oversized archive entry." }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
     /** Reads a ZIP entry with a hard expansion limit. */
     private fun readZipEntryLimited(input: java.io.InputStream, maxBytes: Int): String {
         val output = java.io.ByteArrayOutputStream()
@@ -291,6 +305,7 @@ class AuroraEngineSuite(
     /** Reads workbook cells, shared strings, inline strings, formulas and cached formula values. */
     private fun extractXlsx(input: java.io.InputStream): String {
         val entries = LinkedHashMap<String, ByteArray>()
+        var totalBytes = 0
         ZipInputStream(input).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
@@ -298,7 +313,12 @@ class AuroraEngineSuite(
                     entry.name == "xl/sharedStrings.xml" ||
                     entry.name.matches(Regex("xl/worksheets/sheet\\d+\\.xml"))
                 )) {
-                    entries[entry.name] = zip.readBytes()
+                    val bytes = readZipEntryLimitedBytes(zip, 15 * 1024 * 1024)
+                    totalBytes += bytes.size
+                    require(totalBytes <= 40 * 1024 * 1024) {
+                        "The workbook's extracted XML exceeds the 40 MB safety limit."
+                    }
+                    entries[entry.name] = bytes
                 }
                 zip.closeEntry()
             }
