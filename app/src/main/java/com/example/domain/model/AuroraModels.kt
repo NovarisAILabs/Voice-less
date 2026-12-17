@@ -254,11 +254,11 @@ data class ChatMessage(
     val isSampleNotice: Boolean = false,
     val errorMessage: String? = null,
     val sources: List<SourceItem> = emptyList(),
-    val researchInfo: ResearchInfo? = null,
     val block: GenerativeBlock? = null,
     val flyTarget: GlobeFlyTarget? = null,
     val followups: List<String> = emptyList(),
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val researchInfo: ResearchInfo? = null
 )
 
 data class ConversationSummary(
