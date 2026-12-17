@@ -100,8 +100,8 @@ fun DynamicLiveCardItem(
     val context = LocalContext.current
     val cardColor = if (darkGlassStyle) Color(0xDC111524) else ext.surfaceLow.copy(alpha = 0.55f)
     val borderColor = if (darkGlassStyle) Color(0x3D94A3B8) else MaterialTheme.colorScheme.outlineVariant
-    val primaryText = if (darkGlassStyle) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurface
-    val secondaryText = if (darkGlassStyle) Color(0xFFA8B3CF) else MaterialTheme.colorScheme.onSurfaceVariant
+    val primaryText = if (darkGlassStyle) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.onSurface
+    val secondaryText = if (darkGlassStyle) Color(0xFFCBD5E1) else MaterialTheme.colorScheme.onSurfaceVariant
     val tonalChipColor = if (darkGlassStyle) Color.White.copy(alpha = 0.06f) else ext.surfaceHigh.copy(alpha = 0.72f)
     val cardBorder = if (darkGlassStyle) BorderStroke(1.dp, borderColor) else null
 

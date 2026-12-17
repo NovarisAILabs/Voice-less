@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 
 val RedHatTextFontFamily = FontFamily(
+    Font(R.font.red_hat_text, FontWeight.Normal),
     Font(R.font.red_hat_text, FontWeight.Medium),
     Font(R.font.red_hat_text, FontWeight.SemiBold),
     Font(R.font.red_hat_text, FontWeight.Bold)
@@ -17,12 +18,15 @@ val RedHatTextFontFamily = FontFamily(
 val InstrumentSansFontFamily = FontFamily(
     Font(R.font.instrument_sans, FontWeight.Normal),
     Font(R.font.instrument_sans, FontWeight.Medium),
-    Font(R.font.instrument_sans, FontWeight.SemiBold)
+    Font(R.font.instrument_sans, FontWeight.SemiBold),
+    Font(R.font.instrument_sans, FontWeight.Bold)
 )
 
 val RedHatMonoFontFamily = FontFamily(
     Font(R.font.red_hat_mono, FontWeight.Normal),
-    Font(R.font.red_hat_mono, FontWeight.Medium)
+    Font(R.font.red_hat_mono, FontWeight.Medium),
+    Font(R.font.red_hat_mono, FontWeight.SemiBold),
+    Font(R.font.red_hat_mono, FontWeight.Bold)
 )
 
 val AuroraTypography = Typography(
