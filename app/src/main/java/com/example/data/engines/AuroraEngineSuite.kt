@@ -5,6 +5,11 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.ContactsContract
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.util.zip.ZipInputStream
+import javax.xml.parsers.DocumentBuilderFactory
+import kotlinx.coroutines.flow.Flow
 import com.example.assistant.DeviceActionController
 import com.example.data.ai.AiRepository
 import com.example.data.realtime.RealTimeCardDataRepository
@@ -181,6 +186,48 @@ class AuroraEngineSuite(
             else { appContext.startActivity(intent); EngineResult(true, "Clock opened with timer details. Confirm it in Clock.") }
         }.getOrElse { EngineResult(false, "Could not open Clock: " + it.message) }
     }
+
+
+    fun analyseImage(uri: Uri, prompt: String = "Describe and analyse this image accurately."): Flow<AiStreamEvent> =
+        ai.streamResponse(prompt, "auto", listOf(uri.toString()), "detailed")
+
+    suspend fun extractDocument(uri: Uri, displayName: String): EngineResult =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val mime = appContext.contentResolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
+                val name = displayName.lowercase(Locale.ROOT)
+                val extracted = appContext.contentResolver.openInputStream(uri)?.use { input ->
+                    when {
+                        name.endsWith(".docx") || mime.contains("wordprocessingml") -> {
+                            val xml = ZipInputStream(input).use { zip ->
+                                var documentXml = ""
+                                while (true) {
+                                    val entry = zip.nextEntry ?: break
+                                    if (entry.name == "word/document.xml") {
+                                        documentXml = zip.bufferedReader(Charsets.UTF_8).readText()
+                                        break
+                                    }
+                                }
+                                documentXml
+                            }
+                            require(xml.isNotBlank()) { "DOCX document.xml was not found." }
+                            val factory = DocumentBuilderFactory.newInstance().apply {
+                                setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+                                setFeature("http://xml.org/sax/features/external-general-entities", false)
+                                setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+                            }
+                            val document = factory.newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml)))
+                            val nodes = document.getElementsByTagName("w:t")
+                            (0 until nodes.length).joinToString(" ") { nodes.item(it).textContent }
+                        }
+                        name.endsWith(".txt") || name.endsWith(".csv") || mime.startsWith("text/") ->
+                            BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { it.readText() }
+                        else -> throw IllegalArgumentException("Supported local formats: TXT, CSV and DOCX. PDF/XLSX parsers are not installed.")
+                    }
+                } ?: throw IllegalArgumentException("Could not open the selected document.")
+                EngineResult(true, "Extracted " + extracted.length + " characters.", extracted.take(200000))
+            }.getOrElse { EngineResult(false, it.message ?: "Document extraction failed.") }
+        }
 
     fun deviceStatus(): DeviceTelemetryState = device.refreshTelemetry()
 
