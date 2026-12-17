@@ -50,6 +50,8 @@ class AuroraKokoroVoiceEngine(context: Context) {
     data class Voice(val id: Int, val name: String, val label: String)
 
     companion object {
+        private const val DEFAULT_HF_MANIFEST_URL =
+            "https://huggingface.co/AuroraFoundation/aurora-voice-model/resolve/main/aurora-kokoro-manifest.json"
         private const val MODEL_ARCHIVE_URL =
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2"
         private const val LEXICON_URL =
@@ -87,9 +89,12 @@ class AuroraKokoroVoiceEngine(context: Context) {
                 "Kokoro needs about 700 MB of temporary and installed storage. Free some space and retry."
             }
             modelDir.mkdirs()
-            val manifest = fetchRemoteManifest()
-            download(manifest?.archiveUrl ?: MODEL_ARCHIVE_URL, archiveFile, MAX_ARCHIVE_BYTES,
-                manifest?.archiveBytes, manifest?.archiveSha256)
+            // Hugging Face is primary; the official upstream release remains a fallback mirror.
+            val manifest = runCatching { fetchRemoteManifest() }.getOrNull()
+            downloadWithFallback(
+                manifest?.archiveUrl, archiveFile, MAX_ARCHIVE_BYTES,
+                manifest?.archiveBytes, manifest?.archiveSha256, MODEL_ARCHIVE_URL
+            )
             val wanted = setOf("model.onnx", "voices.bin", "tokens.txt")
             TarArchiveInputStream(BZip2CompressorInputStream(BufferedInputStream(FileInputStream(archiveFile)))).use { tar ->
                 var entry = tar.nextTarEntry
@@ -113,8 +118,10 @@ class AuroraKokoroVoiceEngine(context: Context) {
                     entry = tar.nextTarEntry
                 }
             }
-            download(manifest?.lexiconUrl ?: LEXICON_URL, lexiconFile, 8L * 1024L * 1024L,
-                manifest?.lexiconBytes, manifest?.lexiconSha256)
+            downloadWithFallback(
+                manifest?.lexiconUrl, lexiconFile, 8L * 1024L * 1024L,
+                manifest?.lexiconBytes, manifest?.lexiconSha256, LEXICON_URL
+            )
             check(modelFile.length() > 10L * 1024L * 1024L && voicesFile.length() > 100_000L && tokensFile.length() > 100L) {
                 "The downloaded Kokoro model package is incomplete."
             }
@@ -122,6 +129,8 @@ class AuroraKokoroVoiceEngine(context: Context) {
             Unit
         }.onFailure {
             archiveFile.delete()
+            File(archiveFile.parentFile, archiveFile.name + ".part").delete()
+            File(lexiconFile.parentFile, lexiconFile.name + ".part").delete()
             modelDir.deleteRecursively()
         }
     }
@@ -233,7 +242,7 @@ class AuroraKokoroVoiceEngine(context: Context) {
 
     private fun fetchRemoteManifest(): RemoteManifest? {
         val endpoint = BuildConfig.AURORA_VOICE_MODEL_MANIFEST_URL.trim()
-        if (endpoint.isBlank()) return null
+            .ifBlank { DEFAULT_HF_MANIFEST_URL }
         require(endpoint.startsWith("https://")) { "AURORA voice manifest must use HTTPS." }
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000; readTimeout = 20_000; instanceFollowRedirects = true
@@ -252,6 +261,33 @@ class AuroraKokoroVoiceEngine(context: Context) {
             require(lexiconBytes in 1..(8L * 1024L * 1024L)) { "Voice lexicon size is outside the allowed limit." }
             return RemoteManifest(safeUrl(archive.getString("url")), archiveBytes, safeHash(archive.getString("sha256")), safeUrl(lexicon.getString("url")), lexiconBytes, safeHash(lexicon.getString("sha256")))
         } finally { connection.disconnect() }
+    }
+
+    private fun downloadWithFallback(
+        primaryUrl: String?,
+        target: File,
+        maxBytes: Long,
+        expectedBytes: Long?,
+        expectedSha256: String?,
+        fallbackUrl: String
+    ) {
+        if (primaryUrl.isNullOrBlank()) {
+            download(fallbackUrl, target, maxBytes)
+            return
+        }
+        try {
+            download(primaryUrl, target, maxBytes, expectedBytes, expectedSha256)
+        } catch (primaryFailure: Exception) {
+            // Never append bytes from two different hosts or model revisions.
+            File(target.parentFile, target.name + ".part").delete()
+            target.delete()
+            try {
+                download(fallbackUrl, target, maxBytes)
+            } catch (fallbackFailure: Exception) {
+                fallbackFailure.addSuppressed(primaryFailure)
+                throw fallbackFailure
+            }
+        }
     }
 
     /** Streams to a .part file, resumes with HTTP Range, then verifies length and SHA-256. */
@@ -284,12 +320,18 @@ class AuroraKokoroVoiceEngine(context: Context) {
                 }
             }
             val actualBytes = partial.length()
-            check(expectedBytes == null || actualBytes == expectedBytes) { "Downloaded voice asset has an unexpected size." }
+            if (expectedBytes != null && actualBytes != expectedBytes) {
+                partial.delete()
+                error("Downloaded voice asset has an unexpected size; partial data was discarded.")
+            }
             if (expectedSha256 != null) {
                 val digest = MessageDigest.getInstance("SHA-256")
                 FileInputStream(partial).use { input -> val buffer = ByteArray(128 * 1024); while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) } }
                 val actual = digest.digest().joinToString("") { String.format(Locale.ROOT, "%02x", it) }
-                check(actual.equals(expectedSha256, ignoreCase = true)) { "Voice asset checksum verification failed; download again." }
+                if (!actual.equals(expectedSha256, ignoreCase = true)) {
+                    partial.delete()
+                    error("Voice asset checksum verification failed; partial data was discarded.")
+                }
             }
             if (target.exists()) target.delete()
             check(partial.renameTo(target)) { "Could not finalize the downloaded voice asset." }
