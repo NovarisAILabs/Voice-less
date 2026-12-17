@@ -130,13 +130,31 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.REMINDERS, "Reminders", EngineState.PARTIAL, "Local scheduled notifications are persisted and restored after reboot; Android 13+ notification permission must be granted for visible alerts."),
         EngineCapability(AuroraEngineId.WEATHER, "Weather", EngineState.READY, "Live Open-Meteo weather and city geocoding."),
         EngineCapability(AuroraEngineId.NAVIGATION, "Navigation", EngineState.PARTIAL, "OSRM route planning exists; turn-by-turn background navigation and live GPS are not wired."),
-        EngineCapability(AuroraEngineId.MARKET_DATA, "Market data", EngineState.PARTIAL, "Existing crypto/equity/FX quote retrieval depends on public endpoints and their availability."),
+        EngineCapability(AuroraEngineId.MARKET_DATA, "Market data", EngineState.PARTIAL, "Specialised live crypto/equity/FX quotes; broad statistics, SEO, business intelligence, dataset analysis and evidence-backed forecasting are handled through the Deep Research intelligence workflow."),
         EngineCapability(AuroraEngineId.CALCULATOR, "Calculator", EngineState.READY, "Offline arithmetic parser; no eval or arbitrary code execution."),
         EngineCapability(AuroraEngineId.TRANSLATION, "Translation", EngineState.PARTIAL, "Can route translation prompts through the configured AI repository."),
         EngineCapability(AuroraEngineId.LEARNING, "Learning", EngineState.PARTIAL, "Flashcard generation exists with persistent local SM-2 spaced-repetition scheduling; deck UI integration is not wired."),
         EngineCapability(AuroraEngineId.QR_BARCODE, "QR and barcode", EngineState.PARTIAL, "ML Kit decodes QR codes and barcodes from supplied bitmaps; live camera scanning is not wired."),
         EngineCapability(AuroraEngineId.DEVICE_CONTROL, "Device control", EngineState.PARTIAL, "Existing Android controller supports permitted device actions and settings panels.")
     )
+
+    /**
+     * Identifies broad analytical work that should use Deep Research for evidence,
+     * then the selected AI provider for interpretation and communication.
+     * Market quote lookups remain a separate specialised capability.
+     */
+    fun isDataIntelligenceRequest(text: String): Boolean {
+        val q = text.lowercase(Locale.ROOT)
+        val terms = listOf(
+            "statistics", "statistical analysis", "data analysis", "analyze data", "analyse data",
+            "analytics", "seo", "search engine optimization", "website traffic", "keyword research",
+            "search rankings", "conversion rate", "kpi", "kpis", "benchmark", "benchmarking",
+            "trend analysis", "correlation", "regression", "survey results", "demographics",
+            "performance metrics", "market analysis", "business intelligence", "dataset analysis",
+            "public dataset", "industry report", "audience insights", "growth metrics"
+        )
+        return terms.any(q::contains)
+    }
 
     fun routeIntent(text: String): IntentRoute {
         val q = text.lowercase(Locale.ROOT)
@@ -152,10 +170,10 @@ class AuroraEngineSuite(
             match(AuroraEngineId.PRESENTATION, listOf("create slides", "make a presentation", "build a powerpoint", "presentation about"), "Presentation request"),
             match(AuroraEngineId.WEATHER, listOf("weather", "temperature", "forecast"), "Weather query"),
             match(AuroraEngineId.NAVIGATION, listOf("directions", "navigate", "route to", "how do i get"), "Route query"),
-            match(AuroraEngineId.MARKET_DATA, listOf("stock", "share price", "bitcoin", "crypto", "exchange rate"), "Market query"),
+            match(AuroraEngineId.MARKET_DATA, listOf("stock price", "share price", "bitcoin price", "ethereum price", "crypto price", "exchange rate", "forex rate", "market quote", "ticker", "quote for"), "Live market quote request"),
             match(AuroraEngineId.CALCULATOR, listOf("calculate", "compute", "plus", "minus", "multiplied", "divided by"), "Calculation query"),
             match(AuroraEngineId.TRANSLATION, listOf("translate", "in french", "in yoruba", "in hausa", "in igbo"), "Translation query"),
-            match(AuroraEngineId.DEEP_RESEARCH, listOf("research", "sources", "latest on", "compare studies"), "Research query"),
+            match(AuroraEngineId.DEEP_RESEARCH, listOf("research", "sources", "latest on", "compare studies", "statistics", "statistical analysis", "data analysis", "analyze data", "analyse data", "analytics", "seo", "seo audit", "search engine optimization", "website traffic", "keyword research", "search rankings", "conversion rate", "kpi", "kpis", "benchmark", "benchmarking", "trend analysis", "correlation", "regression", "survey results", "demographics", "performance metrics", "market analysis", "business intelligence", "dataset analysis", "public dataset", "industry report", "audience insights", "growth metrics"), "Research and data intelligence query"),
             match(AuroraEngineId.LEARNING, listOf("flashcard", "quiz me", "test me", "study"), "Learning query"),
             match(AuroraEngineId.APP_EXECUTION, listOf("open app", "launch app", "open youtube", "open whatsapp"), "App launch request"),
             match(AuroraEngineId.CONTACT_EXECUTION, listOf("find contact", "open contacts", "pick a contact", "call my contact"), "Contact action"),
