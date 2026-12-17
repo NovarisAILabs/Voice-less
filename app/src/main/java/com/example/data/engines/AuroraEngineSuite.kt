@@ -252,6 +252,16 @@ class AuroraEngineSuite(
                 else launchApp(appName)
             }
             AuroraEngineId.CONTACT_EXECUTION -> pickContact()
+            AuroraEngineId.REMINDERS -> {
+                val reminder = parseReminderRequest(prompt)
+                    ?: return EngineResult(false, "Use: remind me to [task] in [number] minutes, hours, or days.")
+                scheduleReminder(
+                    id = (reminder.first.hashCode() xor reminder.second.toInt()).and(Int.MAX_VALUE),
+                    title = reminder.first,
+                    message = reminder.first,
+                    atMillis = reminder.second
+                )
+            }
             AuroraEngineId.ALARM_TIMER, AuroraEngineId.DEVICE_CONTROL -> {
                 val normalizedCommand = prompt.trim().replace(
                     Regex("^set\\s+", RegexOption.IGNORE_CASE), ""
@@ -655,6 +665,26 @@ class AuroraEngineSuite(
                 }
             }
         return output.toString().take(200000)
+    }
+
+    internal fun parseReminderRequest(prompt: String, nowMillis: Long = System.currentTimeMillis()): Pair<String, Long>? {
+        val match = Regex(
+            """^\\s*(?:please\\s+)?remind\\s+me\\s+(?:to\\s+)?(.+?)\\s+in\\s+(\\d{1,5})\\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\\s*[.!]?\\s*$""",
+            RegexOption.IGNORE_CASE
+        ).find(prompt) ?: return null
+        val title = match.groupValues[1].trim().removeSuffix(".")
+        val amount = match.groupValues[2].toLongOrNull()?.takeIf { it > 0 } ?: return null
+        val unit = match.groupValues[3].lowercase(Locale.ROOT)
+        val multiplier = when {
+            unit.startsWith("d") -> 86_400_000L
+            unit.startsWith("h") -> 3_600_000L
+            else -> 60_000L
+        }
+        val delay = amount * multiplier
+        if (delay <= 0L || delay > 365L * 86_400_000L || title.isBlank()) return null
+        val scheduledAt = nowMillis + delay
+        if (scheduledAt < nowMillis) return null
+        return title.take(120) to scheduledAt
     }
 
     fun scheduleReminder(id: Int, title: String, message: String, atMillis: Long): EngineResult {
