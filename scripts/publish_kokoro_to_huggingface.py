@@ -69,11 +69,9 @@ def main() -> int:
         )
 
     api = HfApi(token=TOKEN)
-    try:
-        info = api.repo_info(repo_id=REPO_ID, repo_type="model")
-    except Exception:
-        api.create_repo(repo_id=REPO_ID, repo_type="model", private=False, exist_ok=True)
-        info = api.repo_info(repo_id=REPO_ID, repo_type="model")
+    # Creates the target repo when needed; existing private repos are rejected below.
+    api.create_repo(repo_id=REPO_ID, repo_type="model", private=False, exist_ok=True)
+    info = api.repo_info(repo_id=REPO_ID, repo_type="model")
 
     if getattr(info, "private", False):
         raise RuntimeError(
