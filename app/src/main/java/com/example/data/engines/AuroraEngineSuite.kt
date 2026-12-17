@@ -12,7 +12,6 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.zip.ZipInputStream
 import javax.xml.parsers.DocumentBuilderFactory
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import com.google.mlkit.vision.common.InputImage
@@ -21,7 +20,6 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.example.assistant.DeviceActionController
 import com.example.data.ai.AiRepository
-import com.example.data.ai.AiStreamEvent
 import com.example.data.realtime.RealTimeCardDataRepository
 import com.example.data.search.RealSearchAndMapRepository
 import com.example.data.weather.WeatherRepository
@@ -76,7 +74,7 @@ class AuroraEngineSuite(
     val capabilities: List<EngineCapability> = listOf(
         EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.PARTIAL, "Current Android SpeechRecognizer and TextToSpeech path; neural ONNX voice model is not bundled."),
         EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.PARTIAL, "Streaming AI and speech components exist; true full-duplex VAD/barge-in is not yet wired."),
-        EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.PARTIAL, "User-selected image URIs can be passed to the existing AI attachment stream; live camera capture is not wired."),
+        EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.REQUIRES_PERMISSION, "CameraX capture and true multimodal image payload handling are not yet connected."),
         EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV and DOCX extraction, PDF page OCR and AI image-attachment handoff; XLSX formula-aware parsing remains unavailable."),
         EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.REQUIRES_PERMISSION, "Android screen capture requires a user-approved MediaProjection session."),
         EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.REQUIRES_PROVIDER, "Needs a configured image provider and image-byte handling."),
@@ -207,9 +205,6 @@ class AuroraEngineSuite(
         }.getOrElse { EngineResult(false, "Could not open Clock: " + it.message) }
     }
 
-
-    fun analyseImage(uri: Uri, prompt: String = "Describe and analyse this image accurately."): Flow<AiStreamEvent> =
-        ai.streamResponse(prompt, "auto", listOf(uri.toString()), "detailed")
 
     suspend fun extractDocument(uri: Uri, displayName: String): EngineResult =
         withContext(Dispatchers.IO) {
