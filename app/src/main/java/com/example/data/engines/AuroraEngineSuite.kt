@@ -85,7 +85,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.APP_EXECUTION, "App execution", EngineState.PARTIAL, "Launches a curated set of common apps by name or a supplied Android package ID."),
         EngineCapability(AuroraEngineId.CONTACT_EXECUTION, "Contact execution", EngineState.PARTIAL, "Opens Android system contact picker; user selects the contact."),
         EngineCapability(AuroraEngineId.ALARM_TIMER, "Alarm and timer", EngineState.READY, "Uses Android Clock intents; the Clock app owns the scheduled alarm/timer."),
-        EngineCapability(AuroraEngineId.REMINDERS, "Reminders", EngineState.PARTIAL, "Local scheduled notifications are available; schedules are not yet restored after device reboot."),
+        EngineCapability(AuroraEngineId.REMINDERS, "Reminders", EngineState.PARTIAL, "Local scheduled notifications are persisted and restored after reboot; Android 13+ notification permission must be granted for visible alerts."),
         EngineCapability(AuroraEngineId.WEATHER, "Weather", EngineState.READY, "Live Open-Meteo weather and city geocoding."),
         EngineCapability(AuroraEngineId.NAVIGATION, "Navigation", EngineState.PARTIAL, "OSRM route planning exists; turn-by-turn background navigation and live GPS are not wired."),
         EngineCapability(AuroraEngineId.MARKET_DATA, "Market data", EngineState.PARTIAL, "Existing crypto/equity/FX quote retrieval depends on public endpoints and their availability."),
@@ -381,10 +381,7 @@ class AuroraEngineSuite(
                                             .addOnSuccessListener { if (continuation.isActive) continuation.resume(it.text) }
                                             .addOnFailureListener { if (continuation.isActive) continuation.resume("") }
                                     }
-                                    output.append("
-
-[Page ").append(index + 1).append("]
-").append(text)
+                                    output.append("\n\n[Page ").append(index + 1).append("]\n").append(text)
                                     bitmap.recycle()
                                 }
                             }
