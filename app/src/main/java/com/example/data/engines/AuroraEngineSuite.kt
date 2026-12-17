@@ -187,9 +187,9 @@ class AuroraEngineSuite(
             return EngineResult(false, "CSV text exceeds the 4 MB parsing limit.")
         }
         if (content.isBlank()) return EngineResult(false, "The CSV document is empty.")
-        val selectedDelimiter = delimiter ?: listOf(',', '\\t', ';')
+        val selectedDelimiter = delimiter ?: listOf(',', '\t', ';')
             .maxByOrNull { candidate -> content.count { it == candidate } } ?: ','
-        if (selectedDelimiter == '"' || selectedDelimiter == '\\n' || selectedDelimiter == '\\r') {
+        if (selectedDelimiter == '"' || selectedDelimiter == '\n' || selectedDelimiter == '\r') {
             return EngineResult(false, "Invalid CSV delimiter.")
         }
         return runCatching {
@@ -225,9 +225,9 @@ class AuroraEngineSuite(
                     when {
                         ch == '"' && cell.isEmpty() && !afterQuote -> quoted = true
                         ch == selectedDelimiter -> finishCell()
-                        ch == '\\n' -> finishRow()
-                        ch == '\\r' -> {
-                            if (index + 1 < content.length && content[index + 1] == '\\n') index++
+                        ch == '\n' -> finishRow()
+                        ch == '\r' -> {
+                            if (index + 1 < content.length && content[index + 1] == '\n') index++
                             finishRow()
                         }
                         afterQuote && !ch.isWhitespace() ->
