@@ -419,6 +419,7 @@ class VoiceAssistantEngine(
                 commandListeningActive = false
                 _orbState.value = OrbState.IDLE
                 _statusMessage.value = "Voice ready via quick-ask · Tap orb to retry"
+                if (liveConversationEnabled) resumeLiveListening(1200L)
             }
         }
     }
