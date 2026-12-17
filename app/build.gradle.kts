@@ -1,9 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 
-val auroraVoiceManifestUrl = providers.gradleProperty("AURORA_VOICE_MODEL_MANIFEST_URL")
-  .orElse(providers.environmentVariable("AURORA_VOICE_MODEL_MANIFEST_URL"))
-  .getOrElse("")
-
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -11,6 +7,10 @@ plugins {
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
 }
+
+val auroraVoiceManifestUrl = providers.gradleProperty("AURORA_VOICE_MODEL_MANIFEST_URL")
+  .orElse(providers.environmentVariable("AURORA_VOICE_MODEL_MANIFEST_URL"))
+  .getOrElse("")
 
 android {
   namespace = "com.example"
