@@ -29,6 +29,12 @@ internal enum class AuroraVoiceProvider {
 }
 
 internal object AuroraVoiceRoutingPolicy {
+    fun shouldUsePuterFallback(
+        puterProviderReady: Boolean,
+        puterConsentGranted: Boolean,
+        puterFreeAllowanceVerified: Boolean
+    ): Boolean = puterProviderReady && puterConsentGranted && puterFreeAllowanceVerified
+
     fun orderedProviders(
         kokoroInstalled: Boolean,
         puterProviderReady: Boolean,
@@ -37,7 +43,7 @@ internal object AuroraVoiceRoutingPolicy {
         androidAvailable: Boolean
     ): List<AuroraVoiceProvider> = buildList {
         if (kokoroInstalled) add(AuroraVoiceProvider.KOKORO)
-        if (puterProviderReady && puterConsentGranted && puterFreeAllowanceVerified) {
+        if (shouldUsePuterFallback(puterProviderReady, puterConsentGranted, puterFreeAllowanceVerified)) {
             add(AuroraVoiceProvider.PUTER)
         }
         if (androidAvailable) add(AuroraVoiceProvider.ANDROID)
