@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -43,6 +44,7 @@ class AssistOverlayActivity : ComponentActivity() {
     private var launchEpoch by mutableStateOf(0)
     private var screenCaptureResultHandler: ((String?, String?) -> Unit)? = null
     private var screenCaptureFrameHandler: ((String) -> Unit)? = null
+    private var liveScreenShareRequested by mutableStateOf(false)
     private val screenCaptureReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
@@ -53,9 +55,11 @@ class AssistOverlayActivity : ComponentActivity() {
                 }
                 ScreenCaptureService.ACTION_CAPTURE_COMPLETE -> {
                     if (intent.getBooleanExtra(ScreenCaptureService.EXTRA_SESSION_STOPPED, false)) {
-                        screenCaptureResultHandler?.invoke(null, intent.getStringExtra(ScreenCaptureService.EXTRA_ERROR))
+                        val error = intent.getStringExtra(ScreenCaptureService.EXTRA_ERROR)
+                        screenCaptureResultHandler?.invoke(null, error)
                         screenCaptureResultHandler = null
                         screenCaptureFrameHandler = null
+                        liveScreenShareRequested = false
                     } else {
                         screenCaptureResultHandler?.invoke(
                             intent.getStringExtra(ScreenCaptureService.EXTRA_FILE_PATH),
@@ -102,6 +106,15 @@ class AssistOverlayActivity : ComponentActivity() {
                 )
 
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                LaunchedEffect(uiState.overlay.isVisible, liveScreenShareRequested) {
+                    val passthroughFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    if (liveScreenShareRequested && !uiState.overlay.isVisible) {
+                        window.addFlags(passthroughFlags)
+                    } else {
+                        window.clearFlags(passthroughFlags)
+                    }
+                }
                 val settings by viewModel.settings.collectAsStateWithLifecycle()
                 val telemetry by viewModel.deviceTelemetry.collectAsStateWithLifecycle()
                 val orbState by viewModel.voiceEngine.orbState.collectAsStateWithLifecycle()
@@ -185,8 +198,13 @@ class AssistOverlayActivity : ComponentActivity() {
                         onReadScreenAloud = { viewModel.readActiveScreenAloud(it) },
                         onTranslateScreen = { viewModel.analyzeOrTranslateScreen(translate = true, clipboardText = it) },
                         onAnalyzeScreen = {
+                            liveScreenShareRequested = true
                             screenCaptureFrameHandler = { path -> viewModel.setLiveScreenFrame(path) }
-                            screenCaptureResultHandler = { _, error -> viewModel.endLiveScreenView(error) }
+                            screenCaptureResultHandler = { _, error ->
+                                liveScreenShareRequested = false
+                                viewModel.endLiveScreenView(error)
+                                if (error.isNullOrBlank()) finish()
+                            }
                             viewModel.closeOverlay()
                             startActivity(
                                 Intent(this@AssistOverlayActivity, ScreenCaptureActivity::class.java)
