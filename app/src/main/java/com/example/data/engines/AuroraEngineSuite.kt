@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.AlarmClock
+import android.provider.ContactsContract
 import com.example.assistant.DeviceActionController
 import com.example.data.ai.AiRepository
 import com.example.data.realtime.RealTimeCardDataRepository
@@ -143,6 +144,42 @@ class AuroraEngineSuite(
             if (intent.resolveActivity(appContext.packageManager) == null) EngineResult(false, "No Clock app can handle alarms.")
             else { appContext.startActivity(intent); EngineResult(true, "Clock opened with the alarm details. Confirm it in Clock.") }
         }.getOrElse { EngineResult(false, "Could not open Clock: ${it.message}") }
+    }
+
+
+    fun pickContact(): EngineResult {
+        val intent = Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            if (intent.resolveActivity(appContext.packageManager) == null) EngineResult(false, "No contacts app is available.")
+            else { appContext.startActivity(intent); EngineResult(true, "Contact picker opened. Select a contact to continue.") }
+        }.getOrElse { EngineResult(false, "Could not open contacts: " + it.message) }
+    }
+
+    fun openNavigation(destination: String): EngineResult {
+        if (destination.isBlank()) return EngineResult(false, "A destination is required.")
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(destination))).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            if (intent.resolveActivity(appContext.packageManager) == null) EngineResult(false, "No navigation app is available.")
+            else { appContext.startActivity(intent); EngineResult(true, "Navigation opened for " + destination + ".") }
+        }.getOrElse { EngineResult(false, "Could not open navigation: " + it.message) }
+    }
+
+    fun createTimer(seconds: Int, label: String = "AURORA timer"): EngineResult {
+        if (seconds !in 1..86400) return EngineResult(false, "Timer must be between 1 second and 24 hours.")
+        val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+            putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            if (intent.resolveActivity(appContext.packageManager) == null) EngineResult(false, "No Clock app can handle timers.")
+            else { appContext.startActivity(intent); EngineResult(true, "Clock opened with timer details. Confirm it in Clock.") }
+        }.getOrElse { EngineResult(false, "Could not open Clock: " + it.message) }
     }
 
     fun deviceStatus(): DeviceTelemetryState = device.refreshTelemetry()
