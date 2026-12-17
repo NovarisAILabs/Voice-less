@@ -328,7 +328,7 @@ class AuroraEngineSuite(
             )
             val plannedBranches = if (planResult.success) {
                 planResult.text.lineSequence().mapNotNull { line ->
-                    val parts = line.trim().removePrefix("-").replace(Regex("^[0-9]+[.)]\\\\s*"), "")
+                    val parts = line.trim().removePrefix("-").replace(Regex("^[0-9]+[.)]\\s*"), "")
                         .split("|", limit = 2)
                     if (parts.size != 2) null else {
                         val label = parts[0].trim().take(70)
