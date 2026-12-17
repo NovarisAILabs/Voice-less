@@ -183,6 +183,26 @@ class AuroraEngineSuite(
                 if (destination.isBlank()) EngineResult(false, "Tell me where you want to go.")
                 else openNavigation(destination)
             }
+            AuroraEngineId.WEATHER -> {
+                val city = prompt.trim()
+                    .replace(Regex("^(what is the )?weather( like)?( in| for)?\\s*", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("^(what is the )?temperature( in| for)?\\s*", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("\\b(today|now|currently|please)\\b", RegexOption.IGNORE_CASE), "")
+                    .trim()
+                if (city.isBlank()) EngineResult(false, "Which city should I check the weather for?")
+                else weather(city).let { result ->
+                    val details = result.payload?.toString().orEmpty()
+                    EngineResult(result.success, if (details.isBlank()) result.text else "${result.text}\\n$details", result.payload)
+                }
+            }
+            AuroraEngineId.MARKET_DATA -> {
+                val symbol = Regex("\\b[A-Z]{2,8}\\b").find(prompt.uppercase(Locale.ROOT))?.value
+                if (symbol == null) EngineResult(false, "Tell me the stock or market symbol to check.")
+                else market(symbol).let { result ->
+                    val details = result.payload?.toString().orEmpty()
+                    EngineResult(result.success, if (details.isBlank()) result.text else "${result.text}\\n$details", result.payload)
+                }
+            }
             AuroraEngineId.APP_EXECUTION -> {
                 val appName = prompt.trim().replace(
                     Regex("^(please\\s+)?(open|launch|start)(\\s+app)?\\s*", RegexOption.IGNORE_CASE), ""
