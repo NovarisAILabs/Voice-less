@@ -117,6 +117,8 @@ class AuroraViewModel(
 
     val voiceEngine = VoiceAssistantEngine(appContext.applicationContext, viewModelScope)
     @Volatile private var liveVoiceSession = false
+    @Volatile private var liveScreenViewActive = false
+    @Volatile private var latestLiveScreenFramePath: String? = null
     /** Shared native engine gateway for voice, vision, documents, research and device capabilities. */
     val engineSuite = container.engineSuite
 
@@ -309,7 +311,7 @@ class AuroraViewModel(
             voiceEngine.finalTranscripts.collect { transcript ->
                 val parsed = container.aiRepository.parseVoiceIntentRealtime(transcript, isPartial = false)
                 _voiceCommandState.value = parsed
-                if (_uiState.value.overlay.isVisible) {
+                if (_uiState.value.overlay.isVisible || liveScreenViewActive) {
                     handleOverlayQuery(transcript)
                 } else {
                     _uiState.update { it.copy(composerText = transcript) }
@@ -321,7 +323,7 @@ class AuroraViewModel(
         // Continuous "Hey AURORA" wake-word listener handoff while overlay is active
         viewModelScope.launch {
             voiceEngine.wakeWordDetected.collect { remainder ->
-                if (_uiState.value.overlay.isVisible) {
+                if (_uiState.value.overlay.isVisible || liveScreenViewActive) {
                     if (remainder.isNotBlank()) {
                         handleOverlayQuery(remainder)
                     } else {
@@ -1343,6 +1345,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         voiceEngine.stopLiveConversation()
         voiceEngine.stopWakeWordListener()
         voiceEngine.stopListening()
+        if (liveScreenViewActive) voiceEngine.startWakeWordListener(settings.value.language)
         voiceEngine.stopSpeaking()
         timerJob?.cancel()
         liveCardRefreshJob?.cancel()
@@ -1481,6 +1484,33 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
      * Processes one frame returned by Android's explicit MediaProjection consent flow.
      * OCR is performed locally; only extracted visible text is passed to the configured AI.
      */
+    fun setLiveScreenFrame(filePath: String) {
+        if (filePath.isBlank()) return
+        if (_uiState.value.overlay.isVisible) {
+            File(filePath).delete()
+            return
+        }
+        val previous = latestLiveScreenFramePath
+        latestLiveScreenFramePath = filePath
+        if (previous != null && previous != filePath) File(previous).delete()
+        if (!liveScreenViewActive) {
+            liveScreenViewActive = true
+            voiceEngine.startWakeWordListener(settings.value.language)
+        }
+    }
+
+    fun endLiveScreenView(error: String? = null) {
+        liveScreenViewActive = false
+        voiceEngine.stopWakeWordListener()
+        voiceEngine.stopListening()
+        latestLiveScreenFramePath?.let { File(it).delete() }
+        latestLiveScreenFramePath = null
+        if (!error.isNullOrBlank()) {
+            openOverlay(startMic = false)
+            handleOverlayQuery("Live View ended: $error")
+        }
+    }
+
     fun analyzeCapturedScreen(filePath: String?, captureError: String? = null) {
         closeOverlaySheet()
         if (filePath.isNullOrBlank()) {
@@ -1601,7 +1631,23 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         }
         viewModelScope.launch {
             val snap = container.deviceActionController.refreshTelemetry()
-            val result = container.aiRepository.processVoiceCommand(clean, snap)
+            val framePath = latestLiveScreenFramePath
+            val visualContext = if (liveScreenViewActive && !framePath.isNullOrBlank()) {
+                val frame = runCatching { BitmapFactory.decodeFile(framePath) }.getOrNull()
+                if (frame != null) {
+                    try {
+                        container.aiRepository.analyzeLiveScreenFrame(frame, clean)
+                    } catch (_: Exception) {
+                        ""
+                    } finally {
+                        frame.recycle()
+                    }
+                } else ""
+            } else ""
+            val effectiveQuery = if (visualContext.isNotBlank()) {
+                "$clean\n\n[VISUAL CONTEXT FROM THE CURRENT USER-SHARED SCREEN]\n$visualContext"
+            } else clean
+            val result = container.aiRepository.processVoiceCommand(effectiveQuery, snap)
             result.phoneAction?.let { executePhoneRequest(it, speakResult = false) }
 
             val showCards = result.presentCards && result.cards.isNotEmpty()

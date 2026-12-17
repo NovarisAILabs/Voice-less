@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
  * receives the package-scoped completion broadcast.
  */
 class ScreenCaptureActivity : ComponentActivity() {
+    companion object { const val EXTRA_CONTINUOUS = "aurora_live_view" }
     private val consentLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -26,6 +27,7 @@ class ScreenCaptureActivity : ComponentActivity() {
         val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
             putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
             putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, result.data)
+            putExtra(ScreenCaptureService.EXTRA_CONTINUOUS, intent.getBooleanExtra(EXTRA_CONTINUOUS, false))
         }
         try {
             ContextCompat.startForegroundService(this, serviceIntent)

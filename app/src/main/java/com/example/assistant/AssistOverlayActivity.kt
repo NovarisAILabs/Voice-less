@@ -42,13 +42,29 @@ class AssistOverlayActivity : ComponentActivity() {
     private var requestedWidgetKind by mutableStateOf<OverlayWidgetKind?>(null)
     private var launchEpoch by mutableStateOf(0)
     private var screenCaptureResultHandler: ((String?, String?) -> Unit)? = null
+    private var screenCaptureFrameHandler: ((String) -> Unit)? = null
     private val screenCaptureReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            screenCaptureResultHandler?.invoke(
-                intent?.getStringExtra(ScreenCaptureService.EXTRA_FILE_PATH),
-                intent?.getStringExtra(ScreenCaptureService.EXTRA_ERROR)
-            )
-            screenCaptureResultHandler = null
+            when (intent?.action) {
+                ScreenCaptureService.ACTION_FRAME_AVAILABLE -> {
+                    intent.getStringExtra(ScreenCaptureService.EXTRA_FILE_PATH)?.let { path ->
+                        screenCaptureFrameHandler?.invoke(path)
+                    }
+                }
+                ScreenCaptureService.ACTION_CAPTURE_COMPLETE -> {
+                    if (intent.getBooleanExtra(ScreenCaptureService.EXTRA_SESSION_STOPPED, false)) {
+                        screenCaptureResultHandler?.invoke(null, intent.getStringExtra(ScreenCaptureService.EXTRA_ERROR))
+                        screenCaptureResultHandler = null
+                        screenCaptureFrameHandler = null
+                    } else {
+                        screenCaptureResultHandler?.invoke(
+                            intent.getStringExtra(ScreenCaptureService.EXTRA_FILE_PATH),
+                            intent.getStringExtra(ScreenCaptureService.EXTRA_ERROR)
+                        )
+                        screenCaptureResultHandler = null
+                    }
+                }
+            }
         }
     }
     private var screenCaptureReceiverRegistered = false
@@ -58,7 +74,10 @@ class AssistOverlayActivity : ComponentActivity() {
         ContextCompat.registerReceiver(
             this,
             screenCaptureReceiver,
-            IntentFilter(ScreenCaptureService.ACTION_CAPTURE_COMPLETE),
+            IntentFilter().apply {
+                addAction(ScreenCaptureService.ACTION_FRAME_AVAILABLE)
+                addAction(ScreenCaptureService.ACTION_CAPTURE_COMPLETE)
+            },
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         screenCaptureReceiverRegistered = true
@@ -166,12 +185,13 @@ class AssistOverlayActivity : ComponentActivity() {
                         onReadScreenAloud = { viewModel.readActiveScreenAloud(it) },
                         onTranslateScreen = { viewModel.analyzeOrTranslateScreen(translate = true, clipboardText = it) },
                         onAnalyzeScreen = {
-                            screenCaptureResultHandler = { path, error ->
-                                viewModel.openOverlay(startMic = false)
-                                viewModel.analyzeCapturedScreen(path, error)
-                            }
+                            screenCaptureFrameHandler = { path -> viewModel.setLiveScreenFrame(path) }
+                            screenCaptureResultHandler = { _, error -> viewModel.endLiveScreenView(error) }
                             viewModel.closeOverlay()
-                            startActivity(Intent(this@AssistOverlayActivity, ScreenCaptureActivity::class.java))
+                            startActivity(
+                                Intent(this@AssistOverlayActivity, ScreenCaptureActivity::class.java)
+                                    .putExtra(ScreenCaptureActivity.EXTRA_CONTINUOUS, true)
+                            )
                         },
                         onOpenAssistantSettings = { viewModel.openAndroidAssistantSettings(this@AssistOverlayActivity) },
                         onOpenSystemAccessibilitySettings = { viewModel.openAndroidAccessibilitySettings(this@AssistOverlayActivity) },

@@ -2,6 +2,7 @@ package com.example.assistant
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -17,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
@@ -25,18 +27,25 @@ import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Captures exactly one frame after Android's system consent flow. The projection is
- * stopped immediately after the frame is saved; no recording or background monitoring.
+ * User-consented Live View. Android's MediaProjection permission is required for every
+ * session. Frames are sampled at a low rate, stored briefly in app cache, and never
+ * uploaded until the user asks a question. The persistent notification always exposes Stop.
  */
 class ScreenCaptureService : Service() {
     companion object {
         const val EXTRA_RESULT_CODE = "screen_result_code"
         const val EXTRA_RESULT_DATA = "screen_result_data"
+        const val EXTRA_CONTINUOUS = "screen_continuous"
+        const val ACTION_FRAME_AVAILABLE = "com.example.aurora.SCREEN_FRAME_AVAILABLE"
         const val ACTION_CAPTURE_COMPLETE = "com.example.aurora.SCREEN_CAPTURE_COMPLETE"
+        const val ACTION_STOP = "com.example.aurora.STOP_SCREEN_SHARE"
         const val EXTRA_FILE_PATH = "screen_file_path"
         const val EXTRA_ERROR = "screen_error"
+        const val EXTRA_SESSION_STOPPED = "screen_session_stopped"
         private const val CHANNEL_ID = "aurora_screen_capture"
         private const val NOTIFICATION_ID = 7341
+        private const val FRAME_INTERVAL_MS = 2_000L
+        private const val MAX_FRAME_DIMENSION = 1_280
     }
 
     private var projection: MediaProjection? = null
@@ -44,29 +53,27 @@ class ScreenCaptureService : Service() {
     private var imageReader: ImageReader? = null
     private var worker: HandlerThread? = null
     private var workerHandler: Handler? = null
-    private val finished = AtomicBoolean(false)
-    private val frameReceived = AtomicBoolean(false)
+    private val sessionEnded = AtomicBoolean(false)
+    private val frameInFlight = AtomicBoolean(false)
+    private var continuous = false
+    private var lastFrameAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent == null) {
-            finishWithError("Screen capture request was missing.")
+        if (intent?.action == ACTION_STOP) {
+            finishSession(null)
             return START_NOT_STICKY
         }
-        createNotificationChannel()
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_view)
-            .setContentTitle("AURORA screen analysis")
-            .setContentText("Capturing one approved screen frame…")
-            .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        if (intent == null) {
+            finishSession("Screen sharing request was missing.")
+            return START_NOT_STICKY
         }
+
+        continuous = intent.getBooleanExtra(EXTRA_CONTINUOUS, false)
+        createNotificationChannel()
+        startForeground(NOTIFICATION_ID, buildNotification())
+
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val resultData = if (Build.VERSION.SDK_INT >= 33) {
             intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -75,20 +82,42 @@ class ScreenCaptureService : Service() {
             intent.getParcelableExtra(EXTRA_RESULT_DATA)
         }
         if (resultCode == 0 || resultData == null) {
-            finishWithError("Android did not provide screen-capture approval.")
+            finishSession("Android did not provide screen-sharing approval.")
             return START_NOT_STICKY
         }
+
         try {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projection = manager.getMediaProjection(resultCode, resultData)
-            startOneFrameCapture()
+            startFrameStream()
         } catch (error: Exception) {
-            finishWithError(error.message ?: "Could not start the approved screen capture.")
+            finishSession(error.message ?: "Could not start the approved screen-sharing session.")
         }
         return START_NOT_STICKY
     }
 
-    private fun startOneFrameCapture() {
+    private fun buildNotification() = NotificationCompat.Builder(this, CHANNEL_ID)
+        .setSmallIcon(android.R.drawable.ic_menu_view)
+        .setContentTitle(if (continuous) "AURORA Live View is active" else "AURORA screen analysis")
+        .setContentText(
+            if (continuous) "Your screen is being shared with AURORA. Tap Stop to end Live View."
+            else "Capturing one approved screen frame…"
+        )
+        .setOngoing(true)
+        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .addAction(
+            android.R.drawable.ic_media_pause,
+            "Stop sharing",
+            PendingIntent.getService(
+                this,
+                7342,
+                Intent(this, ScreenCaptureService::class.java).setAction(ACTION_STOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        )
+        .build()
+
+    private fun startFrameStream() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         val display = (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay
@@ -97,47 +126,74 @@ class ScreenCaptureService : Service() {
         val width = metrics.widthPixels.coerceAtLeast(1)
         val height = metrics.heightPixels.coerceAtLeast(1)
         val density = metrics.densityDpi.coerceAtLeast(1)
-        worker = HandlerThread("AuroraScreenCapture").also { it.start() }
+
+        worker = HandlerThread("AuroraLiveScreenFrames").also { it.start() }
         workerHandler = Handler(worker!!.looper)
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
         imageReader!!.setOnImageAvailableListener({ reader ->
-            if (finished.get()) return@setOnImageAvailableListener
-            val image = runCatching { reader.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
+            if (sessionEnded.get()) return@setOnImageAvailableListener
+            val image = runCatching { reader.acquireLatestImage() }.getOrNull()
+                ?: return@setOnImageAvailableListener
+            val now = SystemClock.elapsedRealtime()
+            if (!frameInFlight.compareAndSet(false, true)) {
+                image.close()
+                return@setOnImageAvailableListener
+            }
             try {
-                frameReceived.set(true)
-                val plane = image.planes.firstOrNull() ?: throw IllegalStateException("Screen frame was empty.")
+                if (continuous && now - lastFrameAt < FRAME_INTERVAL_MS) return@setOnImageAvailableListener
+                val plane = image.planes.firstOrNull()
+                    ?: throw IllegalStateException("Screen frame was empty.")
                 val pixelStride = plane.pixelStride
-                val rowStride = plane.rowStride
-                val rowPadding = (rowStride - pixelStride * width).coerceAtLeast(0)
+                val rowPadding = (plane.rowStride - pixelStride * width).coerceAtLeast(0)
                 val paddedWidth = width + rowPadding / pixelStride
                 val padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
                 padded.copyPixelsFromBuffer(plane.buffer)
-                val bitmap = if (paddedWidth == width) padded else Bitmap.createBitmap(padded, 0, 0, width, height)
-                if (bitmap !== padded) padded.recycle()
-                val file = File(cacheDir, "aurora-screen-${System.currentTimeMillis()}.png")
+                val cropped = if (paddedWidth == width) padded else Bitmap.createBitmap(padded, 0, 0, width, height)
+                if (cropped !== padded) padded.recycle()
+
+                val scale = minOf(1f, MAX_FRAME_DIMENSION.toFloat() / maxOf(cropped.width, cropped.height))
+                val frame = if (scale < 1f) {
+                    Bitmap.createScaledBitmap(
+                        cropped,
+                        (cropped.width * scale).toInt().coerceAtLeast(1),
+                        (cropped.height * scale).toInt().coerceAtLeast(1),
+                        true
+                    ).also { if (it !== cropped) cropped.recycle() }
+                } else cropped
+
+                val file = File(cacheDir, "aurora-live-${SystemClock.elapsedRealtime()}.jpg")
                 try {
                     FileOutputStream(file).use { output ->
-                        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
-                            throw IllegalStateException("Could not save the captured screen frame.")
+                        if (!frame.compress(Bitmap.CompressFormat.JPEG, 82, output)) {
+                            throw IllegalStateException("Could not save the live screen frame.")
                         }
                     }
                 } finally {
-                    bitmap.recycle()
+                    frame.recycle()
                 }
-                finishWithPath(file.absolutePath)
+                lastFrameAt = now
+                sendBroadcast(
+                    Intent(ACTION_FRAME_AVAILABLE)
+                        .setPackage(packageName)
+                        .putExtra(EXTRA_FILE_PATH, file.absolutePath)
+                )
+                if (!continuous) finishSession(null)
             } catch (error: Exception) {
-                finishWithError(error.message ?: "Could not process the captured screen frame.")
+                if (!continuous) finishSession(error.message ?: "Could not process the captured screen frame.")
             } finally {
                 image.close()
+                frameInFlight.set(false)
             }
         }, workerHandler)
+
         projection?.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
-                if (!finished.get()) finishWithError("Screen capture was stopped by Android.")
+                if (!sessionEnded.get()) finishSession("Android stopped screen sharing.")
             }
         }, workerHandler)
+
         virtualDisplay = projection?.createVirtualDisplay(
-            "AuroraOneShotScreenCapture",
+            "AuroraLiveScreenView",
             width,
             height,
             density,
@@ -145,31 +201,23 @@ class ScreenCaptureService : Service() {
             imageReader!!.surface,
             null,
             workerHandler
-        ) ?: throw IllegalStateException("Android could not create a screen capture session.")
+        ) ?: throw IllegalStateException("Android could not create the screen-sharing session.")
+
         workerHandler?.postDelayed({
-            if (!finished.get() && !frameReceived.get()) {
-                finishWithError("No screen frame arrived. Please try again.")
+            if (!sessionEnded.get() && lastFrameAt == 0L) {
+                finishSession("No screen frame arrived. Please try starting Live View again.")
             }
-        }, 5000L)
+        }, 10_000L)
     }
 
-    private fun finishWithPath(path: String) {
-        if (!finished.compareAndSet(false, true)) return
-        sendCompletion(path, null)
+    private fun finishSession(error: String?) {
+        if (!sessionEnded.compareAndSet(false, true)) return
+        val completion = Intent(ACTION_CAPTURE_COMPLETE)
+            .setPackage(packageName)
+            .putExtra(EXTRA_SESSION_STOPPED, true)
+        if (!error.isNullOrBlank()) completion.putExtra(EXTRA_ERROR, error)
+        sendBroadcast(completion)
         releaseCapture()
-    }
-
-    private fun finishWithError(message: String) {
-        if (!finished.compareAndSet(false, true)) return
-        sendCompletion(null, message)
-        releaseCapture()
-    }
-
-    private fun sendCompletion(path: String?, error: String?) {
-        val result = Intent(ACTION_CAPTURE_COMPLETE).setPackage(packageName)
-        if (path != null) result.putExtra(EXTRA_FILE_PATH, path)
-        if (error != null) result.putExtra(EXTRA_ERROR, error)
-        sendBroadcast(result)
     }
 
     private fun releaseCapture() {
@@ -191,16 +239,18 @@ class ScreenCaptureService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Screen analysis",
+                "AURORA Live View",
                 NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "Visible notice while AURORA captures one user-approved screen frame." }
+            ).apply {
+                description = "Visible notification while the user-approved screen-sharing session is active."
+            }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
     override fun onDestroy() {
-        if (!finished.get()) {
-            finished.set(true)
+        if (!sessionEnded.get()) {
+            sessionEnded.set(true)
             releaseCapture()
         }
         super.onDestroy()
