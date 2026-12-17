@@ -67,15 +67,15 @@ class AuroraEngineSuite(
     val capabilities: List<EngineCapability> = listOf(
         EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.PARTIAL, "Current Android SpeechRecognizer and TextToSpeech path; neural ONNX voice model is not bundled."),
         EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.PARTIAL, "Streaming AI and speech components exist; true full-duplex VAD/barge-in is not yet wired."),
-        EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.REQUIRES_PERMISSION, "Requires an explicit camera capture session and image payload integration."),
-        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "AI attachment flow exists; robust local PDF/DOCX/XLSX extraction is not yet wired."),
+        EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.PARTIAL, "User-selected image URIs can be passed to the existing AI attachment stream; live camera capture is not wired."),
+        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV and DOCX extraction plus AI image-attachment handoff; PDF/XLSX extraction is not yet installed."),
         EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.REQUIRES_PERMISSION, "Android screen capture requires a user-approved MediaProjection session."),
         EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.REQUIRES_PROVIDER, "Needs a configured image provider and image-byte handling."),
         EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Can use Android TTS; two-speaker synthesis/export pipeline is not yet wired."),
         EngineCapability(AuroraEngineId.PRESENTATION, "Presentation", EngineState.PARTIAL, "AI slide outline generation exists; complete PPTX/PDF export is not yet wired."),
         EngineCapability(AuroraEngineId.INTENT_ROUTER, "Intent router", EngineState.READY, "Local deterministic intent classification is available."),
         EngineCapability(AuroraEngineId.DEEP_RESEARCH, "Deep research", EngineState.PARTIAL, "Existing web search plus AI synthesis; crawling and source verification are limited."),
-        EngineCapability(AuroraEngineId.APP_EXECUTION, "App execution", EngineState.READY, "Launches installed apps through Android package intents."),
+        EngineCapability(AuroraEngineId.APP_EXECUTION, "App execution", EngineState.PARTIAL, "Launches a curated set of common apps by name or a supplied Android package ID."),
         EngineCapability(AuroraEngineId.CONTACT_EXECUTION, "Contact execution", EngineState.PARTIAL, "Opens Android system contact picker; user selects the contact."),
         EngineCapability(AuroraEngineId.ALARM_TIMER, "Alarm and timer", EngineState.READY, "Uses Android Clock intents; the Clock app owns the scheduled alarm/timer."),
         EngineCapability(AuroraEngineId.REMINDERS, "Reminders", EngineState.NOT_IMPLEMENTED, "Persistent reminder storage and scheduled notification worker are still required."),
@@ -128,7 +128,17 @@ class AuroraEngineSuite(
     }.getOrElse { EngineResult(false, it.message ?: "Invalid arithmetic expression.") }
 
     fun launchApp(appName: String): EngineResult {
-        val intent = appContext.packageManager.getLaunchIntentForPackage(appName.trim())
+        val knownPackages = mapOf(
+            "youtube" to "com.google.android.youtube", "chrome" to "com.android.chrome",
+            "maps" to "com.google.android.apps.maps", "google maps" to "com.google.android.apps.maps",
+            "gmail" to "com.google.android.gm", "spotify" to "com.spotify.music",
+            "whatsapp" to "com.whatsapp", "calculator" to "com.google.android.calculator",
+            "clock" to "com.google.android.deskclock", "calendar" to "com.google.android.calendar",
+            "contacts" to "com.google.android.contacts", "messages" to "com.google.android.apps.messaging",
+            "photos" to "com.google.android.apps.photos", "play store" to "com.android.vending"
+        )
+        val packageName = knownPackages[appName.trim().lowercase(Locale.ROOT)] ?: appName.trim()
+        val intent = appContext.packageManager.getLaunchIntentForPackage(packageName)
             ?: return EngineResult(false, "App is not installed or its package name is unavailable.")
         return runCatching {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
