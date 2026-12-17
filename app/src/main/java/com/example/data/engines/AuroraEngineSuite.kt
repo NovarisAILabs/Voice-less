@@ -961,7 +961,7 @@ class AuroraEngineSuite(
 }
 
 /** Small recursive-descent arithmetic evaluator with explicit operators and bounded input. */
-private object SafeArithmetic {
+internal object SafeArithmetic {
     fun evaluate(input: String): java.math.BigDecimal {
         require(input.length in 1..256) { "Expression must contain 1–256 characters." }
         val parser = Parser(input)
