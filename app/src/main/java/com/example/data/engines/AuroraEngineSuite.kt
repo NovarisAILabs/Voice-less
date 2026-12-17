@@ -2,6 +2,7 @@ package com.example.data.engines
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
@@ -927,6 +928,9 @@ class AuroraEngineSuite(
         if (title.isBlank() || slides.isEmpty()) {
             return EngineResult(false, "A presentation title and at least one slide are required.")
         }
+        if (slides.size > 100 || title.length > 200 ||
+            slides.any { it.title.length > 300 || it.subtitle.length > 1000 || it.bullets.size > 40 || it.bullets.any { bullet -> bullet.length > 2000 } }
+        ) return EngineResult(false, "Presentation content exceeds safe export limits (100 slides maximum).")
         return runCatching {
             val output = File(appContext.cacheDir, "aurora_presentation_" + System.currentTimeMillis() + ".pptx")
             fun xmlEscape(value: String): String = value
@@ -995,8 +999,27 @@ class AuroraEngineSuite(
                     put(zip, "ppt/slides/_rels/slide" + (index + 1) + ".xml.rels", """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/></Relationships>""")
                 }
             }
-            EngineResult(true, "Editable PowerPoint presentation exported.", output.absolutePath)
-        }.getOrElse { EngineResult(false, it.message ?: "PowerPoint export failed.") }
+            val requiredEntries = setOf(
+                "[Content_Types].xml", "_rels/.rels", "ppt/presentation.xml",
+                "ppt/_rels/presentation.xml.rels", "ppt/slideMasters/slideMaster1.xml",
+                "ppt/slideLayouts/slideLayout1.xml", "ppt/theme/theme1.xml"
+            ) + slides.indices.map { "ppt/slides/slide" + (it + 1) + ".xml" }
+            val foundEntries = mutableSetOf<String>()
+            ZipInputStream(output.inputStream().buffered()).use { input ->
+                while (true) {
+                    val entry = input.nextEntry ?: break
+                    foundEntries += entry.name
+                    input.closeEntry()
+                }
+            }
+            check(foundEntries.containsAll(requiredEntries)) {
+                "The PowerPoint package failed its integrity check."
+            }
+            EngineResult(true, "Editable PowerPoint presentation exported and package-verified.", output.absolutePath)
+        }.getOrElse { error ->
+            output.delete()
+            EngineResult(false, error.message ?: "PowerPoint export failed.")
+        }
     }
 
     /**
@@ -1008,14 +1031,14 @@ class AuroraEngineSuite(
         val cleaned = prompt.trim()
         if (cleaned.isBlank()) return@withContext EngineResult(false, "An image prompt is required.")
         if (cleaned.length > 1200) return@withContext EngineResult(false, "Image prompts are limited to 1,200 characters.")
-        val target = File(appContext.cacheDir, "aurora_image_" + System.currentTimeMillis() + ".jpg")
+        var target: File? = null
         try {
             val url = "https://image.pollinations.ai/prompt/" + Uri.encode(cleaned) + "?width=768&height=768"
             val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
             connection.connectTimeout = 20000
             connection.readTimeout = 90000
             connection.requestMethod = "GET"
-            connection.setRequestProperty("Accept", "image/*")
+            connection.setRequestProperty("Accept", "image/avif,image/webp,image/png,image/jpeg")
             connection.setRequestProperty("User-Agent", "AURORA-Android/1.0")
             try {
                 val status = connection.responseCode
@@ -1026,11 +1049,17 @@ class AuroraEngineSuite(
                         else -> "Image generation failed (HTTP " + status + ")."
                     })
                 }
-                if (!connection.contentType.orEmpty().startsWith("image/")) {
-                    return@withContext EngineResult(false, "The image service returned an unexpected response.")
+                val mime = connection.contentType.orEmpty().substringBefore(';').trim().lowercase(Locale.ROOT)
+                val extension = when (mime) {
+                    "image/jpeg", "image/jpg" -> "jpg"
+                    "image/png" -> "png"
+                    "image/webp" -> "webp"
+                    else -> return@withContext EngineResult(false, "The image service returned an unsupported image format.")
                 }
+                val file = File(appContext.cacheDir, "aurora_image_" + System.currentTimeMillis() + "." + extension)
+                target = file
                 connection.inputStream.use { input ->
-                    target.outputStream().buffered().use { output ->
+                    file.outputStream().buffered().use { output ->
                         val buffer = ByteArray(8192)
                         var total = 0
                         while (true) {
@@ -1038,22 +1067,25 @@ class AuroraEngineSuite(
                             if (count < 0) break
                             total += count
                             if (total > MAX_GENERATED_IMAGE_BYTES) {
-                                target.delete()
-                                return@withContext EngineResult(false, "The generated image exceeded the 12 MB safety limit.")
+                                throw IllegalStateException("The generated image exceeded the 12 MB safety limit.")
                             }
                             output.write(buffer, 0, count)
                         }
                     }
                 }
-                if (!target.exists() || target.length() == 0L) {
-                    target.delete()
-                    EngineResult(false, "The image service returned an empty image.")
-                } else EngineResult(true, "Image generated using the free public Pollinations endpoint.", target.absolutePath)
+                check(file.isFile && file.length() > 0L) { "The image service returned an empty image." }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                val pixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
+                check(bounds.outWidth > 0 && bounds.outHeight > 0 && pixels <= 40_000_000L) {
+                    "The image response was invalid or exceeded the 40-megapixel safety limit."
+                }
+                EngineResult(true, "Image generated and verified using the free public Pollinations endpoint.", file.absolutePath)
             } finally {
                 connection.disconnect()
             }
         } catch (error: Exception) {
-            target.delete()
+            target?.delete()
             EngineResult(false, error.message ?: "Image generation could not connect to the public provider.")
         }
     }
@@ -1096,6 +1128,7 @@ class AuroraEngineSuite(
     /** Uses the device's installed TTS voice to synthesize a local audio file. */
     suspend fun generateAudioOverview(text: String): EngineResult {
         if (text.isBlank()) return EngineResult(false, "There is no text to narrate.")
+        if (text.length > 100000) return EngineResult(false, "Audio overview is limited to 100,000 characters per export.")
         // Once the user has installed Kokoro, existing audio-overview callers use it automatically.
         // Until then, preserve the current zero-setup Android TTS fallback.
         if (kokoroVoice.isModelInstalled()) {
@@ -1112,6 +1145,7 @@ class AuroraEngineSuite(
                 if (finished) return
                 finished = true
                 engine?.shutdown()
+                if (!result.success) output.delete()
                 if (continuation.isActive) continuation.resume(result)
             }
             continuation.invokeOnCancellation {
@@ -1136,10 +1170,16 @@ class AuroraEngineSuite(
                 tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(id: String?) = Unit
                     override fun onDone(id: String?) {
+                        val validWav = output.isFile && output.length() > 44L &&
+                            output.inputStream().use { input ->
+                                val header = ByteArray(12)
+                                input.read(header) == 12 &&
+                                    String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                                    String(header, 8, 4, Charsets.US_ASCII) == "WAVE"
+                            }
                         finish(
-                            if (output.exists() && output.length() > 0L) {
-                                EngineResult(true, "Audio overview exported using the device voice.", output.absolutePath)
-                            } else EngineResult(false, "The speech engine produced no audio file.")
+                            if (validWav) EngineResult(true, "Audio overview exported using the device voice.", output.absolutePath)
+                            else EngineResult(false, "The speech engine produced an invalid or empty audio file.")
                         )
                     }
                     @Deprecated("Deprecated in Java")
