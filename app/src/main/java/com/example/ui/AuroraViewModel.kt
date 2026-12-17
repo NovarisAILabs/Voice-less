@@ -111,6 +111,7 @@ class AuroraViewModel(
 ) : ViewModel() {
 
     val voiceEngine = VoiceAssistantEngine(appContext.applicationContext, viewModelScope)
+    @Volatile private var liveVoiceSession = false
     /** Shared native engine gateway for voice, vision, documents, research and device capabilities. */
     val engineSuite = container.engineSuite
 
@@ -1136,7 +1137,7 @@ class AuroraViewModel(
             voiceEngine.speak(
                 text = outcome.spokenMessage,
                 speed = settings.value.speechSpeed,
-                autoRead = settings.value.autoReadResponses
+                autoRead = settings.value.autoReadResponses || liveVoiceSession
             )
         }
     }
@@ -1255,7 +1256,20 @@ class AuroraViewModel(
         }
     }
 
+    fun startLiveVoiceSession() {
+        liveVoiceSession = true
+        voiceEngine.startLiveConversation(settings.value.language, settings.value.wakeHapticsEnabled)
+    }
+
+    fun stopLiveVoiceSession() {
+        liveVoiceSession = false
+        voiceEngine.stopLiveConversation()
+        if (settings.value.wakeWordEnabled) voiceEngine.startWakeWordListener(settings.value.language)
+    }
+
     fun closeOverlay() {
+        liveVoiceSession = false
+        voiceEngine.stopLiveConversation()
         voiceEngine.stopWakeWordListener()
         voiceEngine.stopListening()
         voiceEngine.stopSpeaking()
