@@ -674,7 +674,7 @@ class AuroraEngineSuite(
             RegexOption.IGNORE_CASE
         ).find(normalized)
         val callStyle = Regex(
-            """^(?:please\s+)?remind\s+me\s+(?:to\s+)?(.+?)\s+in\s+(\d{1,5})\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)[.!]?\s*$""",
+            """^(?:please\s+)?call\s+me\s+in\s+(\d{1,5})\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\s+to\s+remind\s+me\s+about\s+(.+?)[.!]?\s*$""",
             RegexOption.IGNORE_CASE
         ).find(normalized)
         val title: String
