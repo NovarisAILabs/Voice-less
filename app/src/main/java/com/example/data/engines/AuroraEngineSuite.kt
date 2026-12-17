@@ -1,6 +1,9 @@
 package com.example.data.engines
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.content.Intent
 import android.net.Uri
 import android.provider.AlarmClock
@@ -10,6 +13,12 @@ import java.io.InputStreamReader
 import java.util.zip.ZipInputStream
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.example.assistant.DeviceActionController
 import com.example.data.ai.AiRepository
 import com.example.data.ai.AiStreamEvent
@@ -68,7 +77,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.PARTIAL, "Current Android SpeechRecognizer and TextToSpeech path; neural ONNX voice model is not bundled."),
         EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.PARTIAL, "Streaming AI and speech components exist; true full-duplex VAD/barge-in is not yet wired."),
         EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.PARTIAL, "User-selected image URIs can be passed to the existing AI attachment stream; live camera capture is not wired."),
-        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV and DOCX extraction plus AI image-attachment handoff; PDF/XLSX extraction is not yet installed."),
+        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV and DOCX extraction, PDF page OCR and AI image-attachment handoff; XLSX formula-aware parsing remains unavailable."),
         EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.REQUIRES_PERMISSION, "Android screen capture requires a user-approved MediaProjection session."),
         EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.REQUIRES_PROVIDER, "Needs a configured image provider and image-byte handling."),
         EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Can use Android TTS; two-speaker synthesis/export pipeline is not yet wired."),
@@ -251,6 +260,68 @@ class AuroraEngineSuite(
     fun cancelReminder(id: Int): EngineResult =
         if (AuroraReminderReceiver.cancel(appContext, id)) EngineResult(true, "Reminder cancelled.")
         else EngineResult(false, "No matching pending reminder was found.")
+
+
+    suspend fun scanBarcodes(bitmap: Bitmap): EngineResult = suspendCancellableCoroutine { continuation ->
+        val scanner = BarcodeScanning.getClient()
+        scanner.process(InputImage.fromBitmap(bitmap, 0))
+            .addOnSuccessListener { results ->
+                val values = results.mapNotNull { it.rawValue }.filter { it.isNotBlank() }
+                if (continuation.isActive) {
+                    continuation.resume(
+                        if (values.isEmpty()) EngineResult(false, "No QR code or barcode was detected.")
+                        else EngineResult(true, "Detected ${values.size} code(s).", values)
+                    )
+                }
+                scanner.close()
+            }
+            .addOnFailureListener { error ->
+                if (continuation.isActive) continuation.resume(EngineResult(false, error.message ?: "Barcode scan failed."))
+                scanner.close()
+            }
+        continuation.invokeOnCancellation { scanner.close() }
+    }
+
+    suspend fun extractPdfText(uri: Uri, maxPages: Int = 20): EngineResult =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val descriptor = appContext.contentResolver.openFileDescriptor(uri, "r")
+                    ?: throw IllegalArgumentException("Could not open the PDF.")
+                descriptor.use { parcel ->
+                    PdfRenderer(parcel).use { renderer ->
+                        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                        try {
+                            val output = StringBuilder()
+                            val pageLimit = minOf(renderer.pageCount, maxPages.coerceIn(1, 50))
+                            for (index in 0 until pageLimit) {
+                                renderer.openPage(index).use { page ->
+                                    val bitmap = Bitmap.createBitmap(
+                                        (page.width * 1.5f).toInt().coerceAtLeast(1),
+                                        (page.height * 1.5f).toInt().coerceAtLeast(1),
+                                        Bitmap.Config.ARGB_8888
+                                    )
+                                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    val image = InputImage.fromBitmap(bitmap, 0)
+                                    val text = suspendCancellableCoroutine<String> { continuation ->
+                                        recognizer.process(image)
+                                            .addOnSuccessListener { if (continuation.isActive) continuation.resume(it.text) }
+                                            .addOnFailureListener { if (continuation.isActive) continuation.resume("") }
+                                    }
+                                    output.append("
+
+[Page ").append(index + 1).append("]
+").append(text)
+                                    bitmap.recycle()
+                                }
+                            }
+                            EngineResult(true, "OCR processed $pageLimit of ${renderer.pageCount} PDF page(s).", output.toString().take(200000))
+                        } finally {
+                            recognizer.close()
+                        }
+                    }
+                }
+            }.getOrElse { EngineResult(false, it.message ?: "PDF OCR failed.") }
+        }
 
     fun deviceStatus(): DeviceTelemetryState = device.refreshTelemetry()
 
