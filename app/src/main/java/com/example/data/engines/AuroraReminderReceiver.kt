@@ -8,10 +8,11 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.RingtoneManager
 import android.os.Build
 import org.json.JSONObject
 
-/** Delivers local reminders and restores future schedules after device reboot. */
+/** Delivers alarm-style reminders and restores future schedules after device reboot. */
 class AuroraReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
@@ -19,39 +20,71 @@ class AuroraReminderReceiver : BroadcastReceiver() {
             return
         }
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "AURORA reminder" }
-        val message = intent.getStringExtra(EXTRA_MESSAGE).orEmpty()
+        val message = intent.getStringExtra(EXTRA_MESSAGE).orEmpty().ifBlank { title }
         val id = intent.getIntExtra(EXTRA_ID, title.hashCode())
         preferences(context).edit().remove(reminderKey(id)).apply()
+
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "AURORA reminders", NotificationManager.IMPORTANCE_DEFAULT)
-            )
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "AURORA voice reminders",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alarm-style reminders with an answer screen and spoken message"
+                enableVibration(true)
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(channel)
         }
-        val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+
+        val answerIntent = Intent(context, AuroraReminderCallActivity::class.java).apply {
+            putExtra(EXTRA_ID, id)
+            putExtra(EXTRA_TITLE, title)
+            putExtra(EXTRA_MESSAGE, message)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val answerPending = PendingIntent.getActivity(
+            context,
+            id,
+            answerIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(title)
-                .setContentText(message.ifBlank { "Your reminder is due." })
-                .setAutoCancel(true)
-                .build()
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(context)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(title)
-                .setContentText(message.ifBlank { "Your reminder is due." })
-                .setAutoCancel(true)
-                .build()
         }
-        manager.notify(id, notification)
+        val notification = builder
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(title)
+            .setContentText("AURORA is ready to speak your reminder.")
+            .setStyle(Notification.BigTextStyle().bigText(message))
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setPriority(Notification.PRIORITY_MAX)
+            .setDefaults(Notification.DEFAULT_VIBRATE)
+            .setAutoCancel(false)
+            .setOngoing(true)
+            .setFullScreenIntent(answerPending, true)
+            .setContentIntent(answerPending)
+            .build()
+        runCatching { manager.notify(id, notification) }
     }
 
     companion object {
         const val EXTRA_ID = "com.example.aurora.reminder.ID"
         const val EXTRA_TITLE = "com.example.aurora.reminder.TITLE"
         const val EXTRA_MESSAGE = "com.example.aurora.reminder.MESSAGE"
-        private const val CHANNEL_ID = "aurora_reminders"
+        private const val CHANNEL_ID = "aurora_voice_reminders"
         private const val PREFS_NAME = "aurora_scheduled_reminders"
         private const val KEY_PREFIX = "reminder_"
 
