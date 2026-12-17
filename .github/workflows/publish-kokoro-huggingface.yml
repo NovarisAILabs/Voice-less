@@ -1,0 +1,42 @@
+name: Publish Kokoro model to Hugging Face
+
+on:
+  workflow_dispatch:
+    inputs:
+      hf_repo_id:
+        description: "Public Hugging Face model repo (owner/name)"
+        required: true
+        default: "AuroraFoundation/aurora-voice-model"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-kokoro-model
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Download, hash, and publish Kokoro assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install publisher dependency
+        run: python -m pip install --upgrade "huggingface_hub[hf_xet]"
+
+      - name: Publish model and verified manifest
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_REPO_ID: ${{ inputs.hf_repo_id }}
+        run: python scripts/publish_kokoro_to_huggingface.py
