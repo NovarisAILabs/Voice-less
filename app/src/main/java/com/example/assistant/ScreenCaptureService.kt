@@ -1,6 +1,5 @@
 package com.example.assistant
 
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -113,15 +112,18 @@ class ScreenCaptureService : Service() {
                 val paddedWidth = width + rowPadding / pixelStride
                 val padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
                 padded.copyPixelsFromBuffer(plane.buffer)
-                val bitmap = Bitmap.createBitmap(padded, 0, 0, width, height)
-                padded.recycle()
+                val bitmap = if (paddedWidth == width) padded else Bitmap.createBitmap(padded, 0, 0, width, height)
+                if (bitmap !== padded) padded.recycle()
                 val file = File(cacheDir, "aurora-screen-${System.currentTimeMillis()}.png")
-                FileOutputStream(file).use { output ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
-                        throw IllegalStateException("Could not save the captured screen frame.")
+                try {
+                    FileOutputStream(file).use { output ->
+                        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                            throw IllegalStateException("Could not save the captured screen frame.")
+                        }
                     }
+                } finally {
+                    bitmap.recycle()
                 }
-                bitmap.recycle()
                 finishWithPath(file.absolutePath)
             } catch (error: Exception) {
                 finishWithError(error.message ?: "Could not process the captured screen frame.")
