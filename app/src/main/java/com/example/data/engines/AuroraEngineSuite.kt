@@ -28,6 +28,7 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.example.assistant.DeviceActionController
+import com.example.assistant.VoiceActionParser
 import com.example.data.ai.AiRepository
 import com.example.data.realtime.RealTimeCardDataRepository
 import com.example.data.search.RealSearchAndMapRepository
@@ -155,6 +156,45 @@ class AuroraEngineSuite(
             match(AuroraEngineId.QR_BARCODE, listOf("scan qr", "scan barcode", "read qr code", "decode barcode"), "Code scanning request"),
             match(AuroraEngineId.DEVICE_CONTROL, listOf("turn on flashlight", "turn off flashlight", "change volume", "open wi-fi settings", "toggle bluetooth"), "Device control request")
         ).maxByOrNull { it.confidence } ?: IntentRoute(AuroraEngineId.LIVE_CONVERSATION, 0.55f, "Default conversational route")
+    }
+
+    /**
+     * Executes deterministic, explicit native commands from the chat pipeline.
+     * Requests needing media, files, model synthesis or extra user details return null
+     * and continue through the existing AI conversation pipeline.
+     */
+    suspend fun executeRoutedIntent(prompt: String): EngineResult? {
+        return when (routeIntent(prompt).engine) {
+            AuroraEngineId.CALCULATOR -> {
+                val expression = prompt.trim()
+                    .replace(Regex("^(calculate|compute)\\s*", RegexOption.IGNORE_CASE), "")
+                    .trim()
+                if (expression.isBlank()) EngineResult(false, "Tell me the calculation to solve.")
+                else calculate(expression)
+            }
+            AuroraEngineId.NAVIGATION -> {
+                val destination = prompt.trim().replace(
+                    Regex("^(please\\s+)?(navigate|directions|route)\\s+(to|for)\\s*", RegexOption.IGNORE_CASE), ""
+                ).trim()
+                if (destination.isBlank()) EngineResult(false, "Tell me where you want to go.")
+                else openNavigation(destination)
+            }
+            AuroraEngineId.APP_EXECUTION -> {
+                val appName = prompt.trim().replace(
+                    Regex("^(please\\s+)?(open|launch|start)(\\s+app)?\\s*", RegexOption.IGNORE_CASE), ""
+                ).trim()
+                if (appName.isBlank()) EngineResult(false, "Tell me which app to open.")
+                else launchApp(appName)
+            }
+            AuroraEngineId.CONTACT_EXECUTION -> pickContact()
+            AuroraEngineId.ALARM_TIMER, AuroraEngineId.DEVICE_CONTROL -> {
+                val request = VoiceActionParser.parseNaturalLanguage(prompt)
+                    ?: return null
+                val outcome = device.execute(request)
+                EngineResult(outcome.executed, outcome.spokenMessage, outcome)
+            }
+            else -> null
+        }
     }
 
     suspend fun weather(city: String): EngineResult {
