@@ -13,6 +13,7 @@ import com.example.domain.model.LiveCardKind
 import com.example.domain.model.OverlayWidgetKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -236,6 +237,13 @@ class AuroraBackendTest {
         val realtime = RealTimeCardDataRepository(weather, search)
         val ai = FirebaseAuroraAiRepository(search, realtime)
         val suite = AuroraEngineSuite(context, ai, weather, search, realtime, DeviceActionController(context))
+
+        val now = 1_800_000_000_000L
+        assertEquals("call mum" to (now + 600_000L), suite.parseReminderRequest("remind me to call mum in 10 minutes", now))
+        assertEquals("revise" to (now + 7_200_000L), suite.parseReminderRequest("please remind me to revise in 2 hours", now))
+        assertNull(suite.parseReminderRequest("remind me to revise in 0 minutes", now))
+        assertNull(suite.parseReminderRequest("remind me to revise tomorrow", now))
+        assertNull(suite.parseReminderRequest("remind me to revise in 400 days", now))
 
         assertEquals(22, suite.capabilities.size)
         assertEquals(22, suite.capabilities.map { it.id }.distinct().size)
