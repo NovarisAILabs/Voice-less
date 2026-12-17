@@ -78,7 +78,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.APP_EXECUTION, "App execution", EngineState.PARTIAL, "Launches a curated set of common apps by name or a supplied Android package ID."),
         EngineCapability(AuroraEngineId.CONTACT_EXECUTION, "Contact execution", EngineState.PARTIAL, "Opens Android system contact picker; user selects the contact."),
         EngineCapability(AuroraEngineId.ALARM_TIMER, "Alarm and timer", EngineState.READY, "Uses Android Clock intents; the Clock app owns the scheduled alarm/timer."),
-        EngineCapability(AuroraEngineId.REMINDERS, "Reminders", EngineState.NOT_IMPLEMENTED, "Persistent reminder storage and scheduled notification worker are still required."),
+        EngineCapability(AuroraEngineId.REMINDERS, "Reminders", EngineState.PARTIAL, "Local scheduled notifications are available; schedules are not yet restored after device reboot."),
         EngineCapability(AuroraEngineId.WEATHER, "Weather", EngineState.READY, "Live Open-Meteo weather and city geocoding."),
         EngineCapability(AuroraEngineId.NAVIGATION, "Navigation", EngineState.PARTIAL, "OSRM route planning exists; turn-by-turn background navigation and live GPS are not wired."),
         EngineCapability(AuroraEngineId.MARKET_DATA, "Market data", EngineState.PARTIAL, "Existing crypto/equity/FX quote retrieval depends on public endpoints and their availability."),
@@ -239,6 +239,18 @@ class AuroraEngineSuite(
                 EngineResult(true, "Extracted " + extracted.length + " characters.", extracted.take(200000))
             }.getOrElse { EngineResult(false, it.message ?: "Document extraction failed.") }
         }
+
+
+    fun scheduleReminder(id: Int, title: String, message: String, atMillis: Long): EngineResult {
+        if (title.isBlank()) return EngineResult(false, "A reminder title is required.")
+        val scheduled = AuroraReminderReceiver.schedule(appContext, id, title, message, atMillis)
+        return if (scheduled) EngineResult(true, "Reminder scheduled.")
+        else EngineResult(false, "Reminder could not be scheduled. Check that its time is in the future.")
+    }
+
+    fun cancelReminder(id: Int): EngineResult =
+        if (AuroraReminderReceiver.cancel(appContext, id)) EngineResult(true, "Reminder cancelled.")
+        else EngineResult(false, "No matching pending reminder was found.")
 
     fun deviceStatus(): DeviceTelemetryState = device.refreshTelemetry()
 
