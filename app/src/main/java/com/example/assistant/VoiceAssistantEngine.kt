@@ -37,7 +37,8 @@ private const val TAG = "VoiceAssistantEngine"
 
 class VoiceAssistantEngine(
     context: Context,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val puterVoiceProvider: PuterVoiceProvider? = null
 ) {
     private val appContext = context.applicationContext
 
@@ -419,22 +420,65 @@ class VoiceAssistantEngine(
         }
         val clean = text.replace(Regex("[*_\\x60#>]"), "").trim()
         neuralSpeechJob?.cancel()
-        if (kokoroVoice.isModelInstalled()) {
-            _orbState.value = OrbState.SPEAKING
-            _statusMessage.value = "AURORA Ambient · Preparing neural voice"
-            startAmbientPulse(isSpeaking = true)
-            neuralSpeechJob = scope.launch {
-                val generated = withContext(Dispatchers.IO) { kokoroVoice.synthesize(clean) }
-                withContext(Dispatchers.Main) {
-                    generated.fold(
-                        onSuccess = { file -> playNeuralAudio(file, clean, speed) },
-                        onFailure = { speakWithAndroid(clean, speed) }
-                    )
+        _orbState.value = OrbState.SPEAKING
+        _statusMessage.value = "AURORA Ambient · Preparing voice"
+        startAmbientPulse(isSpeaking = true)
+        neuralSpeechJob = scope.launch {
+            val generated = withContext(Dispatchers.IO) { generateWithVoiceFallbacks(clean) }
+            withContext(Dispatchers.Main) {
+                if (generated != null) {
+                    playNeuralAudio(generated.first, clean, speed, generated.second)
+                } else {
+                    speakWithAndroid(clean, speed)
                 }
             }
-            return
         }
-        speakWithAndroid(clean, speed)
+    }
+
+    /**
+     * Enables Puter only after explicit user opt-in. The provider must independently
+     * verify an authenticated account and remaining free allowance before synthesis.
+     */
+    fun setPuterVoiceEnabled(enabled: Boolean) {
+        appContext.getSharedPreferences("aurora_voice_preferences", Context.MODE_PRIVATE)
+            .edit().putBoolean("puter_voice_enabled", enabled).apply()
+    }
+
+    private suspend fun generateWithVoiceFallbacks(text: String): Pair<File, String>? {
+        val provider = puterVoiceProvider
+        val puterOptedIn = appContext.getSharedPreferences(
+            "aurora_voice_preferences", Context.MODE_PRIVATE
+        ).getBoolean("puter_voice_enabled", false)
+
+        // Never contact Puter unless the user opted in and the adapter confirms both
+        // authentication and a currently available free allowance. Unknown means no call.
+        val puterAuthenticated = puterOptedIn && provider != null &&
+            runCatching { provider.isAuthenticated() }.getOrDefault(false)
+        val puterFreeAllowance = puterAuthenticated &&
+            runCatching { provider!!.hasFreeAllowance() }.getOrDefault(false)
+
+        val routes = AuroraVoiceRoutingPolicy.orderedProviders(
+            kokoroInstalled = kokoroVoice.isModelInstalled(),
+            puterProviderReady = provider != null && puterAuthenticated,
+            puterConsentGranted = puterOptedIn,
+            puterFreeAllowanceVerified = puterFreeAllowance,
+            androidAvailable = ttsReady && tts != null
+        )
+
+        for (route in routes) {
+            when (route) {
+                AuroraVoiceProvider.KOKORO -> {
+                    val file = runCatching { kokoroVoice.synthesize(text).getOrThrow() }.getOrNull()
+                    if (file != null) return file to "Kokoro"
+                }
+                AuroraVoiceProvider.PUTER -> {
+                    val file = runCatching { provider!!.synthesize(text).getOrThrow() }.getOrNull()
+                    if (file != null) return file to "Puter"
+                }
+                AuroraVoiceProvider.ANDROID -> return null
+            }
+        }
+        return null
     }
 
     private fun speakWithAndroid(text: String, speed: Float) {
@@ -449,14 +493,14 @@ class VoiceAssistantEngine(
         }
     }
 
-    private fun playNeuralAudio(file: File, fallbackText: String, speed: Float) {
+    private fun playNeuralAudio(file: File, fallbackText: String, speed: Float, providerLabel: String = "Kokoro") {
         runCatching {
             neuralPlayer?.release()
             neuralAudioFile?.delete()
             val player = MediaPlayer()
             player.setDataSource(file.absolutePath)
             player.setOnPreparedListener { media ->
-                _statusMessage.value = "AURORA Ambient · Speaking with Kokoro neural voice"
+                _statusMessage.value = "AURORA Ambient · Speaking with $providerLabel neural voice"
                 media.start()
             }
             player.setOnCompletionListener { media ->
