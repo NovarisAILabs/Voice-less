@@ -42,9 +42,13 @@ class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
         spokenText = intent.getStringExtra(AuroraReminderReceiver.EXTRA_MESSAGE)
             .orEmpty().ifBlank { title }
 
+        val ringtonePrefs = getSharedPreferences("aurora_reminder_audio", MODE_PRIVATE)
+        val selectedTone = ringtonePrefs.getString("ringtone_uri", null)
+            ?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
         ringtone = RingtoneManager.getRingtone(
             this,
-            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            selectedTone
         )?.apply {
             audioAttributes = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ALARM)
