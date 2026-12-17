@@ -2,6 +2,9 @@ package com.example.data.engines
 
 import android.app.Activity
 import android.app.NotificationManager
+import android.media.AudioAttributes
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
@@ -18,6 +21,7 @@ import java.util.Locale
  */
 class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
+    private var ringtone: Ringtone? = null
     private var shouldSpeak = false
     private var spokenText = ""
     private var reminderId = 0
@@ -37,6 +41,18 @@ class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
             .orEmpty().ifBlank { "AURORA reminder" }
         spokenText = intent.getStringExtra(AuroraReminderReceiver.EXTRA_MESSAGE)
             .orEmpty().ifBlank { title }
+
+        ringtone = RingtoneManager.getRingtone(
+            this,
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        )?.apply {
+            audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
+            play()
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -64,6 +80,7 @@ class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
             text = "Answer · Speak reminder"
             isAllCaps = false
             setOnClickListener {
+                ringtone?.stop()
                 shouldSpeak = true
                 tts = TextToSpeech(this@AuroraReminderCallActivity, this@AuroraReminderCallActivity)
                 getSystemService(NotificationManager::class.java)?.cancel(reminderId)
@@ -74,6 +91,7 @@ class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
             text = "Dismiss"
             isAllCaps = false
             setOnClickListener {
+                ringtone?.stop()
                 tts?.stop()
                 getSystemService(NotificationManager::class.java)?.cancel(reminderId)
                 finish()
@@ -100,6 +118,8 @@ class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        ringtone?.stop()
+        ringtone = null
         tts?.stop()
         tts?.shutdown()
         tts = null
