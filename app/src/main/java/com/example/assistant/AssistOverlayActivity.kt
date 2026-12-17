@@ -3,11 +3,13 @@ package com.example.assistant
 import android.Manifest
 import android.app.SearchManager
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
@@ -40,17 +42,26 @@ class AssistOverlayActivity : ComponentActivity() {
     private var requestedWidgetKind by mutableStateOf<OverlayWidgetKind?>(null)
     private var launchEpoch by mutableStateOf(0)
     private var screenCaptureResultHandler: ((String?, String?) -> Unit)? = null
-    private val screenCaptureLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val path = result.data?.getStringExtra(ScreenCaptureService.EXTRA_FILE_PATH)
-        val error = result.data?.getStringExtra(ScreenCaptureService.EXTRA_ERROR)
-        screenCaptureResultHandler?.invoke(path, error)
-        screenCaptureResultHandler = null
+    private val screenCaptureReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            screenCaptureResultHandler?.invoke(
+                intent?.getStringExtra(ScreenCaptureService.EXTRA_FILE_PATH),
+                intent?.getStringExtra(ScreenCaptureService.EXTRA_ERROR)
+            )
+            screenCaptureResultHandler = null
+        }
     }
+    private var screenCaptureReceiverRegistered = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ContextCompat.registerReceiver(
+            this,
+            screenCaptureReceiver,
+            IntentFilter(ScreenCaptureService.ACTION_CAPTURE_COMPLETE),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        screenCaptureReceiverRegistered = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
         }
@@ -158,7 +169,7 @@ class AssistOverlayActivity : ComponentActivity() {
                             screenCaptureResultHandler = { path, error ->
                                 viewModel.analyzeCapturedScreen(path, error)
                             }
-                            screenCaptureLauncher.launch(Intent(this@AssistOverlayActivity, ScreenCaptureActivity::class.java))
+                            startActivity(Intent(this@AssistOverlayActivity, ScreenCaptureActivity::class.java))
                         },
                         onOpenAssistantSettings = { viewModel.openAndroidAssistantSettings(this@AssistOverlayActivity) },
                         onOpenSystemAccessibilitySettings = { viewModel.openAndroidAccessibilitySettings(this@AssistOverlayActivity) },
@@ -177,6 +188,14 @@ class AssistOverlayActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (screenCaptureReceiverRegistered) {
+            runCatching { unregisterReceiver(screenCaptureReceiver) }
+            screenCaptureReceiverRegistered = false
+        }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
