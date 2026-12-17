@@ -2,7 +2,13 @@ package com.example.data.engines
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.os.ParcelFileDescriptor
 import android.content.Intent
 import android.net.Uri
@@ -24,9 +30,12 @@ import com.example.data.realtime.RealTimeCardDataRepository
 import com.example.data.search.RealSearchAndMapRepository
 import com.example.data.weather.WeatherRepository
 import com.example.domain.model.DeviceTelemetryState
+import com.example.domain.model.SlideItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.io.File
+import java.util.UUID
 
 /**
  * Engine-only capability facade. It deliberately contains no UI code.
@@ -74,12 +83,12 @@ class AuroraEngineSuite(
     val capabilities: List<EngineCapability> = listOf(
         EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.PARTIAL, "Current Android SpeechRecognizer and TextToSpeech path; neural ONNX voice model is not bundled."),
         EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.PARTIAL, "Streaming AI and speech components exist; true full-duplex VAD/barge-in is not yet wired."),
-        EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.NOT_IMPLEMENTED, "CameraX capture and multimodal image-provider handling are not implemented; OCR and barcode decoding work on supplied bitmaps."),
+        EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.PARTIAL, "Local image understanding supports text OCR and QR/barcode decoding on supplied bitmaps; live CameraX capture and multimodal provider analysis are not wired."),
         EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV, DOCX and XLSX cell extraction plus PDF page OCR; XLSX formulas are reported with cached values when present."),
         EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.NOT_IMPLEMENTED, "MediaProjection capture and frame analysis are not implemented; Android will also require explicit user approval."),
         EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.REQUIRES_PROVIDER, "Needs a configured image provider and image-byte handling."),
-        EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Can use Android TTS; two-speaker synthesis/export pipeline is not yet wired."),
-        EngineCapability(AuroraEngineId.PRESENTATION, "Presentation", EngineState.PARTIAL, "AI slide outline generation exists; complete PPTX/PDF export is not yet wired."),
+        EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Android TTS can export a spoken audio file; two-speaker dialogue generation and podcast-style mixing are not yet wired."),
+        EngineCapability(AuroraEngineId.PRESENTATION, "Presentation", EngineState.PARTIAL, "AI slide outlines can be exported as a paginated PDF; editable PPTX export is not yet wired."),
         EngineCapability(AuroraEngineId.INTENT_ROUTER, "Intent router", EngineState.READY, "Local deterministic intent classification is available."),
         EngineCapability(AuroraEngineId.DEEP_RESEARCH, "Deep research", EngineState.PARTIAL, "Existing web search plus AI synthesis; crawling and source verification are limited."),
         EngineCapability(AuroraEngineId.APP_EXECUTION, "App execution", EngineState.PARTIAL, "Launches a curated set of common apps by name or a supplied Android package ID."),
@@ -393,6 +402,166 @@ class AuroraEngineSuite(
                 }
             }.getOrElse { EngineResult(false, it.message ?: "PDF OCR failed.") }
         }
+
+
+    /** Local image understanding: OCR text plus any QR/barcode payloads in the bitmap. */
+    suspend fun analyzeImage(bitmap: Bitmap): EngineResult {
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        return try {
+            val recognizedText = suspendCancellableCoroutine<String> { continuation ->
+                recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                    .addOnSuccessListener { result ->
+                        if (continuation.isActive) continuation.resume(result.text)
+                    }
+                    .addOnFailureListener { error ->
+                        if (continuation.isActive) continuation.resume("")
+                    }
+            }
+            val barcodeResult = scanBarcodes(bitmap)
+            val codes = (barcodeResult.payload as? List<*>)?.filterIsInstance<String>().orEmpty()
+            val parts = buildList {
+                if (recognizedText.isNotBlank()) add("Recognized text:\n$recognizedText")
+                if (codes.isNotEmpty()) add("QR/barcode values:\n" + codes.joinToString("\n"))
+            }
+            if (parts.isEmpty()) EngineResult(false, "No readable text or QR/barcode was found in this image.")
+            else EngineResult(true, "Image analysis completed.", parts.joinToString("\n\n"))
+        } catch (error: Exception) {
+            EngineResult(false, error.message ?: "Image analysis failed.")
+        } finally {
+            recognizer.close()
+        }
+    }
+
+    /** Creates a paginated PDF from generated slide content without changing the app UI. */
+    fun exportPresentationPdf(title: String, slides: List<SlideItem>): EngineResult {
+        if (title.isBlank() || slides.isEmpty()) {
+            return EngineResult(false, "A presentation title and at least one slide are required.")
+        }
+        val document = PdfDocument()
+        return try {
+            val pageWidth = 612
+            val pageHeight = 792
+            val margin = 48f
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 27f
+                isFakeBoldText = true
+            }
+            val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 21f
+                isFakeBoldText = true
+            }
+            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14f }
+            val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f }
+            var pageNumber = 0
+            var page: PdfDocument.Page? = null
+            var canvas: Canvas? = null
+            var y = 0f
+            fun newPage() {
+                page?.let { document.finishPage(it) }
+                pageNumber++
+                page = document.startPage(
+                    PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                )
+                canvas = page!!.canvas
+                y = margin
+                if (pageNumber == 1) {
+                    canvas!!.drawText(title.take(70), margin, y + 26f, titlePaint)
+                    y += 58f
+                }
+            }
+            fun drawWrapped(value: String, paint: Paint, indent: Float = 0f) {
+                val maxWidth = pageWidth - margin * 2f - indent
+                var line = StringBuilder()
+                value.split(Regex("\\s+")).forEach { word ->
+                    val candidate = if (line.isEmpty()) word else line.toString() + " " + word
+                    if (paint.measureText(candidate) > maxWidth && line.isNotEmpty()) {
+                        if (y > pageHeight - margin) newPage()
+                        canvas!!.drawText(line.toString(), margin + indent, y, paint)
+                        y += paint.textSize * 1.55f
+                        line = StringBuilder(word)
+                    } else {
+                        if (line.isNotEmpty()) line.append(' ')
+                        line.append(word)
+                    }
+                }
+                if (line.isNotEmpty()) {
+                    if (y > pageHeight - margin) newPage()
+                    canvas!!.drawText(line.toString(), margin + indent, y, paint)
+                    y += paint.textSize * 1.55f
+                }
+            }
+            newPage()
+            slides.forEachIndexed { index, slide ->
+                if (y > pageHeight - 150f) newPage()
+                drawWrapped("\${slide.num.ifBlank { (index + 1).toString() }}. \${slide.title}", headingPaint)
+                if (slide.subtitle.isNotBlank()) drawWrapped(slide.subtitle, mutedPaint)
+                slide.bullets.forEach { bullet -> drawWrapped("• $bullet", bodyPaint, 12f) }
+                y += 22f
+            }
+            page?.let { document.finishPage(it) }
+            val output = File(appContext.cacheDir, "aurora_presentation_\${System.currentTimeMillis()}.pdf")
+            output.outputStream().use { document.writeTo(it) }
+            EngineResult(true, "Presentation PDF exported.", output.absolutePath)
+        } catch (error: Exception) {
+            EngineResult(false, error.message ?: "Presentation PDF export failed.")
+        } finally {
+            document.close()
+        }
+    }
+
+    /** Uses the device's installed TTS voice to synthesize a local audio file. */
+    suspend fun generateAudioOverview(text: String): EngineResult {
+        if (text.isBlank()) return EngineResult(false, "There is no text to narrate.")
+        val output = File(appContext.cacheDir, "aurora_audio_\${System.currentTimeMillis()}.wav")
+        return suspendCancellableCoroutine { continuation ->
+            var engine: TextToSpeech? = null
+            var finished = false
+            fun finish(result: EngineResult) {
+                if (finished) return
+                finished = true
+                engine?.shutdown()
+                if (continuation.isActive) continuation.resume(result)
+            }
+            continuation.invokeOnCancellation {
+                engine?.stop()
+                engine?.shutdown()
+                output.delete()
+            }
+            engine = TextToSpeech(appContext) { status ->
+                val tts = engine
+                if (status != TextToSpeech.SUCCESS || tts == null) {
+                    finish(EngineResult(false, "Android text-to-speech is unavailable."))
+                    return@TextToSpeech
+                }
+                val languageStatus = tts.setLanguage(Locale.getDefault())
+                if (languageStatus == TextToSpeech.LANG_MISSING_DATA ||
+                    languageStatus == TextToSpeech.LANG_NOT_SUPPORTED
+                ) {
+                    finish(EngineResult(false, "The selected device voice does not support this language."))
+                    return@TextToSpeech
+                }
+                val utteranceId = UUID.randomUUID().toString()
+                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) = Unit
+                    override fun onDone(id: String?) {
+                        finish(
+                            if (output.exists() && output.length() > 0L) {
+                                EngineResult(true, "Audio overview exported using the device voice.", output.absolutePath)
+                            } else EngineResult(false, "The speech engine produced no audio file.")
+                        )
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) {
+                        finish(EngineResult(false, "Device text-to-speech could not synthesize the audio."))
+                    }
+                })
+                val result = tts.synthesizeToFile(text, Bundle(), output, utteranceId)
+                if (result == TextToSpeech.ERROR) {
+                    finish(EngineResult(false, "The device rejected the audio synthesis request."))
+                }
+            }
+        }
+    }
 
     fun deviceStatus(): DeviceTelemetryState = device.refreshTelemetry()
 
