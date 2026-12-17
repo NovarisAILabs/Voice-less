@@ -38,7 +38,6 @@ private const val TAG = "VoiceAssistantEngine"
 class VoiceAssistantEngine(
     context: Context,
     private val scope: CoroutineScope,
-    private val puterVoiceProvider: PuterVoiceProvider? = null
 ) {
     private val appContext = context.applicationContext
 
@@ -435,46 +434,11 @@ class VoiceAssistantEngine(
         }
     }
 
-    /**
-     * Enables Puter only after explicit user opt-in. The provider must independently
-     * verify an authenticated account and remaining free allowance before synthesis.
-     */
-    fun setPuterVoiceEnabled(enabled: Boolean) {
-        appContext.getSharedPreferences("aurora_voice_preferences", Context.MODE_PRIVATE)
-            .edit().putBoolean("puter_voice_enabled", enabled).apply()
-    }
-
     private suspend fun generateWithVoiceFallbacks(text: String): Pair<File, String>? {
-        // Keep the offline engine first. Do not even query Puter when Kokoro succeeds.
-        if (kokoroVoice.isModelInstalled()) {
-            val kokoroFile = runCatching {
-                kokoroVoice.synthesize(text).getOrThrow()
-            }.getOrNull()
-            if (kokoroFile != null) return kokoroFile to "Kokoro"
-        }
-
-        val provider = puterVoiceProvider ?: return null
-        val puterOptedIn = appContext.getSharedPreferences(
-            "aurora_voice_preferences", Context.MODE_PRIVATE
-        ).getBoolean("puter_voice_enabled", false)
-        if (!puterOptedIn) return null
-
-        // Puter is user-pays. Fail closed: authentication alone is not proof of free use.
-        val authenticated = runCatching { provider.isAuthenticated() }.getOrDefault(false)
-        if (!authenticated) return null
-        val coveredByUnusedFreeAllowance = runCatching {
-            provider.canSynthesizeWithoutPaidCredits(text)
-        }.getOrDefault(false)
-        if (!AuroraVoiceRoutingPolicy.shouldUsePuterFallback(
-                puterProviderReady = authenticated,
-                puterConsentGranted = puterOptedIn,
-                puterFreeAllowanceVerified = coveredByUnusedFreeAllowance
-            )
-        ) return null
-
-        return runCatching {
-            provider.synthesize(text).getOrThrow()
-        }.getOrNull()?.let { it to "Puter" }
+        // Kokoro is the only neural provider. Android TextToSpeech is the final fallback.
+        if (!kokoroVoice.isModelInstalled()) return null
+        val audio = runCatching { kokoroVoice.synthesize(text).getOrThrow() }.getOrNull()
+        return audio?.let { it to "Kokoro" }
     }
 
     private fun speakWithAndroid(text: String, speed: Float) {
