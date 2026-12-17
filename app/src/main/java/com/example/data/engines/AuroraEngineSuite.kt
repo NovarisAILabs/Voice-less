@@ -95,6 +95,9 @@ class AuroraEngineSuite(
     private val device: DeviceActionController
 ) {
     private val appContext = context.applicationContext
+    private companion object {
+        const val MAX_TEXT_DOCUMENT_BYTES = 4 * 1024 * 1024
+    }
 
     val capabilities: List<EngineCapability> = listOf(
         EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.PARTIAL, "Current Android SpeechRecognizer and TextToSpeech path; neural ONNX voice model is not bundled."),
@@ -270,7 +273,7 @@ class AuroraEngineSuite(
                         name.endsWith(".xlsx") || mime.contains("spreadsheetml") ->
                             extractXlsx(input)
                         name.endsWith(".txt") || name.endsWith(".csv") || mime.startsWith("text/") ->
-                            BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { it.readText() }
+                            readTextLimited(input, MAX_TEXT_DOCUMENT_BYTES)
                         else -> throw IllegalArgumentException("Supported local formats: TXT, CSV, DOCX and XLSX. Use PDF OCR for PDF files.")
                     }
                 } ?: throw IllegalArgumentException("Could not open the selected document.")
@@ -278,6 +281,23 @@ class AuroraEngineSuite(
             }.getOrElse { EngineResult(false, it.message ?: "Document extraction failed.") }
         }
 
+
+    /** Reads plain-text documents with a byte ceiling to avoid unbounded memory use. */
+    private fun readTextLimited(input: java.io.InputStream, maxBytes: Int): String {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= maxBytes) {
+                "The selected text document exceeds the 4 MB extraction safety limit."
+            }
+            output.write(buffer, 0, count)
+        }
+        return output.toString(Charsets.UTF_8.name())
+    }
 
     private fun readZipEntryLimitedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray {
         val output = java.io.ByteArrayOutputStream()
@@ -436,20 +456,27 @@ class AuroraEngineSuite(
                             val pageLimit = minOf(renderer.pageCount, maxPages.coerceIn(1, 50))
                             for (index in 0 until pageLimit) {
                                 renderer.openPage(index).use { page ->
+                                    val maxPixels = 12_000_000.0
+                                    val sourcePixels = page.width.toDouble() * page.height.toDouble()
+                                    val scale = minOf(1.5, kotlin.math.sqrt(maxPixels / sourcePixels)).toFloat()
                                     val bitmap = Bitmap.createBitmap(
-                                        (page.width * 1.5f).toInt().coerceAtLeast(1),
-                                        (page.height * 1.5f).toInt().coerceAtLeast(1),
+                                        (page.width * scale).toInt().coerceAtLeast(1),
+                                        (page.height * scale).toInt().coerceAtLeast(1),
                                         Bitmap.Config.ARGB_8888
                                     )
-                                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                    val image = InputImage.fromBitmap(bitmap, 0)
-                                    val text = suspendCancellableCoroutine<String> { continuation ->
-                                        recognizer.process(image)
-                                            .addOnSuccessListener { if (continuation.isActive) continuation.resume(it.text) }
-                                            .addOnFailureListener { if (continuation.isActive) continuation.resume("") }
+                                    val text = try {
+                                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                        val image = InputImage.fromBitmap(bitmap, 0)
+                                        suspendCancellableCoroutine<String> { continuation ->
+                                            recognizer.process(image)
+                                                .addOnSuccessListener { if (continuation.isActive) continuation.resume(it.text) }
+                                                .addOnFailureListener { if (continuation.isActive) continuation.resume("") }
+                                        }
+                                    } finally {
+                                        bitmap.recycle()
                                     }
                                     output.append("\n\n[Page ").append(index + 1).append("]\n").append(text)
-                                    bitmap.recycle()
+                                    if (output.length >= 200000) break
                                 }
                             }
                             EngineResult(true, "OCR processed $pageLimit of ${renderer.pageCount} PDF page(s).", output.toString().take(200000))
