@@ -74,9 +74,9 @@ class AuroraEngineSuite(
     val capabilities: List<EngineCapability> = listOf(
         EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.PARTIAL, "Current Android SpeechRecognizer and TextToSpeech path; neural ONNX voice model is not bundled."),
         EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.PARTIAL, "Streaming AI and speech components exist; true full-duplex VAD/barge-in is not yet wired."),
-        EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.REQUIRES_PERMISSION, "CameraX capture and true multimodal image payload handling are not yet connected."),
+        EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.NOT_IMPLEMENTED, "CameraX capture and multimodal image-provider handling are not implemented; OCR and barcode decoding work on supplied bitmaps."),
         EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV, DOCX and XLSX cell extraction plus PDF page OCR; XLSX formulas are reported with cached values when present."),
-        EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.REQUIRES_PERMISSION, "Android screen capture requires a user-approved MediaProjection session."),
+        EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.NOT_IMPLEMENTED, "MediaProjection capture and frame analysis are not implemented; Android will also require explicit user approval."),
         EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.REQUIRES_PROVIDER, "Needs a configured image provider and image-byte handling."),
         EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Can use Android TTS; two-speaker synthesis/export pipeline is not yet wired."),
         EngineCapability(AuroraEngineId.PRESENTATION, "Presentation", EngineState.PARTIAL, "AI slide outline generation exists; complete PPTX/PDF export is not yet wired."),
