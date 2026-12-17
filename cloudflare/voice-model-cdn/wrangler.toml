@@ -1,0 +1,12 @@
+name = "aurora-voice-model-cdn"
+main = "src/index.js"
+compatibility_date = "2026-12-17"
+
+[[r2_buckets]]
+binding = "VOICE_MODELS"
+bucket_name = "aurora-voice-models"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "aurora-voice-models"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
