@@ -12,6 +12,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.os.ParcelFileDescriptor
 import android.content.Intent
 import android.net.Uri
+import android.media.projection.MediaProjectionManager
 import android.provider.AlarmClock
 import android.provider.ContactsContract
 import java.io.BufferedReader
@@ -104,7 +105,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.PARTIAL, "Streaming AI and speech components exist; true full-duplex VAD/barge-in is not yet wired."),
         EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.PARTIAL, "Local image understanding supports text OCR and QR/barcode decoding on supplied bitmaps; live CameraX capture and multimodal provider analysis are not wired."),
         EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV, DOCX and XLSX extraction, structured bounded CSV parsing, PDF page OCR and optional AI document analysis; XLSX formulas are reported with cached values when present."),
-        EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.NOT_IMPLEMENTED, "MediaProjection capture and frame analysis are not implemented; Android will also require explicit user approval."),
+        EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.REQUIRES_PERMISSION, "The engine can launch Android's MediaProjection consent flow; the user must approve capture, and a foreground capture session still needs app-level lifecycle integration."),
         EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.REQUIRES_PROVIDER, "Needs a configured image provider and image-byte handling."),
         EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Android TTS can export a spoken audio file; two-speaker dialogue generation and podcast-style mixing are not yet wired."),
         EngineCapability(AuroraEngineId.PRESENTATION, "Presentation", EngineState.PARTIAL, "AI slide outlines can be exported as paginated PDF or editable PowerPoint PPTX packages."),
@@ -596,6 +597,19 @@ class AuroraEngineSuite(
             }.getOrElse { EngineResult(false, it.message ?: "PDF OCR failed.") }
         }
 
+
+    /**
+     * Creates Android's system-owned screen-capture consent request.
+     * The caller must launch this Intent from an Activity and pass the user's
+     * result to a properly managed MediaProjection foreground-service session.
+     */
+    fun createScreenCaptureConsentRequest(): EngineResult {
+        val manager = appContext.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+            ?: return EngineResult(false, "Android screen capture is unavailable on this device.")
+        return runCatching {
+            EngineResult(true, "Android will ask the user to approve screen capture.", manager.createScreenCaptureIntent())
+        }.getOrElse { EngineResult(false, it.message ?: "Could not prepare screen-capture consent.") }
+    }
 
     /** Local image understanding: OCR text plus any QR/barcode payloads in the bitmap. */
     suspend fun analyzeImage(bitmap: Bitmap): EngineResult {
