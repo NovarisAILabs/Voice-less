@@ -113,7 +113,10 @@ class AuroraEngineSuite(
         ).maxByOrNull { it.confidence } ?: IntentRoute(AuroraEngineId.LIVE_CONVERSATION, 0.55f, "Default conversational route")
     }
 
-    suspend fun weather(city: String): EngineResult {\n        val data = weather.fetchCityWeather(city)\n        return EngineResult(data.isLive, if (data.isLive) "Live weather retrieved." else "Weather provider unavailable; showing fallback data.", data)\n    }
+    suspend fun weather(city: String): EngineResult {
+        val data = weather.fetchCityWeather(city)
+        return EngineResult(data.isLive, if (data.isLive) "Live weather retrieved." else "Weather provider unavailable; showing fallback data.", data)
+    }
 
     suspend fun search(query: String) = EngineResult(
         true, "Search completed", search.searchWeb(query, 8)
@@ -125,9 +128,10 @@ class AuroraEngineSuite(
         else EngineResult(false, "A route could not be found for those locations.")
     }
 
-    suspend fun market(symbol: String) = EngineResult(
-        true, "Market lookup completed", realtime.fetchLiveMarketQuote(symbol)
-    )
+    suspend fun market(symbol: String): EngineResult {
+        val quote = realtime.fetchLiveMarketQuote(symbol)
+        return EngineResult(quote.isLive, if (quote.isLive) "Live market quote retrieved." else "Market feed unavailable.", quote)
+    }
 
     fun calculate(expression: String): EngineResult = runCatching {
         val value = SafeArithmetic.evaluate(expression)
