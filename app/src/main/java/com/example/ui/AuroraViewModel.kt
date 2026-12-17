@@ -398,6 +398,7 @@ class AuroraViewModel(
 
         val currentAttachments = _uiState.value.attachedFiles
         val isDeepResearchRequest = engineSuite.routeIntent(raw).engine == AuroraEngineId.DEEP_RESEARCH
+        val isDataIntelligenceRequest = engineSuite.isDataIntelligenceRequest(raw)
         val userMessage = ChatMessage(
             id = "u_${System.currentTimeMillis()}",
             isUser = true,
@@ -517,7 +518,14 @@ class AuroraViewModel(
             } else if (isDeepResearchRequest) {
                 "\n\n[AURORA DEEP RESEARCH NOTE: web evidence could not be gathered for this request. Answer helpfully from available knowledge, clearly disclose that fresh research sources were unavailable, and do not fabricate citations.]"
             } else ""
-            val providerPrompt = raw + researchContext
+            val dataIntelligenceContext = if (isDataIntelligenceRequest) {
+                """
+
+[AURORA STATISTICS & DATA INTELLIGENCE MODE]
+Treat this as a general analytical assignment, not a finance-only request. Determine the relevant domain from the user's question (for example SEO, web analytics, business, education, demographics, science, public policy, markets or another field). Use supplied data and the gathered research evidence where available. Separate observed facts from estimates and assumptions; state metric definitions, units, sample sizes, date ranges and geographic scope when known. Show the method for important calculations, compare like with like, identify missing or biased data, and never invent figures, rankings, traffic, search volume or forecasts. Distinguish correlation from causation and label projections as estimates with assumptions. For SEO, consider technical health, crawl/indexability, content relevance, search intent, keyword coverage, backlinks, page experience, rankings and conversions only where evidence supports them. Give actionable findings and prioritise them by impact and confidence. Use concise tables or chart-ready summaries when they materially improve understanding; do not fabricate chart data.
+"""
+            } else ""
+            val providerPrompt = raw + researchContext + dataIntelligenceContext
             if (isDeepResearchRequest) {
                 updateAssistantMessage(assistantId) {
                     it.copy(thinkingLabel = if (researchInfo != null) "Blending research into your answer..." else "Preparing your answer...")
