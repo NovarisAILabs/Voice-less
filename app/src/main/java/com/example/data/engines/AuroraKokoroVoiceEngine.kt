@@ -1,6 +1,7 @@
 package com.example.data.engines
 
 import android.content.Context
+import com.example.BuildConfig
 import android.os.StatFs
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
@@ -19,6 +20,8 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.security.MessageDigest
+import org.json.JSONObject
 
 /**
  * On-device Kokoro TTS runtime.
@@ -84,7 +87,9 @@ class AuroraKokoroVoiceEngine(context: Context) {
                 "Kokoro needs about 700 MB of temporary and installed storage. Free some space and retry."
             }
             modelDir.mkdirs()
-            download(MODEL_ARCHIVE_URL, archiveFile, MAX_ARCHIVE_BYTES)
+            val manifest = fetchRemoteManifest()
+            download(manifest?.archiveUrl ?: MODEL_ARCHIVE_URL, archiveFile, MAX_ARCHIVE_BYTES,
+                manifest?.archiveBytes, manifest?.archiveSha256)
             val wanted = setOf("model.onnx", "voices.bin", "tokens.txt")
             TarArchiveInputStream(BZip2CompressorInputStream(BufferedInputStream(FileInputStream(archiveFile)))).use { tar ->
                 var entry = tar.nextTarEntry
@@ -108,7 +113,8 @@ class AuroraKokoroVoiceEngine(context: Context) {
                     entry = tar.nextTarEntry
                 }
             }
-            download(LEXICON_URL, lexiconFile, 8L * 1024L * 1024L)
+            download(manifest?.lexiconUrl ?: LEXICON_URL, lexiconFile, 8L * 1024L * 1024L,
+                manifest?.lexiconBytes, manifest?.lexiconSha256)
             check(modelFile.length() > 10L * 1024L * 1024L && voicesFile.length() > 100_000L && tokensFile.length() > 100L) {
                 "The downloaded Kokoro model package is incomplete."
             }
@@ -223,36 +229,72 @@ class AuroraKokoroVoiceEngine(context: Context) {
         return chunks
     }
 
-    private fun download(url: String, target: File, maxBytes: Long) {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20_000
-            readTimeout = 120_000
-            instanceFollowRedirects = true
+    private data class RemoteManifest(val archiveUrl: String, val archiveBytes: Long, val archiveSha256: String, val lexiconUrl: String, val lexiconBytes: Long, val lexiconSha256: String)
+
+    private fun fetchRemoteManifest(): RemoteManifest? {
+        val endpoint = BuildConfig.AURORA_VOICE_MODEL_MANIFEST_URL.trim()
+        if (endpoint.isBlank()) return null
+        require(endpoint.startsWith("https://")) { "AURORA voice manifest must use HTTPS." }
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000; readTimeout = 20_000; instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "AURORA-Android/2.0")
         }
         try {
+            check(connection.responseCode in 200..299) { "AURORA voice manifest unavailable (HTTP " + connection.responseCode + ")." }
+            val json = connection.inputStream.bufferedReader().use { it.readText() }
+            require(json.length <= 32 * 1024) { "Voice manifest is unexpectedly large." }
+            val root = JSONObject(json); val archive = root.getJSONObject("archive"); val lexicon = root.getJSONObject("lexicon")
+            fun safeUrl(value: String): String { require(value.startsWith("https://")) { "Voice asset URLs must use HTTPS." }; return value }
+            fun safeHash(value: String): String { require(Regex("^[a-fA-F0-9]{64}$").matches(value)) { "Invalid SHA-256 checksum." }; return value.lowercase(Locale.ROOT) }
+            val archiveBytes = archive.getLong("bytes"); val lexiconBytes = lexicon.getLong("bytes")
+            require(archiveBytes in 1..MAX_ARCHIVE_BYTES) { "Voice archive size is outside the allowed limit." }
+            require(lexiconBytes in 1..(8L * 1024L * 1024L)) { "Voice lexicon size is outside the allowed limit." }
+            return RemoteManifest(safeUrl(archive.getString("url")), archiveBytes, safeHash(archive.getString("sha256")), safeUrl(lexicon.getString("url")), lexiconBytes, safeHash(lexicon.getString("sha256")))
+        } finally { connection.disconnect() }
+    }
+
+    /** Streams to a .part file, resumes with HTTP Range, then verifies length and SHA-256. */
+    private fun download(url: String, target: File, maxBytes: Long, expectedBytes: Long? = null, expectedSha256: String? = null) {
+        require(url.startsWith("https://")) { "Voice asset downloads must use HTTPS." }
+        val partial = File(target.parentFile, target.name + ".part")
+        var offset = if (partial.isFile) partial.length() else 0L
+        if (offset > maxBytes || (expectedBytes != null && offset > expectedBytes)) { partial.delete(); offset = 0L }
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20_000; readTimeout = 120_000; instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "AURORA-Android/2.0")
+            if (offset > 0L) setRequestProperty("Range", "bytes=" + offset + "-")
+        }
+        try {
             connection.connect()
-            check(connection.responseCode in 200..299) { "Model download failed (HTTP ${connection.responseCode})." }
-            val length = connection.contentLengthLong
-            check(length <= 0L || length <= maxBytes) { "Download exceeds the configured size limit." }
+            val status = connection.responseCode
+            check(status == 200 || status == 206) { "Model download failed (HTTP " + status + ")." }
+            val append = offset > 0L && status == 206
+            if (offset > 0L && status == 200) { partial.delete(); offset = 0L }
+            if (append) check(connection.getHeaderField("Content-Range")?.startsWith("bytes " + offset + "-") == true) { "Invalid model resume range." }
+            val contentLength = connection.contentLengthLong
+            check(contentLength <= 0L || offset + contentLength <= maxBytes) { "Download exceeds the configured size limit." }
             BufferedInputStream(connection.inputStream).use { input ->
-                BufferedOutputStream(FileOutputStream(target)).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        check(total <= maxBytes) { "Download exceeded the configured size limit." }
+                BufferedOutputStream(FileOutputStream(partial, append)).use { output ->
+                    val buffer = ByteArray(64 * 1024); var total = offset
+                    while (true) { val count = input.read(buffer); if (count < 0) break; total += count
+                        check(total <= maxBytes && (expectedBytes == null || total <= expectedBytes)) { "Download exceeded the configured size limit." }
                         output.write(buffer, 0, count)
                     }
                 }
             }
-        } finally {
-            connection.disconnect()
-        }
+            val actualBytes = partial.length()
+            check(expectedBytes == null || actualBytes == expectedBytes) { "Downloaded voice asset has an unexpected size." }
+            if (expectedSha256 != null) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                FileInputStream(partial).use { input -> val buffer = ByteArray(128 * 1024); while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) } }
+                val actual = digest.digest().joinToString("") { String.format(Locale.ROOT, "%02x", it) }
+                check(actual.equals(expectedSha256, ignoreCase = true)) { "Voice asset checksum verification failed; download again." }
+            }
+            if (target.exists()) target.delete()
+            check(partial.renameTo(target)) { "Could not finalize the downloaded voice asset." }
+        } finally { connection.disconnect() }
     }
-
     private fun writeWav(file: File, samples: List<Float>, sampleRate: Int, gain: Float) {
         val dataBytes = samples.size * 2
         DataOutputStream(BufferedOutputStream(FileOutputStream(file))).use { out ->
