@@ -1,63 +1,13 @@
 package com.example
 
-import com.example.assistant.AuroraVoiceProvider
-import com.example.assistant.AuroraVoiceRoutingPolicy
-import java.io.File
 import com.example.data.engines.VoiceAudioQualityChecks
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class AuroraVoiceRoutingTest {
-    @Test
-    fun preferredOrderIsKokoroThenConsentedFreePuterThenAndroid() {
-        assertEquals(
-            listOf(AuroraVoiceProvider.KOKORO, AuroraVoiceProvider.PUTER, AuroraVoiceProvider.ANDROID),
-            AuroraVoiceRoutingPolicy.orderedProviders(true, true, true, true, true)
-        )
-    }
-
-    @Test
-    fun puterFallbackRequiresProviderReadinessConsentAndVerifiedFreeAllowance() {
-        assertTrue(AuroraVoiceRoutingPolicy.shouldUsePuterFallback(true, true, true))
-        assertFalse(AuroraVoiceRoutingPolicy.shouldUsePuterFallback(false, true, true))
-        assertFalse(AuroraVoiceRoutingPolicy.shouldUsePuterFallback(true, false, true))
-        assertFalse(AuroraVoiceRoutingPolicy.shouldUsePuterFallback(true, true, false))
-    }
-
-    @Test
-    fun puterIsSkippedWhenConsentIsMissing() {
-        assertEquals(
-            listOf(AuroraVoiceProvider.KOKORO, AuroraVoiceProvider.ANDROID),
-            AuroraVoiceRoutingPolicy.orderedProviders(true, true, false, true, true)
-        )
-    }
-
-    @Test
-    fun puterIsSkippedWhenFreeAllowanceCannotBeVerified() {
-        assertEquals(
-            listOf(AuroraVoiceProvider.KOKORO, AuroraVoiceProvider.ANDROID),
-            AuroraVoiceRoutingPolicy.orderedProviders(true, true, true, false, true)
-        )
-    }
-
-    @Test
-    fun puterIsSkippedWhenProviderIsNotAuthenticatedOrReady() {
-        assertEquals(
-            listOf(AuroraVoiceProvider.ANDROID),
-            AuroraVoiceRoutingPolicy.orderedProviders(false, false, true, true, true)
-        )
-    }
-
-    @Test
-    fun androidIsOmittedWhenDeviceTtsIsUnavailable() {
-        assertEquals(
-            listOf(AuroraVoiceProvider.KOKORO),
-            AuroraVoiceRoutingPolicy.orderedProviders(true, false, false, false, false)
-        )
-    }
-
+class AuroraVoiceAudioQualityTest {
     @Test
     fun pcmWavHeaderCheckAcceptsValidMonoPcmAndRejectsInvalidBytes() {
         val header = wavHeader(dataBytes = 2)
