@@ -54,6 +54,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -494,6 +499,29 @@ fun SettingsScreen(
     val ext = LocalAuroraColors.current
     val clipboard = LocalClipboardManager.current
     var exportNotice by remember { mutableStateOf("") }
+
+    val context = LocalContext.current
+    val ringtonePrefs = remember(context) {
+        context.getSharedPreferences("aurora_reminder_audio", android.content.Context.MODE_PRIVATE)
+    }
+    var selectedReminderTone by remember {
+        mutableStateOf(ringtonePrefs.getString("ringtone_uri", null))
+    }
+    val ringtonePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val picked = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            selectedReminderTone = picked?.toString()
+            ringtonePrefs.edit().putString("ringtone_uri", selectedReminderTone).apply()
+        }
+    }
+    val selectedToneName = remember(selectedReminderTone) {
+        val uri = selectedReminderTone?.let(Uri::parse)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        runCatching { RingtoneManager.getRingtone(context, uri)?.getTitle(context) }
+            .getOrNull() ?: "Device default alarm"
+    }
 
     Column(
         modifier = Modifier
