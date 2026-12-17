@@ -77,14 +77,6 @@ class DeviceActionController(context: Context) {
         }.onFailure { Log.w(TAG, "Torch telemetry callback unavailable", it) }
     }
 
-    /** Release the process-scoped hardware callback when the owning container is disposed. */
-    fun release() {
-        if (released) return
-        released = true
-        runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
-            .onFailure { Log.w(TAG, "Could not unregister torch callback", it) }
-    }
-
     fun refreshTelemetry(): DeviceTelemetryState {
         val snapshot = readTelemetrySnapshot()
         _telemetry.value = snapshot
@@ -405,6 +397,9 @@ class DeviceActionController(context: Context) {
     }
 
     fun release() {
+        if (released) return
+        released = true
         runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
+            .onFailure { Log.w(TAG, "Could not unregister torch callback", it) }
     }
 }
