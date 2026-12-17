@@ -1242,7 +1242,7 @@ private fun ResearchTrailCard(info: ResearchInfo) {
                     modifier = Modifier.size(17.dp)
                 )
                 Text(
-                    text = "Research trail · \${info.branchCount} branches · \${info.subBranchCount} follow-ups · \${info.sourceCount} sources",
+                    text = "Research trail · " + info.branchCount + " branches · " + info.subBranchCount + " follow-ups · " + info.sourceCount + " sources",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
@@ -1259,7 +1259,7 @@ private fun ResearchTrailCard(info: ResearchInfo) {
                 ) {
                     info.branchNames.forEachIndexed { index, name ->
                         Text(
-                            text = "\${index + 1}. $name",
+                            text = (index + 1).toString() + ". " + name,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
