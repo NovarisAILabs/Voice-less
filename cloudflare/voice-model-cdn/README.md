@@ -19,19 +19,21 @@ npx wrangler r2 object put aurora-voice-models/kokoro/kokoro-en-v0_19.tar.bz2 --
 npx wrangler r2 object put aurora-voice-models/kokoro/lexicon-en-us.txt --file=/path/to/lexicon-en-us.txt
 ```
 
-After upload, calculate SHA-256 and exact byte sizes locally, then update the D1 row. Replace the sample values with the actual values; never guess checksums or sizes:
-```sql
-UPDATE voice_models
-SET archive_bytes = <ARCHIVE_BYTES>,
-    archive_sha256 = '<64_CHAR_ARCHIVE_SHA256>',
-    lexicon_bytes = <LEXICON_BYTES>,
-    lexicon_sha256 = '<64_CHAR_LEXICON_SHA256>',
-    updated_at = CURRENT_TIMESTAMP
-WHERE model_id = 'kokoro-en-v0_19';
+The helper script downloads the official assets, uploads them to R2, calculates SHA-256 and exact byte sizes, and registers those real values in D1:
+```sh
+chmod +x ./upload-model.sh
+./upload-model.sh
 ```
+
+The script requires Wrangler to be authenticated to the intended Cloudflare account. It does not embed credentials.
 
 The manifest becomes available at:
 `https://<worker-subdomain>.workers.dev/v1/voice/kokoro-en-v0_19/manifest`
+
+Configure the Android build with that exact URL using either an environment variable or Gradle property:
+`AURORA_VOICE_MODEL_MANIFEST_URL=https://<worker-subdomain>.workers.dev/v1/voice/kokoro-en-v0_19/manifest`
+
+or build with `-PAURORA_VOICE_MODEL_MANIFEST_URL=https://<worker-subdomain>.workers.dev/v1/voice/kokoro-en-v0_19/manifest`. If it is blank, the app retains the upstream official model download fallback.
 
 The Worker supports HTTP byte ranges (206/Content-Range), so interrupted Android downloads can resume. R2 stores the binary objects; D1 stores only metadata. Public model assets do not require user API keys. The bucket is private: access is mediated by the Worker.
 
