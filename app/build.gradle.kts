@@ -1,5 +1,9 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 
+val auroraVoiceManifestUrl = providers.gradleProperty("AURORA_VOICE_MODEL_MANIFEST_URL")
+  .orElse(providers.environmentVariable("AURORA_VOICE_MODEL_MANIFEST_URL"))
+  .getOrElse("")
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -21,6 +25,7 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     manifestPlaceholders["MAPS_API_KEY"] = "MY_MAPS_API_KEY"
+    buildConfigField("String", "AURORA_VOICE_MODEL_MANIFEST_URL", "\"${auroraVoiceManifestUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
