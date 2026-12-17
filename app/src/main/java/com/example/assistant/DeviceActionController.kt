@@ -40,6 +40,9 @@ class DeviceActionController(context: Context) {
     @Volatile
     private var torchEnabledState: Boolean = false
 
+    @Volatile
+    private var released: Boolean = false
+
     private val _telemetry = MutableStateFlow(readTelemetrySnapshot())
     val telemetry: StateFlow<DeviceTelemetryState> = _telemetry.asStateFlow()
 
@@ -71,7 +74,15 @@ class DeviceActionController(context: Context) {
     init {
         runCatching {
             cameraManager?.registerTorchCallback(torchCallback, null)
-        }
+        }.onFailure { Log.w(TAG, "Torch telemetry callback unavailable", it) }
+    }
+
+    /** Release the process-scoped hardware callback when the owning container is disposed. */
+    fun release() {
+        if (released) return
+        released = true
+        runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
+            .onFailure { Log.w(TAG, "Could not unregister torch callback", it) }
     }
 
     fun refreshTelemetry(): DeviceTelemetryState {
