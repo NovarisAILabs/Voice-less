@@ -18,6 +18,8 @@ import android.provider.ContactsContract
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import java.util.zip.ZipEntry
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -98,6 +100,7 @@ class AuroraEngineSuite(
     private val appContext = context.applicationContext
     private companion object {
         const val MAX_TEXT_DOCUMENT_BYTES = 4 * 1024 * 1024
+        const val MAX_GENERATED_IMAGE_BYTES = 12 * 1024 * 1024
     }
 
     val capabilities: List<EngineCapability> = listOf(
@@ -106,7 +109,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.PARTIAL, "Local image understanding supports text OCR and QR/barcode decoding on supplied bitmaps; live CameraX capture and multimodal provider analysis are not wired."),
         EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV, DOCX and XLSX extraction, structured bounded CSV parsing, PDF page OCR and optional AI document analysis; XLSX formulas are reported with cached values when present."),
         EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.REQUIRES_PERMISSION, "The engine can launch Android's MediaProjection consent flow; the user must approve capture, and a foreground capture session still needs app-level lifecycle integration."),
-        EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.REQUIRES_PROVIDER, "Needs a configured image provider and image-byte handling."),
+        EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.PARTIAL, "Uses the classic keyless Pollinations image endpoint; public free-tier requests are rate-limited and availability can change."),
         EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Android TTS can export a spoken audio file; two-speaker dialogue generation and podcast-style mixing are not yet wired."),
         EngineCapability(AuroraEngineId.PRESENTATION, "Presentation", EngineState.PARTIAL, "AI slide outlines can be exported as paginated PDF or editable PowerPoint PPTX packages."),
         EngineCapability(AuroraEngineId.INTENT_ROUTER, "Intent router", EngineState.READY, "Local deterministic intent classification is available."),
@@ -793,6 +796,64 @@ class AuroraEngineSuite(
         }.getOrElse { EngineResult(false, it.message ?: "PowerPoint export failed.") }
     }
 
+    /**
+     * Generates an image through Pollinations' classic public endpoint.
+     * No API key is required by this endpoint; the provider applies rate limits.
+     * The generated file is kept in app cache, not permanent storage.
+     */
+    suspend fun generateImage(prompt: String): EngineResult = withContext(Dispatchers.IO) {
+        val cleaned = prompt.trim()
+        if (cleaned.isBlank()) return@withContext EngineResult(false, "An image prompt is required.")
+        if (cleaned.length > 1200) return@withContext EngineResult(false, "Image prompts are limited to 1,200 characters.")
+        val target = File(appContext.cacheDir, "aurora_image_" + System.currentTimeMillis() + ".jpg")
+        try {
+            val url = "https://image.pollinations.ai/prompt/" + Uri.encode(cleaned) + "?width=768&height=768"
+            val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            connection.connectTimeout = 20000
+            connection.readTimeout = 90000
+            connection.requestMethod = "GET"
+            connection.setRequestProperty("Accept", "image/*")
+            connection.setRequestProperty("User-Agent", "AURORA-Android/1.0")
+            try {
+                val status = connection.responseCode
+                if (status !in 200..299) {
+                    return@withContext EngineResult(false, when (status) {
+                        429 -> "The free image service is rate-limited. Please try again later."
+                        502, 503, 504 -> "The image service is temporarily unavailable."
+                        else -> "Image generation failed (HTTP " + status + ")."
+                    })
+                }
+                if (!connection.contentType.orEmpty().startsWith("image/")) {
+                    return@withContext EngineResult(false, "The image service returned an unexpected response.")
+                }
+                connection.inputStream.use { input ->
+                    target.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > MAX_GENERATED_IMAGE_BYTES) {
+                                target.delete()
+                                return@withContext EngineResult(false, "The generated image exceeded the 12 MB safety limit.")
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
+                if (!target.exists() || target.length() == 0L) {
+                    target.delete()
+                    EngineResult(false, "The image service returned an empty image.")
+                } else EngineResult(true, "Image generated using the free public Pollinations endpoint.", target.absolutePath)
+            } finally {
+                connection.disconnect()
+            }
+        } catch (error: Exception) {
+            target.delete()
+            EngineResult(false, error.message ?: "Image generation could not connect to the public provider.")
+        }
+    }
     /** Uses the device's installed TTS voice to synthesize a local audio file. */
     suspend fun generateAudioOverview(text: String): EngineResult {
         if (text.isBlank()) return EngineResult(false, "There is no text to narrate.")
