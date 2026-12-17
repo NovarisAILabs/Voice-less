@@ -2,6 +2,7 @@ package com.example.assistant
 
 import android.content.Context
 import android.content.Intent
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -14,6 +15,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.example.domain.model.OrbState
+import com.example.data.engines.AuroraKokoroVoiceEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,7 +28,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.io.File
 import java.util.UUID
 
 private const val TAG = "VoiceAssistantEngine"
@@ -67,6 +71,10 @@ class VoiceAssistantEngine(
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pulseJob: Job? = null
+    private val kokoroVoice by lazy { AuroraKokoroVoiceEngine(appContext) }
+    private var neuralSpeechJob: Job? = null
+    private var neuralPlayer: MediaPlayer? = null
+    private var neuralAudioFile: File? = null
 
     init {
         initTts()
@@ -406,37 +414,82 @@ class VoiceAssistantEngine(
     fun speak(text: String, speed: Float = 1.0f, autoRead: Boolean = true) {
         if (!autoRead || text.isBlank()) {
             setOrbStateManual(OrbState.SPEAKING)
-            scope.launch {
-                delay(1800)
-                if (_orbState.value == OrbState.SPEAKING) {
-                    setOrbStateManual(OrbState.IDLE)
+            scope.launch { delay(1800); if (_orbState.value == OrbState.SPEAKING) setOrbStateManual(OrbState.IDLE) }
+            return
+        }
+        val clean = text.replace(Regex("[*_\\x60#>]"), "").trim()
+        neuralSpeechJob?.cancel()
+        if (kokoroVoice.isModelInstalled()) {
+            _orbState.value = OrbState.SPEAKING
+            _statusMessage.value = "AURORA Ambient · Preparing neural voice"
+            startAmbientPulse(isSpeaking = true)
+            neuralSpeechJob = scope.launch {
+                val generated = withContext(Dispatchers.IO) { kokoroVoice.synthesize(clean) }
+                withContext(Dispatchers.Main) {
+                    generated.fold(
+                        onSuccess = { file -> playNeuralAudio(file, clean, speed) },
+                        onFailure = { speakWithAndroid(clean, speed) }
+                    )
                 }
             }
             return
         }
-        val clean = text.replace(Regex("[*_`#>]"), "").trim()
+        speakWithAndroid(clean, speed)
+    }
+
+    private fun speakWithAndroid(text: String, speed: Float) {
         if (ttsReady && tts != null) {
             tts?.setSpeechRate(speed.coerceIn(0.6f, 2.0f))
             _orbState.value = OrbState.SPEAKING
             _statusMessage.value = "AURORA Ambient · Speaking response"
-            tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
         } else {
             setOrbStateManual(OrbState.SPEAKING)
-            scope.launch {
-                delay(2200)
+            scope.launch { delay(2200); if (_orbState.value == OrbState.SPEAKING) setOrbStateManual(OrbState.IDLE) }
+        }
+    }
+
+    private fun playNeuralAudio(file: File, fallbackText: String, speed: Float) {
+        runCatching {
+            neuralPlayer?.release()
+            neuralAudioFile?.delete()
+            val player = MediaPlayer()
+            player.setDataSource(file.absolutePath)
+            player.setOnPreparedListener { media ->
+                _statusMessage.value = "AURORA Ambient · Speaking with Kokoro neural voice"
+                media.start()
+            }
+            player.setOnCompletionListener { media ->
+                runCatching { media.release() }
+                neuralPlayer = null
+                neuralAudioFile?.delete(); neuralAudioFile = null
+                pulseJob?.cancel(); _audioLevel.value = 0.15f
                 if (_orbState.value == OrbState.SPEAKING) {
-                    setOrbStateManual(OrbState.IDLE)
+                    _orbState.value = OrbState.IDLE
+                    _statusMessage.value = "AURORA Ambient · Idle (Tap orb or ask below)"
                 }
             }
+            player.setOnErrorListener { media, _, _ ->
+                runCatching { media.release() }
+                neuralPlayer = null; file.delete(); neuralAudioFile = null
+                speakWithAndroid(fallbackText, speed)
+                true
+            }
+            neuralPlayer = player; neuralAudioFile = file
+            player.prepareAsync()
+        }.onFailure {
+            file.delete(); neuralAudioFile = null
+            speakWithAndroid(fallbackText, speed)
         }
     }
 
     fun stopSpeaking() {
+        neuralSpeechJob?.cancel(); neuralSpeechJob = null
+        neuralPlayer?.let { player -> runCatching { player.setOnCompletionListener(null); player.release() } }
+        neuralPlayer = null; neuralAudioFile?.delete(); neuralAudioFile = null
         pulseJob?.cancel()
         runCatching { tts?.stop() }
-        if (_orbState.value == OrbState.SPEAKING) {
-            _orbState.value = OrbState.IDLE
-        }
+        if (_orbState.value == OrbState.SPEAKING) _orbState.value = OrbState.IDLE
     }
 
     private fun startAmbientPulse(isSpeaking: Boolean) {
@@ -454,6 +507,10 @@ class VoiceAssistantEngine(
 
     fun release() {
         wakeLoopDesired = false
+        neuralSpeechJob?.cancel(); neuralSpeechJob = null
+        neuralPlayer?.let { player -> runCatching { player.setOnCompletionListener(null); player.release() } }
+        neuralPlayer = null; neuralAudioFile?.delete(); neuralAudioFile = null
+        kokoroVoice.release()
         wakeRestartJob?.cancel()
         pulseJob?.cancel()
         scope.launch(Dispatchers.Main) {
