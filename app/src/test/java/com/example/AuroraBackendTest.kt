@@ -3,6 +3,12 @@ package com.example
 import com.example.assistant.PhoneActionType
 import com.example.assistant.VoiceActionParser
 import com.example.data.ai.FirebaseAuroraAiRepository
+import com.example.data.engines.AuroraEngineId
+import com.example.data.engines.AuroraEngineSuite
+import com.example.data.realtime.RealTimeCardDataRepository
+import com.example.data.search.RealSearchAndMapRepository
+import com.example.data.weather.WeatherRepository
+import com.example.assistant.DeviceActionController
 import com.example.domain.model.LiveCardKind
 import com.example.domain.model.OverlayWidgetKind
 import org.junit.Assert.assertEquals
@@ -221,4 +227,43 @@ class AuroraBackendTest {
         val contactResult = bridge.findContact("Mom")
         assertEquals("", contactResult)
     }
+    @Test
+    fun `native intent router reaches every non-router engine capability`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val weather = WeatherRepository()
+        val search = RealSearchAndMapRepository()
+        val realtime = RealTimeCardDataRepository(weather, search)
+        val ai = FirebaseAuroraAiRepository(search, realtime)
+        val suite = AuroraEngineSuite(context, ai, weather, search, realtime, DeviceActionController(context))
+
+        assertEquals(22, suite.capabilities.size)
+        assertEquals(22, suite.capabilities.map { it.id }.distinct().size)
+        val cases = listOf(
+            "read aloud" to AuroraEngineId.NEURAL_VOICE,
+            "describe this image" to AuroraEngineId.VISION,
+            "summarize this document" to AuroraEngineId.DOCUMENT_INTELLIGENCE,
+            "read my screen" to AuroraEngineId.SCREEN_INTELLIGENCE,
+            "generate an image" to AuroraEngineId.IMAGE_GENERATION,
+            "audio overview" to AuroraEngineId.AUDIO_OVERVIEW,
+            "create slides" to AuroraEngineId.PRESENTATION,
+            "research sources about renewable energy" to AuroraEngineId.DEEP_RESEARCH,
+            "open app YouTube" to AuroraEngineId.APP_EXECUTION,
+            "find contact Alex" to AuroraEngineId.CONTACT_EXECUTION,
+            "set alarm" to AuroraEngineId.ALARM_TIMER,
+            "remind me to study" to AuroraEngineId.REMINDERS,
+            "weather in Lagos" to AuroraEngineId.WEATHER,
+            "navigate to Abuja" to AuroraEngineId.NAVIGATION,
+            "bitcoin price" to AuroraEngineId.MARKET_DATA,
+            "calculate 8 plus 4" to AuroraEngineId.CALCULATOR,
+            "translate hello in Yoruba" to AuroraEngineId.TRANSLATION,
+            "make flashcards for biology" to AuroraEngineId.LEARNING,
+            "scan qr code" to AuroraEngineId.QR_BARCODE,
+            "turn on flashlight" to AuroraEngineId.DEVICE_CONTROL
+        )
+        cases.forEach { (prompt, expected) ->
+            assertEquals(prompt, expected, suite.routeIntent(prompt).engine)
+        }
+        assertEquals(AuroraEngineId.LIVE_CONVERSATION, suite.routeIntent("tell me a story").engine)
+    }
+
 }
