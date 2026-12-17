@@ -242,7 +242,7 @@ class AuroraEngineSuite(
                                 while (true) {
                                     val entry = zip.nextEntry ?: break
                                     if (entry.name == "word/document.xml") {
-                                        documentXml = zip.bufferedReader(Charsets.UTF_8).readText()
+                                        documentXml = readZipEntryLimited(zip, 15 * 1024 * 1024)
                                         break
                                     }
                                 }
@@ -250,12 +250,15 @@ class AuroraEngineSuite(
                             }
                             require(xml.isNotBlank()) { "DOCX document.xml was not found." }
                             val factory = DocumentBuilderFactory.newInstance().apply {
+                                isNamespaceAware = true
                                 setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
                                 setFeature("http://xml.org/sax/features/external-general-entities", false)
                                 setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+                                isXIncludeAware = false
+                                isExpandEntityReferences = false
                             }
                             val document = factory.newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml)))
-                            val nodes = document.getElementsByTagName("w:t")
+                            val nodes = document.getElementsByTagNameNS("*", "t")
                             (0 until nodes.length).joinToString(" ") { nodes.item(it).textContent }
                         }
                         name.endsWith(".xlsx") || mime.contains("spreadsheetml") ->
@@ -269,6 +272,21 @@ class AuroraEngineSuite(
             }.getOrElse { EngineResult(false, it.message ?: "Document extraction failed.") }
         }
 
+
+    /** Reads a ZIP entry with a hard expansion limit. */
+    private fun readZipEntryLimited(input: java.io.InputStream, maxBytes: Int): String {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= maxBytes) { "The selected document contains an oversized archive entry." }
+            output.write(buffer, 0, count)
+        }
+        return output.toString(Charsets.UTF_8.name())
+    }
 
     /** Reads workbook cells, shared strings, inline strings, formulas and cached formula values. */
     private fun extractXlsx(input: java.io.InputStream): String {
