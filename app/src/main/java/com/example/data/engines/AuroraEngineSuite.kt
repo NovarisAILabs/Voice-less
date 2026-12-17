@@ -579,26 +579,26 @@ class AuroraEngineSuite(
                 .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                 .replace("\"", "&quot;").replace("'", "&apos;")
             fun paragraph(value: String, size: Int, bold: Boolean = false, bullet: Boolean = false): String {
-                val bulletXml = if (bullet) """<a:pPr lvl="0"><a:buChar char="•"/></a:pPr>""" else ""
-                val boldXml = if (bold) """ b="1"""" else ""
-                return """<a:p>""" + bulletXml +
-                    """<a:r><a:rPr lang="en-US" sz="""" + size + """"""" + boldXml +
-                    """/><a:t xml:space="preserve">""" + xmlEscape(value) +
-                    """</a:t></a:r><a:endParaRPr lang="en-US"/></a:p>"""
+                val bulletXml = if (bullet) "<a:pPr lvl=\"0\"><a:buChar char=\"•\"/></a:pPr>" else ""
+                val boldXml = if (bold) " b=\"1\"" else ""
+                return "<a:p>" + bulletXml +
+                    "<a:r><a:rPr lang=\"en-US\" sz=\"" + size + "\"" + boldXml +
+                    "/><a:t xml:space=\"preserve\">" + xmlEscape(value) +
+                    "</a:t></a:r><a:endParaRPr lang=\"en-US\"/></a:p>"
             }
             fun textShape(id: Int, name: String, x: Long, y: Long, width: Long, height: Long, body: String): String =
-                """<p:sp><p:nvSpPr><p:cNvPr id="""" + id + """" name="""" + name +
-                    """"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="""" +
-                    x + """" y="""" + y + """"/><a:ext cx="""" + width + """" cy="""" + height +
-                    """"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>""" +
-                    body + """</p:txBody></p:sp>"""
+                "<p:sp><p:nvSpPr><p:cNvPr id=\"" + id + "\" name=\"" + name +
+                    "\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"" +
+                    x + "\" y=\"" + y + "\"/><a:ext cx=\"" + width + "\" cy=\"" + height +
+                    "\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap=\"square\"/><a:lstStyle/>" +
+                    body + "</p:txBody></p:sp>"
             fun put(zip: ZipOutputStream, name: String, value: String) {
                 zip.putNextEntry(ZipEntry(name))
                 zip.write(value.toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
             }
             val slideIds = slides.indices.joinToString("") {
-                """<p:sldId id="""" + (256 + it) + """" r:id="rId"""" + (it + 2) + """"/>"""
+                "<p:sldId id=\"" + (256 + it) + "\" r:id=\"rId" + (it + 2) + "\"/>"
             }
             val contentTypes = buildString {
                 append("""<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>""")
