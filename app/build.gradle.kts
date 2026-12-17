@@ -21,7 +21,6 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     manifestPlaceholders["MAPS_API_KEY"] = "MY_MAPS_API_KEY"
-    buildConfigField("String", "AURORA_VOICE_MODEL_MANIFEST_URL", "\"https://huggingface.co/AuroraFoundation/aurora-voice-model/resolve/main/aurora-kokoro-manifest.json\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
