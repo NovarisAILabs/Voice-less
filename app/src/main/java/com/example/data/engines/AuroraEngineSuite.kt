@@ -134,6 +134,13 @@ class AuroraEngineSuite(
         fun match(id: AuroraEngineId, terms: List<String>, reason: String) =
             if (terms.any(q::contains)) IntentRoute(id, 0.92f, reason) else null
         return listOfNotNull(
+            match(AuroraEngineId.SCREEN_INTELLIGENCE, listOf("read my screen", "analyze my screen", "capture screen", "screen context"), "Screen context request"),
+            match(AuroraEngineId.NEURAL_VOICE, listOf("read aloud", "speak this", "say this aloud", "generate speech", "make a voice"), "Neural voice request"),
+            match(AuroraEngineId.VISION, listOf("what is in this image", "describe this image", "analyze this photo", "read this picture"), "Image understanding request"),
+            match(AuroraEngineId.DOCUMENT_INTELLIGENCE, listOf("summarize this document", "analyze this document", "read this pdf", "extract this file"), "Document analysis request"),
+            match(AuroraEngineId.IMAGE_GENERATION, listOf("generate an image", "create an image", "draw me", "make a picture", "/imagine"), "Image generation request"),
+            match(AuroraEngineId.AUDIO_OVERVIEW, listOf("audio overview", "make an audio summary", "turn this into audio", "podcast summary"), "Audio overview request"),
+            match(AuroraEngineId.PRESENTATION, listOf("create slides", "make a presentation", "build a powerpoint", "presentation about"), "Presentation request"),
             match(AuroraEngineId.WEATHER, listOf("weather", "temperature", "forecast"), "Weather query"),
             match(AuroraEngineId.NAVIGATION, listOf("directions", "navigate", "route to", "how do i get"), "Route query"),
             match(AuroraEngineId.MARKET_DATA, listOf("stock", "share price", "bitcoin", "crypto", "exchange rate"), "Market query"),
@@ -142,7 +149,11 @@ class AuroraEngineSuite(
             match(AuroraEngineId.DEEP_RESEARCH, listOf("research", "sources", "latest on", "compare studies"), "Research query"),
             match(AuroraEngineId.LEARNING, listOf("flashcard", "quiz me", "test me", "study"), "Learning query"),
             match(AuroraEngineId.APP_EXECUTION, listOf("open app", "launch app", "open youtube", "open whatsapp"), "App launch request"),
-            match(AuroraEngineId.ALARM_TIMER, listOf("set alarm", "set timer", "wake me"), "Clock action")
+            match(AuroraEngineId.CONTACT_EXECUTION, listOf("find contact", "open contacts", "pick a contact", "call my contact"), "Contact action"),
+            match(AuroraEngineId.ALARM_TIMER, listOf("set alarm", "set timer", "wake me"), "Clock action"),
+            match(AuroraEngineId.REMINDERS, listOf("remind me", "set a reminder", "remember to remind"), "Reminder request"),
+            match(AuroraEngineId.QR_BARCODE, listOf("scan qr", "scan barcode", "read qr code", "decode barcode"), "Code scanning request"),
+            match(AuroraEngineId.DEVICE_CONTROL, listOf("turn on flashlight", "turn off flashlight", "change volume", "open wi-fi settings", "toggle bluetooth"), "Device control request")
         ).maxByOrNull { it.confidence } ?: IntentRoute(AuroraEngineId.LIVE_CONVERSATION, 0.55f, "Default conversational route")
     }
 
