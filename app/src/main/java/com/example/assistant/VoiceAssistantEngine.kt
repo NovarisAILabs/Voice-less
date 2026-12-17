@@ -445,40 +445,31 @@ class VoiceAssistantEngine(
     }
 
     private suspend fun generateWithVoiceFallbacks(text: String): Pair<File, String>? {
-        val provider = puterVoiceProvider
+        // Keep the offline engine first. Do not even query Puter when Kokoro succeeds.
+        if (kokoroVoice.isModelInstalled()) {
+            val kokoroFile = runCatching {
+                kokoroVoice.synthesize(text).getOrThrow()
+            }.getOrNull()
+            if (kokoroFile != null) return kokoroFile to "Kokoro"
+        }
+
+        val provider = puterVoiceProvider ?: return null
         val puterOptedIn = appContext.getSharedPreferences(
             "aurora_voice_preferences", Context.MODE_PRIVATE
         ).getBoolean("puter_voice_enabled", false)
+        if (!puterOptedIn) return null
 
-        // Never contact Puter unless the user opted in and the adapter confirms both
-        // authentication and a currently available free allowance. Unknown means no call.
-        val puterAuthenticated = puterOptedIn && provider != null &&
-            runCatching { provider.isAuthenticated() }.getOrDefault(false)
-        val puterFreeAllowance = puterAuthenticated &&
-            runCatching { provider!!.hasFreeAllowance() }.getOrDefault(false)
+        // Puter is user-pays. Fail closed: authentication alone is not proof of free use.
+        val authenticated = runCatching { provider.isAuthenticated() }.getOrDefault(false)
+        if (!authenticated) return null
+        val coveredByUnusedFreeAllowance = runCatching {
+            provider.canSynthesizeWithoutPaidCredits(text)
+        }.getOrDefault(false)
+        if (!coveredByUnusedFreeAllowance) return null
 
-        val routes = AuroraVoiceRoutingPolicy.orderedProviders(
-            kokoroInstalled = kokoroVoice.isModelInstalled(),
-            puterProviderReady = provider != null && puterAuthenticated,
-            puterConsentGranted = puterOptedIn,
-            puterFreeAllowanceVerified = puterFreeAllowance,
-            androidAvailable = ttsReady && tts != null
-        )
-
-        for (route in routes) {
-            when (route) {
-                AuroraVoiceProvider.KOKORO -> {
-                    val file = runCatching { kokoroVoice.synthesize(text).getOrThrow() }.getOrNull()
-                    if (file != null) return file to "Kokoro"
-                }
-                AuroraVoiceProvider.PUTER -> {
-                    val file = runCatching { provider!!.synthesize(text).getOrThrow() }.getOrNull()
-                    if (file != null) return file to "Puter"
-                }
-                AuroraVoiceProvider.ANDROID -> return null
-            }
-        }
-        return null
+        return runCatching {
+            provider.synthesize(text).getOrThrow()
+        }.getOrNull()?.let { it to "Puter" }
     }
 
     private fun speakWithAndroid(text: String, speed: Float) {
