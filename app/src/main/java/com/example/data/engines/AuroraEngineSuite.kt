@@ -324,7 +324,7 @@ class AuroraEngineSuite(
             val plannedBranches = if (planResult.success) {
                 planResult.text.lineSequence().mapNotNull { line ->
                     val parts = line.trim().removePrefix("-")
-                        .replace(Regex("^[0-9]+[.)]\\\\s*"), "").split("|", limit = 2)
+                        .replace(Regex("^[0-9]+[.)]\\s*"), "").split("|", limit = 2)
                     if (parts.size != 2) null else {
                         val label = parts[0].trim().take(70)
                         val branchQuery = parts[1].trim().take(240)
@@ -391,7 +391,7 @@ class AuroraEngineSuite(
             val childPlans = if (expansionResult.success) {
                 expansionResult.text.lineSequence().mapNotNull { line ->
                     val parts = line.trim().removePrefix("-")
-                        .replace(Regex("^[0-9]+[.)]\\\\s*"), "").split("|", limit = 3)
+                        .replace(Regex("^[0-9]+[.)]\\s*"), "").split("|", limit = 3)
                     if (parts.size != 3) null else {
                         val parent = parts[0].trim()
                         val topic = parts[1].trim().take(70)
@@ -400,7 +400,7 @@ class AuroraEngineSuite(
                             childQuery.equals("NONE", ignoreCase = true)
                         ) null else Triple(parent, topic, childQuery)
                     }
-                }.distinctBy { it.third.lowercase(Locale.ROOT) }.take(6).toList()
+                }.distinctBy { it.third.lowercase(Locale.ROOT) }.groupBy { it.first }.values.flatMap { it.take(2) }.take(6)
             } else emptyList()
 
             val childResults = coroutineScope {
