@@ -451,6 +451,18 @@ class AuroraViewModel(
         val responseStyle = settings.value.responseStyle
 
         streamJob = viewModelScope.launch {
+            val nativeResult = engineSuite.executeRoutedIntent(raw)
+            if (nativeResult != null) {
+                updateAssistantMessage(assistantId) {
+                    it.copy(
+                        text = nativeResult.text,
+                        thinkingLabel = "",
+                        isStreaming = false
+                    )
+                }
+                _uiState.update { it.copy(isStreaming = false) }
+                return@launch
+            }
             container.aiRepository.streamResponse(
                 prompt = raw,
                 selectedProviderId = selectedProvider,
