@@ -539,7 +539,7 @@ class AuroraEngineSuite(
                                     val value = if (textNodes == null) "" else
                                         (0 until textNodes.length).joinToString("") { textNodes.item(it).textContent }
                                     value.trim().takeIf { it.isNotEmpty() }
-                                }.joinToString("\\n")
+                                }.joinToString("\n")
                             } else {
                                 val nodes = document.getElementsByTagNameNS("*", "t")
                                 (0 until nodes.length).joinToString(" ") { nodes.item(it).textContent }
