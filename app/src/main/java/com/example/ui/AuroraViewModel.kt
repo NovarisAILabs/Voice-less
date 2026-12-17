@@ -111,6 +111,8 @@ class AuroraViewModel(
 ) : ViewModel() {
 
     val voiceEngine = VoiceAssistantEngine(appContext.applicationContext, viewModelScope)
+    /** Shared native engine gateway for voice, vision, documents, research and device capabilities. */
+    val engineSuite = container.engineSuite
 
     val deviceTelemetry: StateFlow<DeviceTelemetryState> = container.deviceActionController.telemetry
 
