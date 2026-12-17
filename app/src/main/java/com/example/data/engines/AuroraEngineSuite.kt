@@ -12,6 +12,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.flow.Flow
 import com.example.assistant.DeviceActionController
 import com.example.data.ai.AiRepository
+import com.example.data.ai.AiStreamEvent
 import com.example.data.realtime.RealTimeCardDataRepository
 import com.example.data.search.RealSearchAndMapRepository
 import com.example.data.weather.WeatherRepository
@@ -75,7 +76,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.INTENT_ROUTER, "Intent router", EngineState.READY, "Local deterministic intent classification is available."),
         EngineCapability(AuroraEngineId.DEEP_RESEARCH, "Deep research", EngineState.PARTIAL, "Existing web search plus AI synthesis; crawling and source verification are limited."),
         EngineCapability(AuroraEngineId.APP_EXECUTION, "App execution", EngineState.READY, "Launches installed apps through Android package intents."),
-        EngineCapability(AuroraEngineId.CONTACT_EXECUTION, "Contact execution", EngineState.REQUIRES_PERMISSION, "Contact lookup must be permission-gated; calls/messages remain user-confirmed."),
+        EngineCapability(AuroraEngineId.CONTACT_EXECUTION, "Contact execution", EngineState.PARTIAL, "Opens Android system contact picker; user selects the contact."),
         EngineCapability(AuroraEngineId.ALARM_TIMER, "Alarm and timer", EngineState.READY, "Uses Android Clock intents; the Clock app owns the scheduled alarm/timer."),
         EngineCapability(AuroraEngineId.REMINDERS, "Reminders", EngineState.NOT_IMPLEMENTED, "Persistent reminder storage and scheduled notification worker are still required."),
         EngineCapability(AuroraEngineId.WEATHER, "Weather", EngineState.READY, "Live Open-Meteo weather and city geocoding."),
