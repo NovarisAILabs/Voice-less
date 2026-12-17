@@ -105,7 +105,7 @@ class AuroraEngineSuite(
     }
 
     val capabilities: List<EngineCapability> = listOf(
-        EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.PARTIAL, "Native Kokoro English TTS runtime is integrated through sherpa-onnx; its approximately 330 MB model is downloaded on explicit request. Android TTS remains the fallback."),
+        EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.PARTIAL, "Native Kokoro English TTS runs through sherpa-onnx; model delivery supports an optional AURORA R2/D1 CDN manifest, resumable byte-range downloads and SHA-256 verification. Android TTS remains the fallback."),
         EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.PARTIAL, "Streaming AI and speech components exist; true full-duplex VAD/barge-in is not yet wired."),
         EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.PARTIAL, "Local image understanding supports text OCR and QR/barcode decoding on supplied bitmaps; live CameraX capture and multimodal provider analysis are not wired."),
         EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV, DOCX and XLSX extraction, structured bounded CSV parsing, PDF page OCR and optional AI document analysis; XLSX formulas are reported with cached values when present."),
