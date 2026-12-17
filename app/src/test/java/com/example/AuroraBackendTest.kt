@@ -241,6 +241,8 @@ class AuroraBackendTest {
         val now = 1_800_000_000_000L
         assertEquals("call mum" to (now + 600_000L), suite.parseReminderRequest("remind me to call mum in 10 minutes", now))
         assertEquals("revise" to (now + 7_200_000L), suite.parseReminderRequest("please remind me to revise in 2 hours", now))
+        assertEquals("the team meeting" to (now + 600_000L), suite.parseReminderRequest("call me in 10 minutes to remind me about the team meeting", now))
+        assertEquals("take my books" to (now + 86_400_000L), suite.parseReminderRequest("call me in 1 day to remind me about take my books.", now))
         assertNull(suite.parseReminderRequest("remind me to revise in 0 minutes", now))
         assertNull(suite.parseReminderRequest("remind me to revise tomorrow", now))
         assertNull(suite.parseReminderRequest("remind me to revise in 400 days", now))
