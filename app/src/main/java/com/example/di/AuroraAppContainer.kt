@@ -31,4 +31,7 @@ class AuroraAppContainer(context: Context) {
     val preferencesRepository: UserPreferencesRepository by lazy {
         UserPreferencesRepository(appContext)
     }
+    val engineSuite: AuroraEngineSuite by lazy {
+        AuroraEngineSuite(appContext, aiRepository, weatherRepository, searchAndMapRepository, realTimeCardDataRepository, deviceActionController)
+    }
 }
