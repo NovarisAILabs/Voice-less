@@ -167,6 +167,9 @@ class AuroraKokoroVoiceEngine(context: Context) {
             val gain = if (peak > 0.0001f) minOf(0.89f / peak, 1.8f) else 1f
             val output = File(appContext.cacheDir, "aurora_kokoro_${System.currentTimeMillis()}.wav")
             writeWav(output, samples, sampleRate, gain)
+            check(VoiceAudioQualityChecks.hasValidPcmWavHeader(output)) {
+                "Kokoro generated an invalid PCM WAV file."
+            }
             output
         }
     }
