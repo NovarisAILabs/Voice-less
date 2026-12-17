@@ -668,22 +668,37 @@ class AuroraEngineSuite(
     }
 
     internal fun parseReminderRequest(prompt: String, nowMillis: Long = System.currentTimeMillis()): Pair<String, Long>? {
-        val match = Regex(
-            """^\s*(?:please\s+)?remind\s+me\s+(?:to\s+)?(.+?)\s+in\s+(\d{1,5})\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\s*[.!]?\s*$""",
+        val normalized = prompt.trim()
+        val reminderFirst = Regex(
+            """^(?:please\\s+)?remind\\s+me\\s+(?:to\\s+)?(.+?)\\s+in\\s+(\\d{1,5})\\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)[.!]?\\s*$""",
             RegexOption.IGNORE_CASE
-        ).find(prompt) ?: return null
-        val title = match.groupValues[1].trim().removeSuffix(".")
-        val amount = match.groupValues[2].toLongOrNull()?.takeIf { it > 0 } ?: return null
-        val unit = match.groupValues[3].lowercase(Locale.ROOT)
+        ).find(normalized)
+        val callStyle = Regex(
+            """^(?:please\\s+)?call\\s+me\\s+in\\s+(\\d{1,5})\\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\\s+to\\s+remind\\s+me\\s+about\\s+(.+?)[.!]?\\s*$""",
+            RegexOption.IGNORE_CASE
+        ).find(normalized)
+        val title: String
+        val amountText: String
+        val unit: String
+        if (reminderFirst != null) {
+            title = reminderFirst.groupValues[1].trim()
+            amountText = reminderFirst.groupValues[2]
+            unit = reminderFirst.groupValues[3].lowercase(Locale.ROOT)
+        } else if (callStyle != null) {
+            amountText = callStyle.groupValues[1]
+            unit = callStyle.groupValues[2].lowercase(Locale.ROOT)
+            title = callStyle.groupValues[3].trim()
+        } else return null
+        val amount = amountText.toLongOrNull()?.takeIf { it > 0 } ?: return null
         val multiplier = when {
             unit.startsWith("d") -> 86_400_000L
             unit.startsWith("h") -> 3_600_000L
             else -> 60_000L
         }
-        val delay = amount * multiplier
+        val delay = runCatching { Math.multiplyExact(amount, multiplier) }.getOrNull() ?: return null
         if (delay <= 0L || delay > 365L * 86_400_000L || title.isBlank()) return null
-        val scheduledAt = nowMillis + delay
-        if (scheduledAt < nowMillis) return null
+        val scheduledAt = runCatching { Math.addExact(nowMillis, delay) }.getOrNull() ?: return null
+        if (scheduledAt <= nowMillis) return null
         return title.take(120) to scheduledAt
     }
 
