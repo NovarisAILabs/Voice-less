@@ -23,6 +23,7 @@ import java.util.zip.ZipEntry
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.text.TextRecognition
@@ -527,8 +528,22 @@ class AuroraEngineSuite(
                                 isExpandEntityReferences = false
                             }
                             val document = factory.newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml)))
-                            val nodes = document.getElementsByTagNameNS("*", "t")
-                            (0 until nodes.length).joinToString(" ") { nodes.item(it).textContent }
+                            // Preserve Word paragraph boundaries instead of flattening the
+                            // entire document into one unreadable sentence.
+                            val paragraphs = document.getElementsByTagNameNS("*", "p")
+                            if (paragraphs.length > 0) {
+                                (0 until paragraphs.length).mapNotNull { index ->
+                                    val paragraph = paragraphs.item(index)
+                                    val textNodes = (paragraph as? org.w3c.dom.Element)
+                                        ?.getElementsByTagNameNS("*", "t")
+                                    val value = if (textNodes == null) "" else
+                                        (0 until textNodes.length).joinToString("") { textNodes.item(it).textContent }
+                                    value.trim().takeIf { it.isNotEmpty() }
+                                }.joinToString("\\n")
+                            } else {
+                                val nodes = document.getElementsByTagNameNS("*", "t")
+                                (0 until nodes.length).joinToString(" ") { nodes.item(it).textContent }
+                            }
                         }
                         name.endsWith(".xlsx") || mime.contains("spreadsheetml") ->
                             extractXlsx(input)
@@ -799,6 +814,11 @@ class AuroraEngineSuite(
 
     /** Local image understanding: OCR text plus any QR/barcode payloads in the bitmap. */
     suspend fun analyzeImage(bitmap: Bitmap): EngineResult {
+        if (bitmap.isRecycled) return EngineResult(false, "This image is no longer available. Select it again.")
+        val pixelCount = bitmap.width.toLong() * bitmap.height.toLong()
+        if (bitmap.width <= 0 || bitmap.height <= 0 || pixelCount > 40_000_000L) {
+            return EngineResult(false, "This image is too large to analyze safely. Choose an image under 40 megapixels.")
+        }
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         return try {
             val recognizedText = suspendCancellableCoroutine<String> { continuation ->
@@ -807,7 +827,7 @@ class AuroraEngineSuite(
                         if (continuation.isActive) continuation.resume(result.text)
                     }
                     .addOnFailureListener { error ->
-                        if (continuation.isActive) continuation.resume("")
+                        if (continuation.isActive) continuation.resumeWithException(error)
                     }
             }
             val barcodeResult = scanBarcodes(bitmap)
