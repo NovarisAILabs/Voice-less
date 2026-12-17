@@ -727,6 +727,40 @@ fun SettingsScreen(
                             }
                         }
 
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Reminder ringtone", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                selectedToneName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                        putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                                        putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose AURORA reminder ringtone")
+                                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                        putExtra(
+                                            RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
+                                            selectedReminderTone?.let(Uri::parse)
+                                                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                                        )
+                                    }
+                                    ringtonePicker.launch(intent)
+                                }) { Text("Choose ringtone") }
+                                TextButton(onClick = {
+                                    selectedReminderTone = null
+                                    ringtonePrefs.edit().remove("ringtone_uri").apply()
+                                }) { Text("Reset") }
+                            }
+                            Text(
+                                "Used when an AURORA reminder rings. Choose any alarm tone installed on your phone.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
                         Column {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Speech Speed", style = MaterialTheme.typography.labelLarge)
