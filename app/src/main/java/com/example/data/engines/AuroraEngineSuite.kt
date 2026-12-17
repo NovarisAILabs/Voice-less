@@ -98,13 +98,14 @@ class AuroraEngineSuite(
     private val device: DeviceActionController
 ) {
     private val appContext = context.applicationContext
+    private val kokoroVoice by lazy { AuroraKokoroVoiceEngine(appContext) }
     private companion object {
         const val MAX_TEXT_DOCUMENT_BYTES = 4 * 1024 * 1024
         const val MAX_GENERATED_IMAGE_BYTES = 12 * 1024 * 1024
     }
 
     val capabilities: List<EngineCapability> = listOf(
-        EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.PARTIAL, "Current Android SpeechRecognizer and TextToSpeech path; neural ONNX voice model is not bundled."),
+        EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.PARTIAL, "Native Kokoro English TTS runtime is integrated through sherpa-onnx; its approximately 330 MB model is downloaded on explicit request. Android TTS remains the fallback."),
         EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.PARTIAL, "Streaming AI and speech components exist; true full-duplex VAD/barge-in is not yet wired."),
         EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.PARTIAL, "Local image understanding supports text OCR and QR/barcode decoding on supplied bitmaps; live CameraX capture and multimodal provider analysis are not wired."),
         EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV, DOCX and XLSX extraction, structured bounded CSV parsing, PDF page OCR and optional AI document analysis; XLSX formulas are reported with cached values when present."),
@@ -854,6 +855,42 @@ class AuroraEngineSuite(
             EngineResult(false, error.message ?: "Image generation could not connect to the public provider.")
         }
     }
+    /** Explicitly downloads the free Kokoro model; no model bytes are fetched until requested. */
+    suspend fun prepareKokoroVoiceModel(): EngineResult {
+        return kokoroVoice.prepareModel().fold(
+            onSuccess = { EngineResult(true, "Kokoro neural voice model is installed.", mapOf(
+                "installed" to true,
+                "voices" to AuroraKokoroVoiceEngine.voices
+            )) },
+            onFailure = { EngineResult(false, it.message ?: "Kokoro model setup failed.") }
+        )
+    }
+
+    /** Generates offline neural speech with selectable Kokoro speaker and delivery profile. */
+    suspend fun generateNeuralVoice(
+        text: String,
+        voiceId: Int = 0,
+        style: String = "natural"
+    ): EngineResult {
+        val selectedStyle = runCatching {
+            AuroraKokoroVoiceEngine.Style.valueOf(style.trim().uppercase(Locale.ROOT))
+        }.getOrElse { return EngineResult(false, "Unknown voice style. Use natural, calm, energetic or storytelling.") }
+        return kokoroVoice.synthesize(text, voiceId, selectedStyle).fold(
+            onSuccess = { file -> EngineResult(true, "Kokoro neural audio generated offline.", mapOf(
+                "path" to file.absolutePath,
+                "voiceId" to voiceId,
+                "style" to selectedStyle.name.lowercase(Locale.ROOT),
+                "format" to "wav"
+            )) },
+            onFailure = { EngineResult(false, it.message ?: "Kokoro could not generate speech.") }
+        )
+    }
+
+    /** Releases the native Kokoro runtime when the owning app lifecycle is shutting down. */
+    fun releaseKokoroVoice() {
+        kokoroVoice.release()
+    }
+
     /** Uses the device's installed TTS voice to synthesize a local audio file. */
     suspend fun generateAudioOverview(text: String): EngineResult {
         if (text.isBlank()) return EngineResult(false, "There is no text to narrate.")
