@@ -315,4 +315,21 @@ class AuroraBackendTest {
         assertTrue(!suite.scanBarcodes(recycled).success)
     }
 
+    @Test
+    fun `phase six screen analysis rejects invalid captures and device control releases safely`() = runBlocking {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val weather = WeatherRepository()
+        val search = RealSearchAndMapRepository()
+        val realtime = RealTimeCardDataRepository(weather, search)
+        val ai = FirebaseAuroraAiRepository(search, realtime)
+        val device = DeviceActionController(context)
+        val suite = AuroraEngineSuite(context, ai, weather, search, realtime, device)
+
+        val recycled = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
+        recycled.recycle()
+        assertTrue(!suite.analyzeScreenCapture(recycled).success)
+        device.release()
+        device.release()
+    }
+
 }
