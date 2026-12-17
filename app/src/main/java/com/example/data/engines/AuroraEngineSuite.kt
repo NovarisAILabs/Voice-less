@@ -75,7 +75,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.PARTIAL, "Current Android SpeechRecognizer and TextToSpeech path; neural ONNX voice model is not bundled."),
         EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.PARTIAL, "Streaming AI and speech components exist; true full-duplex VAD/barge-in is not yet wired."),
         EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.REQUIRES_PERMISSION, "CameraX capture and true multimodal image payload handling are not yet connected."),
-        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV and DOCX extraction, PDF page OCR and AI image-attachment handoff; XLSX formula-aware parsing remains unavailable."),
+        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV and DOCX extraction plus PDF page OCR; XLSX formula-aware parsing remains unavailable."),
         EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.REQUIRES_PERMISSION, "Android screen capture requires a user-approved MediaProjection session."),
         EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.REQUIRES_PROVIDER, "Needs a configured image provider and image-byte handling."),
         EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Can use Android TTS; two-speaker synthesis/export pipeline is not yet wired."),
@@ -92,7 +92,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.CALCULATOR, "Calculator", EngineState.READY, "Offline arithmetic parser; no eval or arbitrary code execution."),
         EngineCapability(AuroraEngineId.TRANSLATION, "Translation", EngineState.PARTIAL, "Can route translation prompts through the configured AI repository."),
         EngineCapability(AuroraEngineId.LEARNING, "Learning", EngineState.PARTIAL, "Flashcard generation exists; spaced-repetition scheduling is incomplete."),
-        EngineCapability(AuroraEngineId.QR_BARCODE, "QR and barcode", EngineState.NOT_IMPLEMENTED, "Requires an image scanner pipeline and barcode decoder dependency."),
+        EngineCapability(AuroraEngineId.QR_BARCODE, "QR and barcode", EngineState.PARTIAL, "ML Kit decodes QR codes and barcodes from supplied bitmaps; live camera scanning is not wired."),
         EngineCapability(AuroraEngineId.DEVICE_CONTROL, "Device control", EngineState.PARTIAL, "Existing Android controller supports permitted device actions and settings panels.")
     )
 
