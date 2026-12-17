@@ -8,8 +8,17 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val envVoiceManifestUrl = rootProject.file(".env").takeIf { it.isFile }
+  ?.readLines()
+  ?.firstOrNull { it.trim().startsWith("AURORA_VOICE_MODEL_MANIFEST_URL=") }
+  ?.substringAfter("=")
+  ?.trim()
+  ?.trim('"')
+  .orEmpty()
+
 val auroraVoiceManifestUrl = providers.gradleProperty("AURORA_VOICE_MODEL_MANIFEST_URL")
   .orElse(providers.environmentVariable("AURORA_VOICE_MODEL_MANIFEST_URL"))
+  .orElse(envVoiceManifestUrl)
   .getOrElse("")
 
 android {
