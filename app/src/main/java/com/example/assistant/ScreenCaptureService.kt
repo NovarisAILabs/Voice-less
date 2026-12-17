@@ -6,12 +6,17 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -24,6 +29,7 @@ import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import java.io.File
 import java.io.FileOutputStream
+import java.io.ByteArrayOutputStream
 import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -39,6 +45,8 @@ class ScreenCaptureService : Service() {
         const val EXTRA_CONTINUOUS = "screen_continuous"
         const val ACTION_FRAME_AVAILABLE = "com.example.aurora.SCREEN_FRAME_AVAILABLE"
         const val ACTION_CAPTURE_COMPLETE = "com.example.aurora.SCREEN_CAPTURE_COMPLETE"
+        const val ACTION_AUDIO_AVAILABLE = "com.example.aurora.SCREEN_AUDIO_AVAILABLE"
+        const val EXTRA_AUDIO_FILE_PATH = "screen_audio_file_path"
         const val ACTION_STOP = "com.example.aurora.STOP_SCREEN_SHARE"
         const val EXTRA_FILE_PATH = "screen_file_path"
         const val EXTRA_ERROR = "screen_error"
@@ -47,6 +55,9 @@ class ScreenCaptureService : Service() {
         private const val NOTIFICATION_ID = 7341
         private const val FRAME_INTERVAL_MS = 2_000L
         private const val MAX_FRAME_DIMENSION = 1_280
+        private const val AUDIO_SAMPLE_RATE = 16_000
+        private const val AUDIO_CHUNK_BYTES = AUDIO_SAMPLE_RATE * 2 * 4
+        private const val MAX_AUDIO_CHUNKS = 2
     }
 
     private var projection: MediaProjection? = null
@@ -59,6 +70,10 @@ class ScreenCaptureService : Service() {
     private var continuous = false
     private var lastFrameAt = 0L
     private val recentFrameFiles = ArrayDeque<File>()
+    private val recentAudioFiles = ArrayDeque<File>()
+    private var audioRecord: AudioRecord? = null
+    private var audioThread: Thread? = null
+    private val audioCaptureActive = AtomicBoolean(false)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -92,6 +107,7 @@ class ScreenCaptureService : Service() {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projection = manager.getMediaProjection(resultCode, resultData)
             startFrameStream()
+            if (continuous) startPlaybackAudioCapture()
         } catch (error: Exception) {
             finishSession(error.message ?: "Could not start the approved screen-sharing session.")
         }
@@ -102,7 +118,7 @@ class ScreenCaptureService : Service() {
         .setSmallIcon(android.R.drawable.ic_menu_view)
         .setContentTitle(if (continuous) "AURORA Live View is active" else "AURORA screen analysis")
         .setContentText(
-            if (continuous) "Your screen is being shared with AURORA. Tap Stop to end Live View."
+            if (continuous) "Screen and eligible app audio may be shared. Tap Stop to end Live View."
             else "Capturing one approved screen frame…"
         )
         .setOngoing(true)
@@ -216,6 +232,116 @@ class ScreenCaptureService : Service() {
         }, 10_000L)
     }
 
+    /**
+     * Captures only eligible app playback (never the microphone). Android 10+ requires
+     * MediaProjection approval and RECORD_AUDIO permission; source apps can opt out.
+     * Audio stays in private cache and is only sent for analysis after a user question.
+     */
+    private fun startPlaybackAudioCapture() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        val activeProjection = projection ?: return
+        try {
+            val config = AudioPlaybackCaptureConfiguration.Builder(activeProjection)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .build()
+            val format = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(AUDIO_SAMPLE_RATE)
+                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                .build()
+            val minBuffer = AudioRecord.getMinBufferSize(
+                AUDIO_SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            val bufferSize = maxOf(minBuffer, 8_192)
+            val recorder = AudioRecord.Builder()
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(bufferSize)
+                .setAudioPlaybackCaptureConfig(config)
+                .build()
+            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                recorder.release()
+                return
+            }
+            audioRecord = recorder
+            recorder.startRecording()
+            audioCaptureActive.set(true)
+            audioThread = Thread({
+                val buffer = ByteArray(4_096)
+                val chunk = ByteArrayOutputStream(AUDIO_CHUNK_BYTES)
+                while (audioCaptureActive.get() && !sessionEnded.get()) {
+                    val remaining = AUDIO_CHUNK_BYTES - chunk.size()
+                    val count = runCatching {
+                        recorder.read(buffer, 0, minOf(buffer.size, remaining), AudioRecord.READ_BLOCKING)
+                    }.getOrDefault(AudioRecord.ERROR_INVALID_OPERATION)
+                    if (count > 0) {
+                        chunk.write(buffer, 0, count)
+                        if (chunk.size() >= AUDIO_CHUNK_BYTES) {
+                            publishAudioChunk(chunk.toByteArray())
+                            chunk.reset()
+                        }
+                    } else {
+                        try { Thread.sleep(30) } catch (_: InterruptedException) { break }
+                        if (count == AudioRecord.ERROR_DEAD_OBJECT) break
+                    }
+                }
+                // Keep the final short chunk only when it contains enough signal to be useful.
+                if (chunk.size() >= AUDIO_SAMPLE_RATE * 2) publishAudioChunk(chunk.toByteArray())
+            }, "AuroraPlaybackAudio").apply {
+                isDaemon = true
+                start()
+            }
+        } catch (_: SecurityException) {
+            // Screen visuals remain available if Android audio capture permission is absent.
+        } catch (_: Exception) {
+            // Some devices or source apps do not support playback capture.
+        }
+    }
+
+    private fun publishAudioChunk(pcm: ByteArray) {
+        if (sessionEnded.get() || pcm.isEmpty()) return
+        val file = File(cacheDir, "aurora-live-audio-${SystemClock.elapsedRealtime()}.wav")
+        try {
+            FileOutputStream(file).use { output ->
+                output.write(createWavHeader(pcm.size))
+                output.write(pcm)
+            }
+            recentAudioFiles.addLast(file)
+            while (recentAudioFiles.size > MAX_AUDIO_CHUNKS) {
+                runCatching { recentAudioFiles.removeFirst().delete() }
+            }
+            sendBroadcast(
+                Intent(ACTION_AUDIO_AVAILABLE)
+                    .setPackage(packageName)
+                    .putExtra(EXTRA_AUDIO_FILE_PATH, file.absolutePath)
+            )
+        } catch (_: Exception) {
+            file.delete()
+        }
+    }
+
+    private fun createWavHeader(dataLength: Int): ByteArray {
+        val header = ByteArray(44)
+        fun ascii(offset: Int, value: String) {
+            value.forEachIndexed { index, char -> header[offset + index] = char.code.toByte() }
+        }
+        fun int16(offset: Int, value: Int) {
+            header[offset] = value.toByte()
+            header[offset + 1] = (value shr 8).toByte()
+        }
+        fun int32(offset: Int, value: Int) {
+            repeat(4) { index -> header[offset + index] = (value shr (8 * index)).toByte() }
+        }
+        ascii(0, "RIFF"); int32(4, 36 + dataLength); ascii(8, "WAVE")
+        ascii(12, "fmt "); int32(16, 16); int16(20, 1); int16(22, 1)
+        int32(24, AUDIO_SAMPLE_RATE); int32(28, AUDIO_SAMPLE_RATE * 2)
+        int16(32, 2); int16(34, 16); ascii(36, "data"); int32(40, dataLength)
+        return header
+    }
+
     private fun finishSession(error: String?) {
         if (!sessionEnded.compareAndSet(false, true)) return
         val completion = Intent(ACTION_CAPTURE_COMPLETE)
@@ -227,6 +353,12 @@ class ScreenCaptureService : Service() {
     }
 
     private fun releaseCapture() {
+        audioCaptureActive.set(false)
+        runCatching { audioRecord?.stop() }
+        runCatching { audioRecord?.release() }
+        audioRecord = null
+        audioThread?.interrupt()
+        audioThread = null
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
         runCatching { imageReader?.setOnImageAvailableListener(null, null) }
@@ -239,6 +371,9 @@ class ScreenCaptureService : Service() {
         workerHandler = null
         while (recentFrameFiles.isNotEmpty()) {
             runCatching { recentFrameFiles.removeFirst().delete() }
+        }
+        while (recentAudioFiles.isNotEmpty()) {
+            runCatching { recentAudioFiles.removeFirst().delete() }
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
