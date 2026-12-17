@@ -36,6 +36,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.io.File
 import java.util.UUID
+import org.json.JSONObject
 
 /**
  * Engine-only capability facade. It deliberately contains no UI code.
@@ -65,6 +66,14 @@ data class EngineResult(
 )
 
 data class IntentRoute(val engine: AuroraEngineId, val confidence: Float, val reason: String)
+
+data class FlashcardReviewState(
+    val cardId: String,
+    val repetitions: Int,
+    val intervalDays: Int,
+    val easeFactor: Double,
+    val dueAtMillis: Long
+)
 
 /**
  * No hidden permissions are requested and no screen is changed by this service.
@@ -100,7 +109,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.MARKET_DATA, "Market data", EngineState.PARTIAL, "Existing crypto/equity/FX quote retrieval depends on public endpoints and their availability."),
         EngineCapability(AuroraEngineId.CALCULATOR, "Calculator", EngineState.READY, "Offline arithmetic parser; no eval or arbitrary code execution."),
         EngineCapability(AuroraEngineId.TRANSLATION, "Translation", EngineState.PARTIAL, "Can route translation prompts through the configured AI repository."),
-        EngineCapability(AuroraEngineId.LEARNING, "Learning", EngineState.PARTIAL, "Flashcard generation exists; spaced-repetition scheduling is incomplete."),
+        EngineCapability(AuroraEngineId.LEARNING, "Learning", EngineState.PARTIAL, "Flashcard generation exists with persistent local SM-2 spaced-repetition scheduling; deck UI integration is not wired."),
         EngineCapability(AuroraEngineId.QR_BARCODE, "QR and barcode", EngineState.PARTIAL, "ML Kit decodes QR codes and barcodes from supplied bitmaps; live camera scanning is not wired."),
         EngineCapability(AuroraEngineId.DEVICE_CONTROL, "Device control", EngineState.PARTIAL, "Existing Android controller supports permitted device actions and settings panels.")
     )
@@ -562,6 +571,82 @@ class AuroraEngineSuite(
             }
         }
     }
+
+
+    /** Register a generated flashcard for local spaced-repetition review. */
+    fun registerFlashcard(cardId: String, nowMillis: Long = System.currentTimeMillis()): EngineResult {
+        if (cardId.isBlank()) return EngineResult(false, "A flashcard ID is required.")
+        val prefs = appContext.getSharedPreferences("aurora_spaced_repetition", Context.MODE_PRIVATE)
+        if (prefs.contains(cardId)) return EngineResult(true, "Flashcard is already scheduled.", readReviewState(cardId))
+        val state = FlashcardReviewState(cardId, 0, 0, 2.5, nowMillis)
+        prefs.edit().putString(cardId, reviewJson(state).toString()).apply()
+        return EngineResult(true, "Flashcard added to the review schedule.", state)
+    }
+
+    /** Record a recall grade from 0 (forgot) to 5 (easy) using the SM-2 interval rules. */
+    fun recordFlashcardReview(
+        cardId: String,
+        quality: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): EngineResult {
+        if (quality !in 0..5) return EngineResult(false, "Recall quality must be between 0 and 5.")
+        val current = readReviewState(cardId)
+            ?: return EngineResult(false, "That flashcard is not registered for review.")
+        val nextEase = (current.easeFactor + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02)))
+            .coerceAtLeast(1.3)
+        val nextRepetitions: Int
+        val nextInterval: Int
+        if (quality < 3) {
+            nextRepetitions = 0
+            nextInterval = 1
+        } else {
+            nextRepetitions = current.repetitions + 1
+            nextInterval = when (nextRepetitions) {
+                1 -> 1
+                2 -> 6
+                else -> (current.intervalDays * nextEase).toInt().coerceAtLeast(current.intervalDays + 1)
+            }
+        }
+        val updated = FlashcardReviewState(
+            cardId = cardId,
+            repetitions = nextRepetitions,
+            intervalDays = nextInterval,
+            easeFactor = nextEase,
+            dueAtMillis = nowMillis + nextInterval.toLong() * 24L * 60L * 60L * 1000L
+        )
+        appContext.getSharedPreferences("aurora_spaced_repetition", Context.MODE_PRIVATE)
+            .edit().putString(cardId, reviewJson(updated).toString()).apply()
+        return EngineResult(true, "Flashcard review saved.", updated)
+    }
+
+    fun dueFlashcards(nowMillis: Long = System.currentTimeMillis()): List<FlashcardReviewState> {
+        val prefs = appContext.getSharedPreferences("aurora_spaced_repetition", Context.MODE_PRIVATE)
+        return prefs.all.keys.mapNotNull(::readReviewState)
+            .filter { it.dueAtMillis <= nowMillis }
+            .sortedBy { it.dueAtMillis }
+    }
+
+    private fun readReviewState(cardId: String): FlashcardReviewState? {
+        val raw = appContext.getSharedPreferences("aurora_spaced_repetition", Context.MODE_PRIVATE)
+            .getString(cardId, null) ?: return null
+        return runCatching {
+            val json = JSONObject(raw)
+            FlashcardReviewState(
+                cardId = json.getString("cardId"),
+                repetitions = json.getInt("repetitions"),
+                intervalDays = json.getInt("intervalDays"),
+                easeFactor = json.getDouble("easeFactor"),
+                dueAtMillis = json.getLong("dueAtMillis")
+            )
+        }.getOrNull()
+    }
+
+    private fun reviewJson(state: FlashcardReviewState) = JSONObject()
+        .put("cardId", state.cardId)
+        .put("repetitions", state.repetitions)
+        .put("intervalDays", state.intervalDays)
+        .put("easeFactor", state.easeFactor)
+        .put("dueAtMillis", state.dueAtMillis)
 
     fun deviceStatus(): DeviceTelemetryState = device.refreshTelemetry()
 
