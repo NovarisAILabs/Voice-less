@@ -35,8 +35,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * User-consented Live View. Android's MediaProjection permission is required for every
- * session. Frames are sampled at a low rate, stored briefly in app cache, and never
- * uploaded until the user asks a question. The persistent notification always exposes Stop.
+ * session. Screen frames and eligible app-playback audio are sampled at a low rate, stored
+ * briefly in app cache, and never uploaded until the user asks a question. The persistent
+ * notification always exposes Stop.
  */
 class ScreenCaptureService : Service() {
     companion object {
@@ -295,8 +296,12 @@ class ScreenCaptureService : Service() {
                 start()
             }
         } catch (_: SecurityException) {
+            runCatching { audioRecord?.release() }
+            audioRecord = null
             // Screen visuals remain available if Android audio capture permission is absent.
         } catch (_: Exception) {
+            runCatching { audioRecord?.release() }
+            audioRecord = null
             // Some devices or source apps do not support playback capture.
         }
     }
