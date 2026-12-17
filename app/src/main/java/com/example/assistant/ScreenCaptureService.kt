@@ -46,6 +46,7 @@ class ScreenCaptureService : Service() {
     private var worker: HandlerThread? = null
     private var workerHandler: Handler? = null
     private val finished = AtomicBoolean(false)
+    private val frameReceived = AtomicBoolean(false)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -104,6 +105,7 @@ class ScreenCaptureService : Service() {
             if (finished.get()) return@setOnImageAvailableListener
             val image = runCatching { reader.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
             try {
+                frameReceived.set(true)
                 val plane = image.planes.firstOrNull() ?: throw IllegalStateException("Screen frame was empty.")
                 val pixelStride = plane.pixelStride
                 val rowStride = plane.rowStride
@@ -143,7 +145,7 @@ class ScreenCaptureService : Service() {
             workerHandler
         ) ?: throw IllegalStateException("Android could not create a screen capture session.")
         workerHandler?.postDelayed({
-            if (!finished.get() && imageReader?.acquireLatestImage() == null) {
+            if (!finished.get() && !frameReceived.get()) {
                 finishWithError("No screen frame arrived. Please try again.")
             }
         }, 5000L)
