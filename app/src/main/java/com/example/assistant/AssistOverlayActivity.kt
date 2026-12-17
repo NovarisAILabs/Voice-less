@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +39,15 @@ class AssistOverlayActivity : ComponentActivity() {
     private var incomingAssistQuery by mutableStateOf<String?>(null)
     private var requestedWidgetKind by mutableStateOf<OverlayWidgetKind?>(null)
     private var launchEpoch by mutableStateOf(0)
+    private var screenCaptureResultHandler: ((String?, String?) -> Unit)? = null
+    private val screenCaptureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val path = result.data?.getStringExtra(ScreenCaptureService.EXTRA_FILE_PATH)
+        val error = result.data?.getStringExtra(ScreenCaptureService.EXTRA_ERROR)
+        screenCaptureResultHandler?.invoke(path, error)
+        screenCaptureResultHandler = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -144,7 +154,12 @@ class AssistOverlayActivity : ComponentActivity() {
                         onToggleQuickOverlayNotif = { viewModel.setQuickOverlayNotificationEnabled(appCtx, it) },
                         onReadScreenAloud = { viewModel.readActiveScreenAloud(it) },
                         onTranslateScreen = { viewModel.analyzeOrTranslateScreen(translate = true, clipboardText = it) },
-                        onAnalyzeScreen = { viewModel.analyzeOrTranslateScreen(translate = false, clipboardText = it) },
+                        onAnalyzeScreen = {
+                            screenCaptureResultHandler = { path, error ->
+                                viewModel.analyzeCapturedScreen(path, error)
+                            }
+                            screenCaptureLauncher.launch(Intent(this@AssistOverlayActivity, ScreenCaptureActivity::class.java))
+                        },
                         onOpenAssistantSettings = { viewModel.openAndroidAssistantSettings(this@AssistOverlayActivity) },
                         onOpenSystemAccessibilitySettings = { viewModel.openAndroidAccessibilitySettings(this@AssistOverlayActivity) },
                         onHandoffToApp = { prompt ->
