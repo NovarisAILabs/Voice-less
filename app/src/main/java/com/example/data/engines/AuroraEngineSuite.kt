@@ -76,6 +76,12 @@ data class FlashcardReviewState(
     val dueAtMillis: Long
 )
 
+data class FlashcardReviewSummary(
+    val totalCards: Int,
+    val dueCards: Int,
+    val nextDueAtMillis: Long?
+)
+
 /**
  * No hidden permissions are requested and no screen is changed by this service.
  * Sensitive actions use Android's explicit user-facing intents or existing controller.
@@ -618,7 +624,7 @@ class AuroraEngineSuite(
 
     /** Register a generated flashcard for local spaced-repetition review. */
     fun registerFlashcard(cardId: String, nowMillis: Long = System.currentTimeMillis()): EngineResult {
-        if (cardId.isBlank()) return EngineResult(false, "A flashcard ID is required.")
+        if (cardId.isBlank() || cardId.length > 256) return EngineResult(false, "A flashcard ID between 1 and 256 characters is required.")
         val prefs = appContext.getSharedPreferences("aurora_spaced_repetition", Context.MODE_PRIVATE)
         if (prefs.contains(cardId)) return EngineResult(true, "Flashcard is already scheduled.", readReviewState(cardId))
         val state = FlashcardReviewState(cardId, 0, 0, 2.5, nowMillis)
@@ -667,6 +673,31 @@ class AuroraEngineSuite(
         return prefs.all.keys.mapNotNull(::readReviewState)
             .filter { it.dueAtMillis <= nowMillis }
             .sortedBy { it.dueAtMillis }
+    }
+
+    /** Lists every saved review record, earliest due first. */
+    fun allFlashcards(): List<FlashcardReviewState> {
+        val prefs = appContext.getSharedPreferences("aurora_spaced_repetition", Context.MODE_PRIVATE)
+        return prefs.all.keys.mapNotNull(::readReviewState).sortedBy { it.dueAtMillis }
+    }
+
+    /** Removes one card from the local review schedule without changing its source deck. */
+    fun removeFlashcard(cardId: String): EngineResult {
+        if (cardId.isBlank()) return EngineResult(false, "A flashcard ID is required.")
+        val prefs = appContext.getSharedPreferences("aurora_spaced_repetition", Context.MODE_PRIVATE)
+        if (!prefs.contains(cardId)) return EngineResult(false, "That flashcard is not registered.")
+        prefs.edit().remove(cardId).apply()
+        return EngineResult(true, "Flashcard removed from the local review schedule.")
+    }
+
+    /** Returns compact scheduling statistics for callers that need to display review progress. */
+    fun flashcardReviewSummary(nowMillis: Long = System.currentTimeMillis()): FlashcardReviewSummary {
+        val cards = allFlashcards()
+        return FlashcardReviewSummary(
+            totalCards = cards.size,
+            dueCards = cards.count { it.dueAtMillis <= nowMillis },
+            nextDueAtMillis = cards.firstOrNull { it.dueAtMillis > nowMillis }?.dueAtMillis
+        )
     }
 
     private fun readReviewState(cardId: String): FlashcardReviewState? {
