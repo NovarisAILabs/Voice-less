@@ -465,7 +465,12 @@ class VoiceAssistantEngine(
         val coveredByUnusedFreeAllowance = runCatching {
             provider.canSynthesizeWithoutPaidCredits(text)
         }.getOrDefault(false)
-        if (!coveredByUnusedFreeAllowance) return null
+        if (!AuroraVoiceRoutingPolicy.shouldUsePuterFallback(
+                puterProviderReady = authenticated,
+                puterConsentGranted = puterOptedIn,
+                puterFreeAllowanceVerified = coveredByUnusedFreeAllowance
+            )
+        ) return null
 
         return runCatching {
             provider.synthesize(text).getOrThrow()
