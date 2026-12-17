@@ -590,14 +590,17 @@ class FirebaseAuroraAiRepository(
             val wants3dEarth = lower.contains("3d") || lower.contains("earth") || lower.contains("globe")
 
             // 0B. Explicit Live Connected AI Cards / Real-time Dashboard / Crypto / Weather + Cards
-            val wantsLiveCards = lower.startsWith("/cards") ||
-                lower.contains("generate card") ||
-                lower.contains("live card") ||
-                lower.contains("create card") ||
-                lower.contains("dashboard") ||
-                lower.contains("bitcoin") || lower.contains("btc") || lower.contains("eth") ||
-                lower.contains("stock") || lower.contains("nvda") ||
-                lower.contains("weather") || lower.contains("battery") || lower.contains("phone status")
+            val isDeepResearchPrompt = lower.contains("[aurora deep research evidence")
+            val wantsLiveCards = !isDeepResearchPrompt && (
+                lower.startsWith("/cards") ||
+                    lower.contains("generate card") ||
+                    lower.contains("live card") ||
+                    lower.contains("create card") ||
+                    lower.contains("dashboard") ||
+                    lower.contains("bitcoin") || lower.contains("btc") || lower.contains("eth") ||
+                    lower.contains("stock") || lower.contains("nvda") ||
+                    lower.contains("weather") || lower.contains("battery") || lower.contains("phone status")
+                )
 
             if (wantsLiveCards) {
                 emit(AiStreamEvent.Thinking(route, "Generating live-connected AI cards via Gemini 4..."))
