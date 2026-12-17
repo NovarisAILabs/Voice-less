@@ -236,6 +236,13 @@ sealed interface CanvasArtifact {
     ) : CanvasArtifact
 }
 
+data class ResearchInfo(
+    val branchCount: Int,
+    val subBranchCount: Int,
+    val sourceCount: Int,
+    val branchNames: List<String> = emptyList()
+)
+
 data class ChatMessage(
     val id: String,
     val isUser: Boolean,
@@ -247,6 +254,7 @@ data class ChatMessage(
     val isSampleNotice: Boolean = false,
     val errorMessage: String? = null,
     val sources: List<SourceItem> = emptyList(),
+    val researchInfo: ResearchInfo? = null,
     val block: GenerativeBlock? = null,
     val flyTarget: GlobeFlyTarget? = null,
     val followups: List<String> = emptyList(),
