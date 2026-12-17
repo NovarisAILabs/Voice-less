@@ -591,7 +591,8 @@ class FirebaseAuroraAiRepository(
 
             // 0B. Explicit Live Connected AI Cards / Real-time Dashboard / Crypto / Weather + Cards
             val isDeepResearchPrompt = lower.contains("[aurora deep research evidence")
-            val wantsLiveCards = !isDeepResearchPrompt && (
+            val isInternalResearchPlanning = lower.contains("[aurora_internal_research_planning]")
+            val wantsLiveCards = !isDeepResearchPrompt && !isInternalResearchPlanning && (
                 lower.startsWith("/cards") ||
                     lower.contains("generate card") ||
                     lower.contains("live card") ||
