@@ -19,7 +19,6 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
-import kotlin.math.max
 
 /**
  * On-device Kokoro TTS runtime.
@@ -38,11 +37,11 @@ class AuroraKokoroVoiceEngine(context: Context) {
 
     @Volatile private var runtime: OfflineTts? = null
 
-    enum class Style(val speed: Float, val punctuation: String) {
-        NATURAL(1.0f, ""),
-        CALM(0.94f, ""),
-        ENERGETIC(1.04f, "!"),
-        STORYTELLING(0.96f, "…")
+    enum class Style(val speed: Float, val pauseMillis: Int) {
+        NATURAL(1.0f, 120),
+        CALM(0.94f, 180),
+        ENERGETIC(1.04f, 70),
+        STORYTELLING(0.96f, 220)
     }
 
     data class Voice(val id: Int, val name: String, val label: String)
@@ -90,7 +89,7 @@ class AuroraKokoroVoiceEngine(context: Context) {
             TarArchiveInputStream(BZip2CompressorInputStream(BufferedInputStream(FileInputStream(archiveFile)))).use { tar ->
                 var entry = tar.nextTarEntry
                 while (entry != null) {
-                    val name = entry.name.replace('\\\\', '/').substringAfterLast('/')
+                    val name = entry.name.replace('\\', '/').substringAfterLast('/')
                     if (!entry.isDirectory && name in wanted) {
                         val target = File(modelDir, name).canonicalFile
                         check(target.parentFile == modelDir.canonicalFile) { "Invalid model archive path." }
@@ -144,7 +143,7 @@ class AuroraKokoroVoiceEngine(context: Context) {
             }
             val sampleRate = generated.first().second
             require(generated.all { it.second == sampleRate }) { "Kokoro returned inconsistent sample rates." }
-            val silence = FloatArray((sampleRate * 0.12f).toInt())
+            val silence = FloatArray((sampleRate * style.pauseMillis / 1000f).toInt())
             val samples = ArrayList<Float>((generated.sumOf { it.first.size } + silence.size * (generated.size - 1)))
             generated.forEachIndexed { index, part ->
                 if (index > 0) silence.forEach(samples::add)
