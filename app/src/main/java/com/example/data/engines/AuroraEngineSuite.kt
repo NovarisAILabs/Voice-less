@@ -104,7 +104,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.NOT_IMPLEMENTED, "MediaProjection capture and frame analysis are not implemented; Android will also require explicit user approval."),
         EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.REQUIRES_PROVIDER, "Needs a configured image provider and image-byte handling."),
         EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Android TTS can export a spoken audio file; two-speaker dialogue generation and podcast-style mixing are not yet wired."),
-        EngineCapability(AuroraEngineId.PRESENTATION, "Presentation", EngineState.PARTIAL, "AI slide outlines can be exported as a paginated PDF; editable PPTX export is not yet wired."),
+        EngineCapability(AuroraEngineId.PRESENTATION, "Presentation", EngineState.PARTIAL, "AI slide outlines can be exported as paginated PDF or editable PowerPoint PPTX packages."),
         EngineCapability(AuroraEngineId.INTENT_ROUTER, "Intent router", EngineState.READY, "Local deterministic intent classification is available."),
         EngineCapability(AuroraEngineId.DEEP_RESEARCH, "Deep research", EngineState.PARTIAL, "Existing web search plus AI synthesis; crawling and source verification are limited."),
         EngineCapability(AuroraEngineId.APP_EXECUTION, "App execution", EngineState.PARTIAL, "Launches a curated set of common apps by name or a supplied Android package ID."),
@@ -565,6 +565,83 @@ class AuroraEngineSuite(
         } finally {
             document.close()
         }
+    }
+
+    /** Exports slide outlines as editable Office Open XML PowerPoint slides. */
+    fun exportPresentationPptx(title: String, slides: List<SlideItem>): EngineResult {
+        if (title.isBlank() || slides.isEmpty()) {
+            return EngineResult(false, "A presentation title and at least one slide are required.")
+        }
+        return runCatching {
+            val output = File(appContext.cacheDir, "aurora_presentation_" + System.currentTimeMillis() + ".pptx")
+            fun xmlEscape(value: String): String = value
+                .filter { it == '\n' || it == '\r' || it == '\t' || it.code >= 32 }
+                .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;").replace("'", "&apos;")
+            fun paragraph(value: String, size: Int, bold: Boolean = false, bullet: Boolean = false): String {
+                val bulletXml = if (bullet) """<a:pPr lvl="0"><a:buChar char="•"/></a:pPr>""" else ""
+                val boldXml = if (bold) """ b="1"""" else ""
+                return """<a:p>""" + bulletXml +
+                    """<a:r><a:rPr lang="en-US" sz="""" + size + """"""" + boldXml +
+                    """/><a:t xml:space="preserve">""" + xmlEscape(value) +
+                    """</a:t></a:r><a:endParaRPr lang="en-US"/></a:p>"""
+            }
+            fun textShape(id: Int, name: String, x: Long, y: Long, width: Long, height: Long, body: String): String =
+                """<p:sp><p:nvSpPr><p:cNvPr id="""" + id + """" name="""" + name +
+                    """"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="""" +
+                    x + """" y="""" + y + """"/><a:ext cx="""" + width + """" cy="""" + height +
+                    """"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>""" +
+                    body + """</p:txBody></p:sp>"""
+            fun put(zip: ZipOutputStream, name: String, value: String) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(value.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            val slideIds = slides.indices.joinToString("") {
+                """<p:sldId id="""" + (256 + it) + """" r:id="rId"""" + (it + 2) + """"/>"""
+            }
+            val contentTypes = buildString {
+                append("""<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>""")
+                slides.indices.forEach {
+                    append("""<Override PartName="/ppt/slides/slide""" + (it + 1) +
+                        """.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>""")
+                }
+                append("</Types>")
+            }
+            ZipOutputStream(output.outputStream().buffered()).use { zip ->
+                put(zip, "[Content_Types].xml", contentTypes)
+                put(zip, "_rels/.rels", """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>""")
+                put(zip, "ppt/presentation.xml", """<?xml version="1.0" encoding="UTF-8"?><p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>""" + slideIds + """</p:sldIdLst><p:sldSz cx="9144000" cy="5143500" type="wide"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>""")
+                val presentationRels = buildString {
+                    append("""<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>""")
+                    slides.indices.forEach {
+                        append("""<Relationship Id="rId""" + (it + 2) +
+                            """" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide""" +
+                            (it + 1) + """.xml"/>""")
+                    }
+                    append("</Relationships>")
+                }
+                put(zip, "ppt/_rels/presentation.xml.rels", presentationRels)
+                put(zip, "ppt/slideMasters/slideMaster1.xml", """<?xml version="1.0" encoding="UTF-8"?><p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMap accent1="4F46E5" accent2="06B6D4" accent3="70AD47" accent4="FFC000" accent5="5B9BD5" accent6="A5A5A5" bg1="lt1" bg2="lt2" folHlink="folHlink" hlink="hlink" tx1="dk1" tx2="dk2"/><p:sldLayoutIdLst><p:sldLayoutId id="1" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>""")
+                put(zip, "ppt/slideMasters/_rels/slideMaster1.xml.rels", """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/></Relationships>""")
+                put(zip, "ppt/slideLayouts/slideLayout1.xml", """<?xml version="1.0" encoding="UTF-8"?><p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="blank" preserve="1"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>""")
+                put(zip, "ppt/slideLayouts/_rels/slideLayout1.xml.rels", """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>""")
+                put(zip, "ppt/theme/theme1.xml", """<?xml version="1.0" encoding="UTF-8"?><a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="AURORA"><a:themeElements><a:clrScheme name="AURORA"><a:dk1><a:srgbClr val="172033"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="334155"/></a:dk2><a:lt2><a:srgbClr val="F8FAFC"/></a:lt2><a:accent1><a:srgbClr val="4F46E5"/></a:accent1><a:accent2><a:srgbClr val="06B6D4"/></a:accent2><a:accent3><a:srgbClr val="70AD47"/></a:accent3><a:accent4><a:srgbClr val="FFC000"/></a:accent4><a:accent5><a:srgbClr val="5B9BD5"/></a:accent5><a:accent6><a:srgbClr val="A5A5A5"/></a:accent6><a:hlink><a:srgbClr val="0000FF"/></a:hlink><a:folHlink><a:srgbClr val="800080"/></a:folHlink></a:clrScheme><a:fontScheme name="AURORA"><a:majorFont><a:latin typeface="Aptos Display"/></a:majorFont><a:minorFont><a:latin typeface="Aptos"/></a:minorFont></a:fontScheme><a:fmtScheme name="AURORA"><a:fillStyleLst/><a:lnStyleLst/><a:effectStyleLst/><a:bgFillStyleLst/></a:fmtScheme></a:themeElements></a:theme>""")
+                slides.forEachIndexed { index, slide ->
+                    val heading = paragraph(slide.title.ifBlank { "Slide " + (index + 1) }, 3000, bold = true)
+                    val body = buildString {
+                        if (slide.subtitle.isNotBlank()) append(paragraph(slide.subtitle, 1600))
+                        slide.bullets.forEach { append(paragraph(it, 1800, bullet = true)) }
+                    }
+                    val titleBox = textShape(2, "Title", 457200, 274320, 8229600, 914400, heading)
+                    val bodyBox = textShape(3, "Content", 548640, 1371600, 8046720, 3200400, body)
+                    val slideXml = """<?xml version="1.0" encoding="UTF-8"?><p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>""" + titleBox + bodyBox + """</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"""
+                    put(zip, "ppt/slides/slide" + (index + 1) + ".xml", slideXml)
+                    put(zip, "ppt/slides/_rels/slide" + (index + 1) + ".xml.rels", """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/></Relationships>""")
+                }
+            }
+            EngineResult(true, "Editable PowerPoint presentation exported.", output.absolutePath)
+        }.getOrElse { EngineResult(false, it.message ?: "PowerPoint export failed.") }
     }
 
     /** Uses the device's installed TTS voice to synthesize a local audio file. */
