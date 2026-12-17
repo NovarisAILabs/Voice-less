@@ -163,26 +163,27 @@ class AuroraKokoroVoiceEngine(context: Context) {
     }
 
     private fun createRuntime(): OfflineTts {
-        val kokoro = OfflineTtsKokoroModelConfig.builder()
-            .setModel(modelFile.absolutePath)
-            .setVoices(voicesFile.absolutePath)
-            .setTokens(tokensFile.absolutePath)
-            .setLexicon(lexiconFile.absolutePath)
-            .setLang("en-us")
-            .setLengthScale(1.0f)
-            .build()
-        val model = OfflineTtsModelConfig.builder()
-            .setKokoro(kokoro)
-            .setNumThreads(2)
-            .setProvider("cpu")
-            .setDebug(false)
-            .build()
-        val config = OfflineTtsConfig.builder()
-            .setModel(model)
-            .setMaxNumSentences(2)
-            .setSilenceScale(0.2f)
-            .build()
-        return OfflineTts(config)
+        // sherpa-onnx exposes these configuration objects as Kotlin data classes.
+        val kokoro = OfflineTtsKokoroModelConfig(
+            model = modelFile.absolutePath,
+            voices = voicesFile.absolutePath,
+            tokens = tokensFile.absolutePath,
+            lexicon = lexiconFile.absolutePath,
+            lang = "en-us",
+            lengthScale = 1.0f
+        )
+        val model = OfflineTtsModelConfig(
+            kokoro = kokoro,
+            numThreads = 2,
+            debug = false,
+            provider = "cpu"
+        )
+        val config = OfflineTtsConfig(
+            model = model,
+            maxNumSentences = 2,
+            silenceScale = 0.2f
+        )
+        return OfflineTts(config = config)
     }
 
     private fun normalizeText(input: String): String {
