@@ -113,7 +113,7 @@ class AuroraEngineSuite(
         ).maxByOrNull { it.confidence } ?: IntentRoute(AuroraEngineId.LIVE_CONVERSATION, 0.55f, "Default conversational route")
     }
 
-    suspend fun weather(city: String) = EngineResult(true, "Weather retrieved", weather.fetchCityWeather(city))
+    suspend fun weather(city: String): EngineResult {\n        val data = weather.fetchCityWeather(city)\n        return EngineResult(data.isLive, if (data.isLive) "Live weather retrieved." else "Weather provider unavailable; showing fallback data.", data)\n    }
 
     suspend fun search(query: String) = EngineResult(
         true, "Search completed", search.searchWeb(query, 8)
