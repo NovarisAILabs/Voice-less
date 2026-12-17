@@ -1017,7 +1017,6 @@ class AuroraEngineSuite(
             }
             EngineResult(true, "Editable PowerPoint presentation exported and package-verified.", output.absolutePath)
         }.getOrElse { error ->
-            output.delete()
             EngineResult(false, error.message ?: "PowerPoint export failed.")
         }
     }
