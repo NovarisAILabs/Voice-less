@@ -669,7 +669,7 @@ class AuroraEngineSuite(
 
     internal fun parseReminderRequest(prompt: String, nowMillis: Long = System.currentTimeMillis()): Pair<String, Long>? {
         val match = Regex(
-            """^\\s*(?:please\\s+)?remind\\s+me\\s+(?:to\\s+)?(.+?)\\s+in\\s+(\\d{1,5})\\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\\s*[.!]?\\s*$""",
+            """^\s*(?:please\s+)?remind\s+me\s+(?:to\s+)?(.+?)\s+in\s+(\d{1,5})\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\s*[.!]?\s*$""",
             RegexOption.IGNORE_CASE
         ).find(prompt) ?: return null
         val title = match.groupValues[1].trim().removeSuffix(".")
