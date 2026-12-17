@@ -894,6 +894,14 @@ class AuroraEngineSuite(
     /** Uses the device's installed TTS voice to synthesize a local audio file. */
     suspend fun generateAudioOverview(text: String): EngineResult {
         if (text.isBlank()) return EngineResult(false, "There is no text to narrate.")
+        // Once the user has installed Kokoro, existing audio-overview callers use it automatically.
+        // Until then, preserve the current zero-setup Android TTS fallback.
+        if (kokoroVoice.isModelInstalled()) {
+            return kokoroVoice.synthesize(text).fold(
+                onSuccess = { EngineResult(true, "Audio overview exported using Kokoro neural voice.", it.absolutePath) },
+                onFailure = { EngineResult(false, it.message ?: "Kokoro audio generation failed.") }
+            )
+        }
         val output = File(appContext.cacheDir, "aurora_audio_${System.currentTimeMillis()}.wav")
         return suspendCancellableCoroutine { continuation ->
             var engine: TextToSpeech? = null
