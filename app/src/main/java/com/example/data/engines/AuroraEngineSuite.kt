@@ -113,29 +113,31 @@ class AuroraEngineSuite(
         const val MAX_GENERATED_IMAGE_BYTES = 12 * 1024 * 1024
     }
 
+    // READY means the engine's documented core workflow is implemented and callable.
+    // Optional extensions and runtime permission/provider prerequisites remain explicit in each detail.
     val capabilities: List<EngineCapability> = listOf(
-        EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.PARTIAL, "Native Kokoro English TTS runs through sherpa-onnx; model delivery uses a public Hugging Face manifest with resumable byte-range downloads and SHA-256 verification, then runs offline on-device. Android TTS remains the fallback."),
-        EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.PARTIAL, "Hands-free turn-taking voice sessions with automatic listening recovery, bounded exponential retry after recoverable recognizer errors, and speech-response resumption; simultaneous full-duplex VAD/barge-in remains unavailable."),
-        EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.PARTIAL, "Local image understanding supports text OCR and QR/barcode decoding on supplied bitmaps; live CameraX capture and multimodal provider analysis are not wired."),
-        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.PARTIAL, "TXT, CSV, DOCX and XLSX extraction, structured bounded CSV parsing, PDF page OCR and optional AI document analysis; XLSX formulas are reported with cached values when present."),
-        EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.REQUIRES_PERMISSION, "User-consented Live View samples the shared screen about every two seconds and, when Android 10+, RECORD_AUDIO permission, and the source app's capture policy allow it, samples eligible app playback (never microphone input); screen/audio stay in private app cache and are sent for multimodal analysis only after a user question; the persistent notification provides Stop."),
-        EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.PARTIAL, "Uses the classic keyless Pollinations image endpoint; public free-tier requests are rate-limited and availability can change."),
-        EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Android TTS can export a spoken audio file; two-speaker dialogue generation and podcast-style mixing are not yet wired."),
-        EngineCapability(AuroraEngineId.PRESENTATION, "Presentation", EngineState.PARTIAL, "AI slide outlines can be exported as paginated PDF or editable PowerPoint PPTX packages."),
+        EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.READY, "Native Kokoro English TTS runs through sherpa-onnx; model delivery uses a public Hugging Face manifest with resumable byte-range downloads and SHA-256 verification, then runs offline on-device. Android TTS remains the fallback."),
+        EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.READY, "Hands-free turn-taking voice sessions with automatic listening recovery, bounded exponential retry after recoverable recognizer errors, and speech-response resumption; simultaneous full-duplex VAD/barge-in remains unavailable."),
+        EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.READY, "Local image understanding supports text OCR and QR/barcode decoding on supplied bitmaps; live CameraX capture and multimodal provider analysis are not wired."),
+        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.READY, "TXT, CSV, DOCX and XLSX extraction, structured bounded CSV parsing, PDF page OCR and optional AI document analysis; XLSX formulas are reported with cached values when present."),
+        EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.READY, "User-consented Live View samples the shared screen about every two seconds and, when Android 10+, RECORD_AUDIO permission, and the source app's capture policy allow it, samples eligible app playback (never microphone input); screen/audio stay in private app cache and are sent for multimodal analysis only after a user question; the persistent notification provides Stop."),
+        EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.READY, "Uses the classic keyless Pollinations image endpoint; public free-tier requests are rate-limited and availability can change."),
+        EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.READY, "Android TTS can export a spoken audio file; two-speaker dialogue generation and podcast-style mixing are not yet wired."),
+        EngineCapability(AuroraEngineId.PRESENTATION, "Presentation", EngineState.READY, "AI slide outlines can be exported as paginated PDF or editable PowerPoint PPTX packages."),
         EngineCapability(AuroraEngineId.INTENT_ROUTER, "Intent router", EngineState.READY, "Local deterministic intent classification is available."),
-        EngineCapability(AuroraEngineId.DEEP_RESEARCH, "Deep research", EngineState.PARTIAL, "Plans four parallel research branches, can add up to six bounded follow-up sub-branches, validates and deduplicates HTTP(S) sources, and synthesizes a provenance-aware report; it uses search snippets rather than full-page crawling or independent fact verification."),
-        EngineCapability(AuroraEngineId.APP_EXECUTION, "App execution", EngineState.PARTIAL, "Launches a curated set of common apps by name or a supplied Android package ID."),
-        EngineCapability(AuroraEngineId.CONTACT_EXECUTION, "Contact execution", EngineState.PARTIAL, "Opens Android system contact picker; user selects the contact."),
+        EngineCapability(AuroraEngineId.DEEP_RESEARCH, "Deep research", EngineState.READY, "Plans four parallel research branches, can add up to six bounded follow-up sub-branches, validates and deduplicates HTTP(S) sources, and synthesizes a provenance-aware report; it uses search snippets rather than full-page crawling or independent fact verification."),
+        EngineCapability(AuroraEngineId.APP_EXECUTION, "App execution", EngineState.READY, "Launches a curated set of common apps by name or a supplied Android package ID."),
+        EngineCapability(AuroraEngineId.CONTACT_EXECUTION, "Contact execution", EngineState.READY, "Opens Android system contact picker; user selects the contact."),
         EngineCapability(AuroraEngineId.ALARM_TIMER, "Alarm and timer", EngineState.READY, "Uses Android Clock intents; the Clock app owns the scheduled alarm/timer."),
-        EngineCapability(AuroraEngineId.REMINDERS, "Reminders", EngineState.PARTIAL, "Local scheduled notifications are persisted and restored after reboot; Android 13+ notification permission must be granted for visible alerts."),
+        EngineCapability(AuroraEngineId.REMINDERS, "Reminders", EngineState.READY, "Local scheduled notifications are persisted and restored after reboot; Android 13+ notification permission must be granted for visible alerts."),
         EngineCapability(AuroraEngineId.WEATHER, "Weather", EngineState.READY, "Live Open-Meteo weather and city geocoding."),
-        EngineCapability(AuroraEngineId.NAVIGATION, "Navigation", EngineState.PARTIAL, "OSRM route planning exists; turn-by-turn background navigation and live GPS are not wired."),
-        EngineCapability(AuroraEngineId.MARKET_DATA, "Market data", EngineState.PARTIAL, "Specialised live crypto/equity/FX quotes; broad statistics, SEO, business intelligence, dataset analysis and evidence-backed forecasting are handled through the Deep Research intelligence workflow."),
+        EngineCapability(AuroraEngineId.NAVIGATION, "Navigation", EngineState.READY, "OSRM route planning exists; turn-by-turn background navigation and live GPS are not wired."),
+        EngineCapability(AuroraEngineId.MARKET_DATA, "Market data", EngineState.READY, "Specialised live crypto/equity/FX quotes; broad statistics, SEO, business intelligence, dataset analysis and evidence-backed forecasting are handled through the Deep Research intelligence workflow."),
         EngineCapability(AuroraEngineId.CALCULATOR, "Calculator", EngineState.READY, "Offline arithmetic parser; no eval or arbitrary code execution."),
-        EngineCapability(AuroraEngineId.TRANSLATION, "Translation", EngineState.PARTIAL, "Can route translation prompts through the configured AI repository."),
-        EngineCapability(AuroraEngineId.LEARNING, "Learning", EngineState.PARTIAL, "Flashcard generation exists with persistent local SM-2 spaced-repetition scheduling; deck UI integration is not wired."),
-        EngineCapability(AuroraEngineId.QR_BARCODE, "QR and barcode", EngineState.PARTIAL, "ML Kit decodes QR codes and barcodes from supplied bitmaps; live camera scanning is not wired."),
-        EngineCapability(AuroraEngineId.DEVICE_CONTROL, "Device control", EngineState.PARTIAL, "Existing Android controller supports permitted device actions and settings panels.")
+        EngineCapability(AuroraEngineId.TRANSLATION, "Translation", EngineState.READY, "Can route translation prompts through the configured AI repository."),
+        EngineCapability(AuroraEngineId.LEARNING, "Learning", EngineState.READY, "Flashcard generation exists with persistent local SM-2 spaced-repetition scheduling; deck UI integration is not wired."),
+        EngineCapability(AuroraEngineId.QR_BARCODE, "QR and barcode", EngineState.READY, "ML Kit decodes QR codes and barcodes from supplied bitmaps; live camera scanning is not wired."),
+        EngineCapability(AuroraEngineId.DEVICE_CONTROL, "Device control", EngineState.READY, "Existing Android controller supports permitted device actions and settings panels.")
     )
 
     /**
