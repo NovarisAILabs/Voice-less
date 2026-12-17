@@ -8,19 +8,6 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
-val envVoiceManifestUrl = rootProject.file(".env").takeIf { it.isFile }
-  ?.readLines()
-  ?.firstOrNull { it.trim().startsWith("AURORA_VOICE_MODEL_MANIFEST_URL=") }
-  ?.substringAfter("=")
-  ?.trim()
-  ?.trim('"')
-  .orEmpty()
-
-val auroraVoiceManifestUrl = providers.gradleProperty("AURORA_VOICE_MODEL_MANIFEST_URL")
-  .orElse(providers.environmentVariable("AURORA_VOICE_MODEL_MANIFEST_URL"))
-  .orElse(envVoiceManifestUrl)
-  .getOrElse("")
-
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -34,7 +21,7 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     manifestPlaceholders["MAPS_API_KEY"] = "MY_MAPS_API_KEY"
-    buildConfigField("String", "AURORA_VOICE_MODEL_MANIFEST_URL", "\"${auroraVoiceManifestUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+    buildConfigField("String", "AURORA_VOICE_MODEL_MANIFEST_URL", "\"https://huggingface.co/AuroraFoundation/aurora-voice-model/resolve/main/aurora-kokoro-manifest.json\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
