@@ -24,6 +24,7 @@ import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import java.io.File
 import java.io.FileOutputStream
+import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -57,6 +58,7 @@ class ScreenCaptureService : Service() {
     private val frameInFlight = AtomicBoolean(false)
     private var continuous = false
     private var lastFrameAt = 0L
+    private val recentFrameFiles = ArrayDeque<File>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -172,6 +174,10 @@ class ScreenCaptureService : Service() {
                     frame.recycle()
                 }
                 lastFrameAt = now
+                recentFrameFiles.addLast(file)
+                while (recentFrameFiles.size > 3) {
+                    runCatching { recentFrameFiles.removeFirst().delete() }
+                }
                 sendBroadcast(
                     Intent(ACTION_FRAME_AVAILABLE)
                         .setPackage(packageName)
@@ -231,6 +237,9 @@ class ScreenCaptureService : Service() {
         worker?.quitSafely()
         worker = null
         workerHandler = null
+        while (recentFrameFiles.isNotEmpty()) {
+            runCatching { recentFrameFiles.removeFirst().delete() }
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

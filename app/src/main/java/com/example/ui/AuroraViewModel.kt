@@ -1630,19 +1630,21 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
             )
         }
         viewModelScope.launch {
-            val snap = container.deviceActionController.refreshTelemetry()
+            // Decode the selected frame before suspending for telemetry/network work so
+            // the capture service can safely rotate its small private-cache frame window.
             val framePath = latestLiveScreenFramePath
-            val visualContext = if (liveScreenViewActive && !framePath.isNullOrBlank()) {
-                val frame = runCatching { BitmapFactory.decodeFile(framePath) }.getOrNull()
-                if (frame != null) {
-                    try {
-                        container.aiRepository.analyzeLiveScreenFrame(frame, clean)
-                    } catch (_: Exception) {
-                        ""
-                    } finally {
-                        frame.recycle()
-                    }
-                } else ""
+            val frame = if (liveScreenViewActive && !framePath.isNullOrBlank()) {
+                runCatching { BitmapFactory.decodeFile(framePath) }.getOrNull()
+            } else null
+            val snap = container.deviceActionController.refreshTelemetry()
+            val visualContext = if (frame != null) {
+                try {
+                    container.aiRepository.analyzeLiveScreenFrame(frame, clean)
+                } catch (_: Exception) {
+                    ""
+                } finally {
+                    frame.recycle()
+                }
             } else ""
             val effectiveQuery = if (visualContext.isNotBlank()) {
                 "$clean\n\n[VISUAL CONTEXT FROM THE CURRENT USER-SHARED SCREEN]\n$visualContext"
