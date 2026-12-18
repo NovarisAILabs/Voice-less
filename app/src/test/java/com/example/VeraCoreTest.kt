@@ -17,6 +17,13 @@ class VeraCoreTest {
         override fun supports(payload: Map<String, String>) = payload.isNotEmpty()
     }
 
+    @Test fun markdownAdapterPreservesProviderTextInCanonicalEnvelope() {
+        val response = VeraCore.fromMarkdown("Hello **AURORA**","provider-x")
+        assertEquals("provider-x",response.provider)
+        assertEquals(VeraCore.Status.COMPLETE,response.status)
+        assertEquals("Hello **AURORA**",response.segments.single().payload["markdown"])
+    }
+
     @Test fun scoringIsBoundedAndRejectsUnnormalizedValues() {
         assertTrue(VeraCore.score(VeraCore.Features(1.0,1.0,1.0,1.0,1.0)) in 0.0..1.0)
         try { VeraCore.score(VeraCore.Features(2.0,0.0,0.0,0.0,0.0)); fail("expected validation") }
