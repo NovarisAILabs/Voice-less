@@ -67,7 +67,7 @@ class VeraNativeRendererRegistryTest {
         )
 
         assertFalse(plan.fallbackToText)
-        assertEquals(VeraCore.Layout.HERO, plan.layout)
+        assertEquals(VeraCore.Layout.CAROUSEL, plan.layout)
         assertTrue(plan.selected.any { it.type == VeraCore.Kind.GALLERY })
     }
 }
