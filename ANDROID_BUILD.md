@@ -1,0 +1,21 @@
+# Android build and Maps configuration
+
+## Continuous integration
+
+The `Android build` GitHub Actions workflow runs for pull requests targeting `main` and pushes to the AURORA Maps feature branch. It uses JDK 21, Gradle 9.3.1, and Android SDK Platform 36.1, then assembles the debug APK and runs local unit tests. A successful run publishes the debug APK as a short-lived workflow artifact.
+
+## Local build prerequisites
+
+- JDK 21
+- Gradle 9.3.1
+- Android SDK Platform 36.1
+- Android SDK Build Tools compatible with the Android Gradle Plugin
+
+The repository's Gradle wrapper scripts are present, but the wrapper JAR is not checked in; use an installed Gradle 9.3.1 distribution unless the wrapper is restored.
+
+## Maps configuration
+
+- Google Maps 2D requires a valid `MAPS_API_KEY` configured through the root `.env` file.
+- Cesium 3D can run with the OSM cartography fallback when `CESIUM_ION_TOKEN` is not configured.
+- Cesium ion imagery, terrain, and 3D buildings require a public, read-only token with `assets:read` access to the assets used by AURORA. A token embedded in an APK is extractable, so it must not be treated as a private secret.
+- Never commit the root `.env` file or signing keys. The CI workflow generates an ephemeral debug key for its build.
