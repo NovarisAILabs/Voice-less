@@ -432,6 +432,9 @@ fun buildSandboxedWidgetDocument(hydratedFragment: String, isDark: Boolean): Str
     z-index: 1;
   }
   .aurora-minimap-card.expanded { position:fixed; inset:0; z-index:10000; margin:0; border-radius:0; background:#0b1220; }
+  .aurora-map-summary { position:absolute; z-index:10001; left:12px; right:12px; bottom:12px; padding:12px 14px; border-radius:14px; color:#f8fafc; background:rgba(15,23,42,.9); backdrop-filter:blur(12px); box-shadow:0 8px 28px rgba(0,0,0,.28); }
+  .aurora-map-expand { position:absolute; z-index:10002; top:10px; right:10px; border:0; border-radius:999px; padding:8px 12px; color:#fff; background:rgba(15,23,42,.88); font-weight:700; cursor:pointer; }
+  .aurora-gallery-extra { display:none !important; }
   .aurora-minimap-card.expanded #aurora-map-container { height:100dvh; min-height:100vh; }
   .aurora-map-close { position:absolute; z-index:10002; top:max(14px,env(safe-area-inset-top)); right:14px; border:0; border-radius:999px; padding:10px 14px; color:#fff; background:rgba(15,23,42,.88); font-weight:650; }
   #aurora-lightbox-prev,#aurora-lightbox-next { position:absolute; top:50%; transform:translateY(-50%); z-index:10001; width:42px; height:42px; border:0; border-radius:50%; color:white; background:rgba(255,255,255,.18); font-size:28px; }
@@ -546,9 +549,10 @@ $safeFragment
 
     var mapEl = document.getElementById('aurora-map-container');
     if (mapEl && typeof L !== 'undefined') {
-      var lat = parseFloat(mapEl.getAttribute('data-lat')) || 6.3350;
-      var lng = parseFloat(mapEl.getAttribute('data-lng')) || 5.6037;
+      var lat = parseFloat(mapEl.getAttribute('data-lat'));
+      var lng = parseFloat(mapEl.getAttribute('data-lng'));
       var placeName = mapEl.getAttribute('data-place') || 'Location';
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
       var map = L.map(mapEl, {
         zoomControl: false,
