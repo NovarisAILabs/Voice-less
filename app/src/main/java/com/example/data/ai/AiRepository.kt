@@ -1861,6 +1861,15 @@ class FirebaseAuroraAiRepository(
                 followups = suggestedFollowups
             )
             }
+        } catch (timeout: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Both Firebase Gemini routes timed out; trying authenticated provider gateway.", timeout)
+            val remoteText = com.example.data.gateway.VoicelessGatewayClient.generateText(
+                CHAT_SYSTEM_INSTRUCTION + "\n\nThis is a text-only provider failover. Do not claim you invoked Android tools, scheduled reminders, changed settings, searched live websites, or performed any action. Direct user-requested phone actions are handled separately by the app.",
+                prompt
+            )
+            onAccumulated(remoteText)
+            TextStreamOutcome(text = remoteText)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (firebaseFailure: Exception) {
