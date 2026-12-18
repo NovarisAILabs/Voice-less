@@ -1,0 +1,61 @@
+name: Main Android APK Build Only
+
+on:
+  push:
+    branches:
+      - verify/main-apk-build
+
+permissions:
+  contents: read
+
+jobs:
+  build-main-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact main commit under test
+        uses: actions/checkout@v4
+        with:
+          ref: af2ab17402f5c0a7351308a7d43376ab163242f5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
+
+      - name: Prepare debug signing key
+        run: |
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Validate Gradle wrapper
+        run: chmod +x ./gradlew
+
+      - name: Build debug APK from main (tests run separately)
+        run: ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Verify APK exists and report size
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          sha256sum app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload main debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-less-main-debug-apk-af2ab174
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
