@@ -1073,9 +1073,10 @@ class FirebaseAuroraAiRepository(
             val useTools = needsDeviceOrSpatialTools(cleanQuery, lower) || directAction != null || wants3dEarth
             val visualDirective = VisualResponsePolicy.buildDirective(cleanQuery, responseStyle)
             val responseDirective = ResponseStylePolicy.buildDirective(cleanQuery, responseStyle)
+            val veraDirective = VeraCore.promptDirective(cleanQuery, responseStyle)
             val preferLite = selectedProviderId != "gemini"
             val outcome = streamTextWithFailover(
-                prompt = "User request: $cleanQuery\n$styleDirective\n$responseDirective\n$visualDirective$runtimeBlock$intentContext$webContext",
+                prompt = "User request: $cleanQuery\n$styleDirective\n$responseDirective\n$visualDirective\n$veraDirective$runtimeBlock$intentContext$webContext",
                 runtimeContext = runtimeContext,
                 preferLiteModel = preferLite,
                 useTools = useTools,
