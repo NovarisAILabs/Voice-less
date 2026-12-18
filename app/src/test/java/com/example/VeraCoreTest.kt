@@ -36,6 +36,9 @@ class VeraCoreTest {
         assertFalse(VeraCore.isSafeHttpUrl("file:///etc/passwd"))
         assertFalse(VeraCore.isSafeHttpUrl("https://localhost/private"))
         assertFalse(VeraCore.isSafeHttpUrl("http://192.168.1.10/admin"))
+        assertFalse(VeraCore.isSafeHttpUrl("http://169.254.169.254/latest/meta-data"))
+        assertFalse(VeraCore.isSafeHttpUrl("http://[::1]/private"))
+        assertFalse(VeraCore.isSafeHttpUrl("http://[fd00::1]/private"))
         assertFalse(VeraCore.isSafeHttpUrl("https://user:pass@example.com"))
     }
 
