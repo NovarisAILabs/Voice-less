@@ -13,6 +13,10 @@ The `Android build` GitHub Actions workflow runs for pull requests targeting `ma
 
 The repository's Gradle wrapper scripts are present, but the wrapper JAR is not checked in; use an installed Gradle 9.3.1 distribution unless the wrapper is restored.
 
+## Optional environment values
+
+The Secrets Gradle Plugin writes values from `.env` / `.env.example` directly into generated BuildConfig Java string fields. Keep optional empty values quoted exactly as shown in `.env.example` (for example, `CESIUM_ION_TOKEN=""`); unquoted empty assignments generate invalid Java and break the Android build. The root `.env` is ignored by Git and must never be committed.
+
 ## Google Sign-In configuration
 
 Google Sign-In uses the OAuth **Web application** client ID. Set `GOOGLE_WEB_CLIENT_ID` in the ignored root `.env` file; do not commit the value. The Android app reads it through the Secrets Gradle Plugin. If the project includes a valid `google-services.json`, the Firebase-generated `default_web_client_id` resource remains a fallback. Without either configuration, Google sign-in is disabled with a clear message while guest access remains available.
