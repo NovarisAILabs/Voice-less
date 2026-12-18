@@ -1,0 +1,31 @@
+name: Kokoro Phase 2 Data Prep
+
+on:
+  push:
+    branches:
+      - feat/kokoro-training-free-weight-lab
+    paths:
+      - "phase2_kokoro_adapt/**"
+      - ".github/workflows/kokoro-phase2-data-prep.yml"
+  pull_request:
+    paths:
+      - "phase2_kokoro_adapt/**"
+      - ".github/workflows/kokoro-phase2-data-prep.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test-prep-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: phase2_kokoro_adapt/requirements.txt
+      - name: Install lightweight CPU dependencies
+        run: python -m pip install -r phase2_kokoro_adapt/requirements.txt
+      - name: Test preparation utilities
+        run: python -m pytest phase2_kokoro_adapt/tests -q
