@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.Intent
+import android.location.Geocoder
+import java.util.Locale
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -79,6 +81,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -98,7 +101,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.domain.model.CanvasArtifact
+import com.example.domain.model.MapPoint
 import com.example.domain.model.ChatMessage
 import com.example.domain.model.OrbState
 import com.example.ui.components.AuroraGoogleMapViewport
@@ -1128,6 +1136,33 @@ fun CanvasArtifactDrawer(
                         val mapData = artifact.data
                         var mode by remember { mutableStateOf(mapData.initialMode) }
                         var stepId by remember { mutableIntStateOf(1) }
+                        var mapSearchQuery by remember { mutableStateOf("") }
+                        var mapSearchMessage by remember { mutableStateOf("") }
+                        var cameraTarget by remember(mapData) { mutableStateOf<MapPoint?>(null) }
+                        val mapContext = LocalContext.current
+                        val mapScope = rememberCoroutineScope()
+                        val locationPermissionLauncher = rememberLauncherForActivityResult(
+                            ActivityResultContracts.RequestMultiplePermissions()
+                        ) { permissions ->
+                            val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                                permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+                            if (granted) {
+                                runCatching {
+                                    LocationServices.getFusedLocationProviderClient(mapContext).lastLocation
+                                        .addOnSuccessListener { location ->
+                                            if (location != null) {
+                                                cameraTarget = MapPoint("Your location", location.latitude, location.longitude)
+                                                mapSearchMessage = "Showing your current location"
+                                            } else {
+                                                mapSearchMessage = "Location unavailable right now. Try again outdoors."
+                                            }
+                                        }
+                                        .addOnFailureListener { mapSearchMessage = "Could not get your location" }
+                                }.onFailure { mapSearchMessage = "Location services are unavailable" }
+                            } else {
+                                mapSearchMessage = "Location permission was not granted"
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("3d" to "3D Globe", "2d" to "2D Map", "tilted" to "3D Tilted").forEach { (k, lbl) ->
                                 Surface(
@@ -1144,6 +1179,68 @@ fun CanvasArtifactDrawer(
                                 }
                             }
                         }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedTextField(
+                                    value = mapSearchQuery,
+                                    onValueChange = { mapSearchQuery = it },
+                                    singleLine = true,
+                                    placeholder = { Text("Search a place or address", style = MaterialTheme.typography.bodySmall) },
+                                    textStyle = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                    shape = CircleShape
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val query = mapSearchQuery.trim()
+                                        if (query.isNotEmpty()) {
+                                            mapScope.launch {
+                                                mapSearchMessage = "Searching…"
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        @Suppress("DEPRECATION")
+                                                        Geocoder(mapContext, Locale.getDefault()).getFromLocationName(query, 1)
+                                                            ?.firstOrNull()
+                                                    }.getOrNull()
+                                                }
+                                                if (result != null) {
+                                                    cameraTarget = MapPoint(query, result.latitude, result.longitude)
+                                                    mapSearchMessage = "Showing ${query}"
+                                                } else {
+                                                    mapSearchMessage = "No matching place found. Try a fuller address."
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = mapSearchQuery.isNotBlank()
+                                ) {
+                                    Icon(Icons.Default.Navigation, contentDescription = "Search map")
+                                }
+                                IconButton(onClick = {
+                                    val fine = ContextCompat.checkSelfPermission(mapContext, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                    val coarse = ContextCompat.checkSelfPermission(mapContext, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                    if (fine || coarse) {
+                                        runCatching {
+                                            LocationServices.getFusedLocationProviderClient(mapContext).lastLocation
+                                                .addOnSuccessListener { location ->
+                                                    if (location != null) {
+                                                        cameraTarget = MapPoint("Your location", location.latitude, location.longitude)
+                                                        mapSearchMessage = "Showing your current location"
+                                                    } else mapSearchMessage = "Location unavailable right now."
+                                                }
+                                                .addOnFailureListener { mapSearchMessage = "Could not get your location" }
+                                        }.onFailure { mapSearchMessage = "Location services are unavailable" }
+                                    } else {
+                                        locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                    }
+                                }) {
+                                    Icon(Icons.Default.MyLocation, contentDescription = "Use current location")
+                                }
+                            }
+                            if (mapSearchMessage.isNotBlank()) {
+                                Text(mapSearchMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1153,10 +1250,11 @@ fun CanvasArtifactDrawer(
                             if (mode == "3d") {
                                 AuroraCesiumGlobeView(
                                     mapData = mapData,
+                                    cameraTarget = cameraTarget,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
-                                AuroraGoogleMapViewport(mapData = mapData, activeStepId = stepId, tilted = mode == "tilted", modifier = Modifier.fillMaxSize())
+                                AuroraGoogleMapViewport(mapData = mapData, activeStepId = stepId, tilted = mode == "tilted", cameraTarget = cameraTarget, modifier = Modifier.fillMaxSize())
                             }
                         }
                         mapData.steps.forEach { step ->
