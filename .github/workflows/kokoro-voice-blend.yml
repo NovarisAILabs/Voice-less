@@ -1,0 +1,121 @@
+name: Kokoro Voice Blend Experiment
+
+on:
+  workflow_dispatch:
+    inputs:
+      voice_a:
+        description: Baseline voice ID (without file extension)
+        required: true
+        default: af_heart
+        type: string
+      voice_b:
+        description: Voice to blend into the baseline
+        required: true
+        default: af_bella
+        type: string
+      alpha:
+        description: Contribution of voice B (0.0 to 1.0)
+        required: true
+        default: "0.35"
+        type: string
+  push:
+    branches:
+      - feat/kokoro-training-free-weight-lab
+    paths:
+      - ".github/workflows/kokoro-voice-blend.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  blend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VOICE_A: ${{ inputs.voice_a || 'af_heart' }}
+      VOICE_B: ${{ inputs.voice_b || 'af_bella' }}
+      ALPHA: ${{ inputs.alpha || '0.35' }}
+      HF_REPO: ranvier-labs/Kokoro-82M-safetensors
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate experiment inputs
+        run: |
+          python - <<'PY'
+          import os, re
+          for key in ("VOICE_A", "VOICE_B"):
+              value = os.environ[key]
+              if not re.fullmatch(r"[a-z]{2}_[a-z0-9_]+", value):
+                  raise SystemExit(f"Invalid voice ID: {value!r}")
+          alpha = float(os.environ["ALPHA"])
+          if not 0.0 <= alpha <= 1.0:
+              raise SystemExit("alpha must be between 0 and 1")
+          PY
+      - name: Install CPU-only experiment dependencies
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.2"
+          python -m pip install "safetensors>=0.4.3" "numpy>=1.26"
+          python -m pip install --no-deps -e tools/kokoro-weight-lab
+      - name: Resolve and pin community repack revision
+        id: source
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, urllib.request
+          repo = os.environ["HF_REPO"]
+          with urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}", timeout=30) as response:
+              info = json.load(response)
+          revision = info.get("sha", "")
+          if len(revision) != 40 or any(c not in "0123456789abcdef" for c in revision):
+              raise SystemExit("Could not resolve an immutable Hugging Face revision")
+          print(f"revision={revision}")
+          PY
+      - name: Download voice embeddings and record provenance
+        run: |
+          mkdir -p experiment-inputs experiment-output
+          for voice in "$VOICE_A" "$VOICE_B"; do
+            url="https://huggingface.co/$HF_REPO/resolve/${{ steps.source.outputs.revision }}/voices/$voice.safetensors"
+            curl --fail --location --retry 3 --silent --show-error "$url" -o "experiment-inputs/$voice.safetensors"
+            test -s "experiment-inputs/$voice.safetensors"
+          done
+          sha256sum experiment-inputs/*.safetensors > experiment-output/input-sha256.txt
+          cat > experiment-output/provenance.json <<EOF
+          {
+            "source_repository": "$HF_REPO",
+            "source_revision": "${{ steps.source.outputs.revision }}",
+            "source_status": "unofficial community SafeTensors repack of hexgrad/Kokoro-82M",
+            "voice_a": "$VOICE_A",
+            "voice_b": "$VOICE_B",
+            "alpha": "$ALPHA",
+            "training": "none",
+            "audio_quality": "not evaluated in this embedding-only run"
+          }
+          EOF
+      - name: Validate voice tensors and blend
+        run: |
+          python - <<'PY'
+          import os
+          from safetensors.torch import load_file
+          for voice in (os.environ["VOICE_A"], os.environ["VOICE_B"]):
+              tensors = load_file(f"experiment-inputs/{voice}.safetensors", device="cpu")
+              if set(tensors) != {"voice"}:
+                  raise SystemExit(f"{voice}: expected only the 'voice' tensor")
+              tensor = tensors["voice"]
+              if tuple(tensor.shape) != (510, 1, 256):
+                  raise SystemExit(f"{voice}: unexpected voice shape {tuple(tensor.shape)}")
+              if not tensor.is_floating_point() or not tensor.isfinite().all():
+                  raise SystemExit(f"{voice}: invalid numeric values")
+          PY
+          kokoro-weight-lab blend-voices \
+            --voice-a "experiment-inputs/$VOICE_A.safetensors" \
+            --voice-b "experiment-inputs/$VOICE_B.safetensors" \
+            --alpha "$ALPHA" \
+            --output "experiment-output/blended-$VOICE_A-$VOICE_B-$ALPHA.safetensors"
+          sha256sum experiment-output/*.safetensors > experiment-output/output-sha256.txt
+      - name: Upload experiment artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kokoro-voice-blend-${{ env.VOICE_A }}-${{ env.VOICE_B }}
+          path: experiment-output/
+          retention-days: 14
