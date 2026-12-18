@@ -497,13 +497,11 @@ class AuroraViewModel(
         )
 
         streamJob = viewModelScope.launch {
-            // Preserve Voice Call Reminder & rich Spatial Map/Card flows while executing
-            // deterministic offline/device suite utilities when applicable.
+            // Preserve Voice Call Reminder & rich AI workflows while executing
+            // pure local utilities (like calculator expression evaluation) when applicable.
             val deterministicUtilityEngines = setOf(
                 AuroraEngineId.CALCULATOR,
-                AuroraEngineId.CONTACT_EXECUTION,
-                AuroraEngineId.REMINDERS,
-                AuroraEngineId.APP_EXECUTION
+                AuroraEngineId.CONTACT_EXECUTION
             )
             val shouldRunSuiteUtility =
                 directPhoneAction?.type != PhoneActionType.TRIGGER_CALL_REMINDER &&
@@ -514,7 +512,7 @@ class AuroraViewModel(
             } else {
                 null
             }
-            if (!isDeepResearchRequest && shouldRunSuiteUtility && nativeResult != null) {
+            if (!isDeepResearchRequest && shouldRunSuiteUtility && nativeResult != null && nativeResult.success) {
                 updateAssistantMessage(assistantId) {
                     it.copy(text = nativeResult.text, thinkingLabel = "", isStreaming = false)
                 }

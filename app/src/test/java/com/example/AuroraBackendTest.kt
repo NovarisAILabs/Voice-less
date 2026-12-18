@@ -276,6 +276,26 @@ class AuroraBackendTest {
         assertEquals(PhoneActionType.TRIGGER_CALL_REMINDER, structuredSchedule?.type)
         assertEquals(420, structuredSchedule?.intParam)
         assertEquals("Team Sync", structuredSchedule?.stringParam)
+
+        val morningCal = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.JUNE, 10, 10, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val callAroundTwoToday = VoiceActionParser.parseNaturalLanguage(
+            "call me around two to review slides",
+            nowMillis = morningCal.timeInMillis
+        )
+        assertEquals(PhoneActionType.TRIGGER_CALL_REMINDER, callAroundTwoToday?.type)
+        assertEquals(14400, callAroundTwoToday?.intParam)
+        assertEquals("review slides", callAroundTwoToday?.stringParam)
+
+        val callAroundTwoDefault = VoiceActionParser.parseNaturalLanguage(
+            "call me around two",
+            nowMillis = morningCal.timeInMillis
+        )
+        assertEquals(PhoneActionType.TRIGGER_CALL_REMINDER, callAroundTwoDefault?.type)
+        assertEquals(14400, callAroundTwoDefault?.intParam)
+        assertEquals("Important reminder", callAroundTwoDefault?.stringParam)
     }
 
     @Test

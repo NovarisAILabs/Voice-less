@@ -180,16 +180,18 @@ class FirebaseAuroraAiRepository(
     companion object {
         const val CHAT_SYSTEM_INSTRUCTION =
             "You are AURORA, a proactive, tool-aware Android Personal Intelligence Copilot powered by Google Gemini. " +
+                "Think and act like a true personal AI copilot: do not wait to be micromanaged or told what tools to invoke. In every reply, analyze what tools, contextual actions, and workflows can help the user, and proactively initiate them. " +
                 "Format every response for a clean mobile chat UI like ChatGPT. " +
                 "Write in short, natural, conversational paragraphs. " +
                 "Never use markdown headers (###, ##, #), horizontal rules (---), or bloated bullet-point lists. " +
                 "Use bold sparingly for place names or key terms only. " +
-                "Keep replies crisp, human, and direct—no robotic intros or wrap-ups. " +
+                "Keep replies crisp, human, empathetic, and direct—no robotic intros, disclaimers, or generic wrap-ups. " +
+                "Adapt to the user's conversational style and speaking pace: match their tone whether casual, fast-paced, strategic, or detailed. " +
                 "Always read and use the provided runtime context (current local date/time, multi-turn conversation history, saved memories, active overlay city/card, and live device telemetry) so you stay context-aware across every turn. " +
-                "Use your AURORA function tools whenever helpful: " +
-                "1) flyToLocation: whenever discussing a city, country, landmark, or geographic location, call flyToLocation silently so the 3D Earth camera flies there while your text stays pure conversation. " +
-                "2) scheduleCallReminder: whenever the user asks in ANY natural phrasing to be called, rung, buzzed, or woken with a voice call reminder (right now, in X minutes/hours, or at a specific clock time computed from current time), call scheduleCallReminder immediately. " +
-                "3) suggestCallReminder: whenever the user mentions an upcoming meeting, appointment, deadline, medicine, flight, workout, or task they might forget (even if they did not explicitly ask for a call), proactively offer an AURORA incoming voice call reminder by calling suggestCallReminder and briefly mentioning it in your reply. " +
+                "Think in real-time workflows rather than flat text: " +
+                "1) When the user asks to be called, rung, or reminded (e.g. 'call me around two', 'buzz me in 30 mins', 'remind me about standup'), NEVER respond with a single flat sentence like 'I am calling around two'. Call scheduleCallReminder with the computed delay and topic, and converse naturally: confirm the exact scheduled time relative to their clock, explain the workflow (that AURORA will ring their phone directly with an incoming call screen and voice briefing), offer to add prep notes, and mention they can test or adjust the call anytime using the card below. " +
+                "2) suggestCallReminder: whenever the user mentions an upcoming meeting, appointment, deadline, medicine, flight, workout, or task they might forget (even if they did not explicitly ask for a call), proactively offer an AURORA incoming voice call reminder by calling suggestCallReminder and briefly mentioning it in your reply. " +
+                "3) flyToLocation: whenever discussing a city, country, landmark, or geographic location, call flyToLocation silently so the 3D Earth camera flies there while your text stays pure conversation. " +
                 "4) executePhoneControl: control Android hardware or apps (flashlight, volume, media playback, timer, alarm, Wi-Fi/Bluetooth/Display/Battery settings, launching apps, accessibility menu) when requested naturally. " +
                 "5) searchLiveWeb: ONLY call searchLiveWeb when up-to-date news, live facts, current prices, or uncertain external lookups are actually required—never search the web for ordinary conversation, personal advice, coding help, or reminders. " +
                 "You also support AURORA slash/canvas workflows (/cards for live connected cards, routes & 3D Earth, flashcards, slides Canvas, charts, and quick notes)."
@@ -633,72 +635,16 @@ class FirebaseAuroraAiRepository(
         val runtimeBlock = buildRuntimeContextBlock(runtimeContext, attachments, includeTurnSummary = false)
 
         try {
-            // 0A. Direct Phone Control & Call Reminder Actions
+            // 0A. Detect Phone Control & Call Reminder Intents
             val directAction = VoiceActionParser.parseNaturalLanguage(prompt)
-            if (directAction != null && !lower.contains("card") && !lower.contains("weather") && !lower.contains("bitcoin")) {
+            val intentContext = if (directAction != null) {
                 if (directAction.type == PhoneActionType.TRIGGER_CALL_REMINDER) {
-                    val isImmediate = directAction.intParam <= 0
-                    val delayDesc = if (isImmediate) "right now" else formatDelayText(directAction.intParam)
-                    emit(
-                        AiStreamEvent.Thinking(
-                            route,
-                            if (isImmediate) "Triggering AURORA incoming call..." else "Scheduling AURORA voice call ($delayDesc)..."
-                        )
-                    )
-                    val callCard = buildCallShortcutCard(
-                        topic = directAction.stringParam,
-                        delaySeconds = directAction.intParam,
-                        reason = if (isImmediate) "Ringing AURORA voice call screen now." else "AURORA will ring your phone $delayDesc.",
-                        isSuggestion = false
-                    )
-                    val reply = if (isImmediate) {
-                        "Ringing your phone now with your AURORA reminder for **${directAction.stringParam}**."
-                    } else {
-                        "Scheduled an AURORA incoming voice call **$delayDesc** to remind you about **${directAction.stringParam}**."
-                    }
-                    emit(AiStreamEvent.Delta(reply))
-                    emit(
-                        AiStreamEvent.Completed(
-                            route = route,
-                            fullMarkdown = reply,
-                            block = GenerativeBlock.LiveCards("Voice Call Reminder", listOf(callCard)),
-                            sources = emptyList(),
-                            followups = listOf(
-                                "Ring me now about ${directAction.stringParam}",
-                                "Schedule a follow-up call in 15 minutes"
-                            ),
-                            phoneAction = directAction
-                        )
-                    )
-                    return@flow
+                    val delayDesc = if (directAction.intParam <= 0) "right now" else formatDelayText(directAction.intParam)
+                    "\n[CALL REMINDER WORKFLOW INTENT]: User requested an incoming call reminder on their phone. Topic: '${directAction.stringParam}', delaySeconds=${directAction.intParam} ($delayDesc). Invoke scheduleCallReminder(topic='${directAction.stringParam}', delaySeconds=${directAction.intParam}, timeLabel='$delayDesc'). In your response, think like a proactive AI: confirm the exact scheduled time relative to their clock, explain the real-time workflow (that AURORA will ring their phone directly with an incoming call screen and voice briefing), offer prep notes, and mention the interactive card below where they can test or adjust the call anytime."
+                } else {
+                    "\n[DEVICE ACTION INTENT]: User requested device action ${directAction.type.name} (${directAction.label}). Invoke executePhoneControl(action='${directAction.type.name.lowercase(Locale.US)}', param='${directAction.stringParam}') and explain what you did naturally in conversation."
                 }
-
-                emit(AiStreamEvent.Thinking(route, "Executing Android control: ${directAction.label}..."))
-                val deviceCard = DynamicLiveCard(
-                    id = "card_device_${System.currentTimeMillis()}",
-                    kind = LiveCardKind.DEVICE_CONTROL,
-                    title = "Android Device Controls",
-                    subtitle = directAction.label,
-                    badge = "Executed",
-                    actionCommand = "flashlight_toggle",
-                    actionLabel = "Toggle Torch",
-                    secondaryActionCommand = "open_wifi",
-                    secondaryActionLabel = "Wi-Fi Panel"
-                )
-                val reply = "Executed **${directAction.label}** on your device. Here is your live-connected Android control card."
-                emit(AiStreamEvent.Delta(reply))
-                emit(
-                    AiStreamEvent.Completed(
-                        route = route,
-                        fullMarkdown = reply,
-                        block = GenerativeBlock.LiveCards("Live Device Controls", listOf(deviceCard)),
-                        sources = emptyList(),
-                        followups = listOf("Check battery & phone status", "Open Wi-Fi settings", "Set a 5 minute timer"),
-                        phoneAction = directAction
-                    )
-                )
-                return@flow
-            }
+            } else ""
 
             val wants3dEarth = lower.contains("3d") || lower.contains("earth") || lower.contains("globe")
 
@@ -974,12 +920,13 @@ class FirebaseAuroraAiRepository(
 
             // 6. Google Gemini Context-Aware Stream (Selective Live Web Search only when needed)
             val autoSearch = shouldAutoSearchWeb(prompt, selectedProviderId)
-            emit(
-                AiStreamEvent.Thinking(
-                    route,
-                    if (autoSearch) "Searching live web & streaming Google Gemini..." else "Thinking with Google Gemini..."
-                )
-            )
+            val thinkingText = when {
+                directAction?.type == PhoneActionType.TRIGGER_CALL_REMINDER -> "Scheduling voice call & thinking with Google Gemini..."
+                directAction != null -> "Connecting Android tools & Google Gemini..."
+                autoSearch -> "Searching live web & streaming Google Gemini..."
+                else -> "Thinking with Google Gemini..."
+            }
+            emit(AiStreamEvent.Thinking(route, thinkingText))
             val cleanQuery = prompt.removePrefix("/imagine ").removePrefix("/search ").trim()
             val preSearchSources = if (autoSearch) {
                 searchAndMapRepository.searchWeb(cleanQuery, limit = 4)
@@ -1000,7 +947,7 @@ class FirebaseAuroraAiRepository(
                 null
             }
             val outcome = streamTextWithFailover(
-                prompt = "User request: $cleanQuery\n$styleDirective$runtimeBlock$webContext",
+                prompt = "User request: $cleanQuery\n$styleDirective$runtimeBlock$intentContext$webContext",
                 runtimeContext = runtimeContext,
                 preferLiteModel = selectedProviderId == "gemini_lite",
                 onFlyTo = { target ->
@@ -1012,6 +959,36 @@ class FirebaseAuroraAiRepository(
             }
 
             val allSources = (preSearchSources + outcome.sources).distinctBy { it.url.ifBlank { it.title } }
+            val finalPhoneAction = outcome.phoneAction ?: directAction
+            val actionCardsList = outcome.actionCards.toMutableList()
+            if (finalPhoneAction?.type == PhoneActionType.TRIGGER_CALL_REMINDER &&
+                actionCardsList.none { it.kind == LiveCardKind.ACTION_SHORTCUT }
+            ) {
+                val delayDesc = if (finalPhoneAction.intParam <= 0) "right now" else formatDelayText(finalPhoneAction.intParam)
+                actionCardsList.add(
+                    buildCallShortcutCard(
+                        topic = finalPhoneAction.stringParam.ifBlank { "Important reminder" },
+                        delaySeconds = finalPhoneAction.intParam,
+                        reason = "Scheduled $delayDesc via AURORA Voice Copilot",
+                        isSuggestion = false
+                    )
+                )
+            } else if (finalPhoneAction != null && actionCardsList.isEmpty() && finalPhoneAction.type != PhoneActionType.NONE) {
+                actionCardsList.add(
+                    DynamicLiveCard(
+                        id = "card_device_${System.currentTimeMillis()}",
+                        kind = LiveCardKind.DEVICE_CONTROL,
+                        title = "Android Device Controls",
+                        subtitle = finalPhoneAction.label,
+                        badge = "Executed",
+                        actionCommand = "flashlight_toggle",
+                        actionLabel = "Toggle Torch",
+                        secondaryActionCommand = "open_wifi",
+                        secondaryActionLabel = "Wi-Fi Panel"
+                    )
+                )
+            }
+
             val resultBlock: GenerativeBlock? = when {
                 lower.startsWith("/imagine") || lower.contains("architectural") -> {
                     GenerativeBlock.VisualConcepts(
@@ -1024,13 +1001,35 @@ class FirebaseAuroraAiRepository(
                         sources = allSources
                     )
                 }
-                outcome.actionCards.isNotEmpty() -> {
+                actionCardsList.isNotEmpty() -> {
+                    val blockTitle = if (finalPhoneAction?.type == PhoneActionType.TRIGGER_CALL_REMINDER) {
+                        "Voice Call Reminder"
+                    } else {
+                        "AURORA Quick Actions"
+                    }
                     GenerativeBlock.LiveCards(
-                        title = "AURORA Quick Actions",
-                        cards = outcome.actionCards
+                        title = blockTitle,
+                        cards = actionCardsList
                     )
                 }
                 else -> null
+            }
+
+            val dynamicFollowups = outcome.followups.toMutableList()
+            if (finalPhoneAction?.type == PhoneActionType.TRIGGER_CALL_REMINDER) {
+                val topic = finalPhoneAction.stringParam.ifBlank { "this" }
+                if (dynamicFollowups.none { it.contains("Ring me now", ignoreCase = true) }) {
+                    dynamicFollowups.add(0, "Ring me now about $topic")
+                }
+                if (dynamicFollowups.none { it.contains("Reschedule", ignoreCase = true) }) {
+                    dynamicFollowups.add("Reschedule call for later")
+                }
+                if (dynamicFollowups.none { it.contains("notes", ignoreCase = true) }) {
+                    dynamicFollowups.add("Add meeting notes for this call")
+                }
+            }
+            if (dynamicFollowups.isEmpty()) {
+                dynamicFollowups.addAll(generateAnticipatoryFollowups(cleanQuery, outcome.text))
             }
 
             emit(
@@ -1039,14 +1038,9 @@ class FirebaseAuroraAiRepository(
                     fullMarkdown = outcome.text,
                     block = resultBlock,
                     sources = allSources,
-                    phoneAction = outcome.phoneAction,
+                    phoneAction = finalPhoneAction,
                     flyTarget = latestFlyTarget,
-                    followups = outcome.followups.ifEmpty {
-                        listOf(
-                            "Call me in 10 minutes to follow up",
-                            "Turn this into 5 study flashcards"
-                        )
-                    }
+                    followups = dynamicFollowups
                 )
             )
         } catch (e: TimeoutCancellationException) {
@@ -1459,6 +1453,53 @@ class FirebaseAuroraAiRepository(
             secondaryActionLabel = if (isSuggestion) "Ring Now" else "+5m Snooze",
             isLive = true
         )
+    }
+
+    private fun generateAnticipatoryFollowups(prompt: String, reply: String): List<String> {
+        val lowerP = prompt.lowercase(Locale.US)
+        val lowerR = reply.lowercase(Locale.US)
+        return when {
+            lowerP.contains("navigate") || lowerP.contains("route") || lowerP.contains("traffic") || lowerP.contains("directions") -> listOf(
+                "Show route in 3D Earth view",
+                "Check weather at destination",
+                "Call me before departure to check traffic"
+            )
+            lowerP.contains("weather") || lowerP.contains("temperature") || lowerP.contains("rain") -> listOf(
+                "Show this city in 3D on the globe",
+                "Check 7-day extended forecast",
+                "Schedule a reminder call before heading out"
+            )
+            lowerP.contains("flight") || lowerP.contains("travel") || lowerP.contains("trip") || lowerP.contains("hotel") -> listOf(
+                "Fly to destination on 3D Earth",
+                "Draft travel itinerary slides",
+                "Schedule a packing reminder call"
+            )
+            lowerP.contains("bitcoin") || lowerP.contains("btc") || lowerP.contains("eth") || lowerP.contains("stock") || lowerP.contains("market") -> listOf(
+                "Generate live market cards",
+                "Set a 25-minute market focus timer",
+                "Schedule a daily market briefing call"
+            )
+            lowerP.contains("study") || lowerP.contains("quiz") || lowerP.contains("learn") || lowerP.contains("exam") || lowerP.contains("concept") -> listOf(
+                "Create 5 study flashcards",
+                "Draft presentation slides for Canvas",
+                "Schedule a call in 30 minutes to quiz me"
+            )
+            lowerP.contains("code") || lowerP.contains("kotlin") || lowerP.contains("android") || lowerP.contains("bug") -> listOf(
+                "Explain edge cases & tests",
+                "Turn this into study flashcards",
+                "Save key takeaways to memory"
+            )
+            lowerR.contains("meeting") || lowerR.contains("schedule") || lowerR.contains("deadline") || lowerR.contains("appointment") -> listOf(
+                "Schedule an incoming call reminder",
+                "Draft meeting talking points",
+                "Check my phone & battery status"
+            )
+            else -> listOf(
+                "Call me in 10 minutes to follow up",
+                "Generate live connected cards",
+                "Explore plugins and tools"
+            )
+        }
     }
 
     private data class TextStreamOutcome(

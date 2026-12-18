@@ -275,18 +275,36 @@ object VoiceActionParser {
             }
             working = working.removeRange(relMatch.range)
         } else {
-            // 2. Clock time (e.g. "at 6:30 pm", "at 8pm", "for 14:30")
+            // 2. Clock time (e.g. "at 6:30 pm", "at 8pm", "for 14:30", "around 2", "around two", "at 3")
+            val wordNumbers = mapOf(
+                "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6,
+                "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10, "eleven" to 11, "twelve" to 12
+            )
             val clockRegex = Regex(
-                """\b(?:at|for|around)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b""",
+                """\b(?:at|for|around|by)\s+(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?::(\d{2}))?\s*(am|pm|o'clock)?\b""",
                 RegexOption.IGNORE_CASE
             )
             val clockMatch = clockRegex.find(working)
-            if (clockMatch != null && (clockMatch.groupValues[2].isNotEmpty() || clockMatch.groupValues[3].isNotEmpty())) {
-                var hour = clockMatch.groupValues[1].toIntOrNull() ?: 9
+            if (clockMatch != null) {
+                val rawH = clockMatch.groupValues[1].lowercase(Locale.US)
+                var hour = wordNumbers[rawH] ?: (rawH.toIntOrNull() ?: 9)
                 val minute = clockMatch.groupValues[2].toIntOrNull()?.coerceIn(0, 59) ?: 0
                 val ampm = clockMatch.groupValues[3].lowercase(Locale.US)
-                if (ampm == "pm" && hour in 1..11) hour += 12
-                if (ampm == "am" && hour == 12) hour = 0
+
+                val currentCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+                val currentHour24 = currentCal.get(Calendar.HOUR_OF_DAY)
+
+                if (ampm == "pm" && hour in 1..11) {
+                    hour += 12
+                } else if (ampm == "am" && hour == 12) {
+                    hour = 0
+                } else if (ampm.isEmpty() || ampm == "o'clock") {
+                    hour = when {
+                        hour in 1..6 -> hour + 12
+                        hour in 7..11 -> if (currentHour24 >= hour + 1) hour + 12 else hour
+                        else -> hour
+                    }
+                }
                 hour = hour.coerceIn(0, 23)
 
                 val cal = Calendar.getInstance().apply {
