@@ -53,8 +53,14 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Assemble debug APK and run unit tests
-        run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest
+      - name: Verify Gradle installation
+        run: gradle --version
+
+      - name: Assemble debug APK
+        run: gradle --no-daemon --console=plain --stacktrace --no-configuration-cache :app:assembleDebug
+
+      - name: Run unit tests
+        run: gradle --no-daemon --console=plain --stacktrace --no-configuration-cache :app:testDebugUnitTest
 
       - name: Upload debug APK
         if: success()
