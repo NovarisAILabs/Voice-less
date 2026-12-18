@@ -44,12 +44,22 @@ fun AuroraCesiumGlobeView(
 ) {
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val html = remember(mapData.origin, mapData.destination, mapData.routePolyline) {
         buildCesiumGlobeHtml(mapData)
     }
 
-    DisposableEffect(Unit) {
-        onDispose { }
+    DisposableEffect(webViewRef) {
+        val activeView = webViewRef
+        onDispose {
+            activeView?.let { view ->
+                runCatching {
+                    view.stopLoading()
+                    view.loadUrl("about:blank")
+                    view.destroy()
+                }
+            }
+        }
     }
 
     Box(modifier = modifier) {
@@ -57,6 +67,7 @@ fun AuroraCesiumGlobeView(
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
                 WebView(context).apply {
+                    webViewRef = this
                     setBackgroundColor(AndroidColor.rgb(3, 8, 20))
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
