@@ -34,6 +34,15 @@ internal object VeraCore {
         val redundancyPenalty: Double = 0.0, val renderingCost: Double = 0.0
     )
     data class Candidate(val type: Kind, val segmentId: String, val score: Double, val reason: String)
+    data class Claim(
+        val id: String, val text: String, val sourceIds: List<String>,
+        val status: String = "supported", val confidence: Double? = null
+    )
+    enum class ActionType { OPEN_URL, EXPAND, SELECT, COPY, DOWNLOAD, SUBMIT, MEDIA_CONTROL }
+    data class Action(
+        val id: String, val type: ActionType, val label: String, val enabled: Boolean,
+        val payload: Map<String, String> = emptyMap(), val requiresConfirmation: Boolean = false
+    )
     data class Viewport(val widthDp: Int, val heightDp: Int, val device: Device, val reducedMotion: Boolean = false)
     data class RenderPlan(val intent: Intent, val layout: Layout, val selected: List<Candidate>, val fallbackToText: Boolean, val sourceIds: List<String>)
 
@@ -69,6 +78,35 @@ internal object VeraCore {
         }
         return response.copy(segments = segments, sources = safeSources)
     }
+
+    /** Referential integrity only; semantic claim support still requires source assessment. */
+    fun validateClaims(claims: List<Claim>, sources: List<Source>): List<Claim> {
+        val sourceIds = sources.filter { isSafeHttpUrl(it.url) }.map { it.id }.toSet()
+        return claims.map { claim ->
+            val valid = claim.sourceIds.filter { it in sourceIds }.distinct()
+            claim.copy(sourceIds = valid, status = if (valid.isEmpty()) "unsupported" else claim.status)
+        }
+    }
+
+    /** Allowlisted action validation. The UI must still enforce authentication and authorization. */
+    fun validateActions(actions: List<Action>, permissions: Set<String>): List<Action> =
+        actions.map { action ->
+            val permission = action.type.name.lowercase(Locale.US)
+            val urlRequired = action.type == ActionType.OPEN_URL || action.type == ActionType.DOWNLOAD
+            val urlValid = !urlRequired || action.payload["url"]?.let(::isSafeHttpUrl) == true
+            val payloadValid = when (action.type) {
+                ActionType.EXPAND, ActionType.SELECT -> !action.payload["targetId"].isNullOrBlank()
+                ActionType.COPY -> action.payload.containsKey("text")
+                ActionType.SUBMIT -> !action.payload["formId"].isNullOrBlank()
+                ActionType.MEDIA_CONTROL -> action.payload["command"] in setOf("play", "pause", "stop")
+                ActionType.OPEN_URL, ActionType.DOWNLOAD -> urlValid
+            }
+            action.copy(
+                enabled = action.enabled && payloadValid && permission in permissions,
+                requiresConfirmation = action.requiresConfirmation ||
+                    action.type == ActionType.SUBMIT || action.type == ActionType.DOWNLOAD
+            )
+        }
 
     fun isSafeHttpUrl(raw: String): Boolean = try {
         val uri = URI(raw.trim())
