@@ -29,7 +29,7 @@ def test_audio_peak_dbfs_handles_silence():
 def test_lexicon_override_loader(tmp_path):
     mod = load("03_phonemize")
     p = tmp_path / "lexicon.csv"
-    p.write_text("text,phonemes,notes\\nAURORA,ɔːˈrɔːrə,brand\\n", encoding="utf-8")
+    p.write_text("text,phonemes,notes\nAURORA,ɔːˈrɔːrə,brand\n", encoding="utf-8")
     assert mod.load_overrides(p)["AURORA"] == "ɔːˈrɔːrə"
 
 def test_streaming_importer_safe_ids():
