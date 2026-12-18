@@ -119,6 +119,8 @@ import com.example.domain.model.ChatMessage
 import com.example.domain.model.OrbState
 import com.example.ui.components.AuroraOpenMapViewport
 import com.example.ui.components.AuroraCesiumGlobeView
+import com.example.ui.components.Aurora3DGlobeCanvas
+import com.example.ui.components.GlobeCityPin
 import com.example.ui.components.GenerativeBlockView
 import com.example.ui.components.MarkdownRichText
 import com.example.ui.theme.AuroraColors

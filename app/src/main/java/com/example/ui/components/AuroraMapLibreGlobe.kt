@@ -583,37 +583,3 @@ private fun buildMapLibreGlobeHtml(
 </html>
     """.trimIndent()
 }
-
-
-/** Lightweight city marker model retained for existing globe cards. */
-data class GlobeCityPin(
-    val name: String,
-    val lat: Double,
-    val lon: Double,
-    val color: Color = Color(0xFF38BDF8)
-)
-
-/**
- * Backwards-compatible name used by older chat cards. It shares the existing
- * MapLibre globe implementation rather than introducing another renderer.
- */
-@Composable
-fun Aurora3DGlobeCanvas(
-    modifier: Modifier = Modifier,
-    initialLonRad: Float = 0.08f,
-    initialLatRad: Float = 0.15f,
-    flyZoom: Float = 1.65f,
-    cities: List<GlobeCityPin> = emptyList(),
-    routeArc: Pair<MapPoint, MapPoint>? = null,
-    autoRotate: Boolean = true
-) {
-    AuroraMapLibreGlobeView(
-        modifier = modifier,
-        initialLonRad = initialLonRad,
-        initialLatRad = initialLatRad,
-        flyZoom = flyZoom,
-        cities = cities,
-        routeArc = routeArc,
-        autoRotate = autoRotate
-    )
-}
