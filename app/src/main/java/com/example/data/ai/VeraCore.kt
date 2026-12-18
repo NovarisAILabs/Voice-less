@@ -176,10 +176,15 @@ internal object VeraCore {
                 Intent.NAVIGATE -> if (segment.kind in setOf(Kind.MAP, Kind.PLACE)) 1.0 else .2
                 Intent.RESEARCH -> if (segment.kind in setOf(Kind.CITATION, Kind.NEWS, Kind.TABLE)) .9 else .4
                 Intent.DISCOVER -> if (segment.kind in setOf(Kind.IMAGE, Kind.GALLERY, Kind.PLACE, Kind.BUSINESS)) .9 else .4
-                else -> if (segment.kind == Kind.TEXT) .25 else .65
+                else -> if (segment.kind == Kind.TEXT) .25 else .7
+            }
+            val interactionValue = when (segment.kind) {
+                Kind.MAP, Kind.GALLERY, Kind.INTERACTIVE -> .8
+                Kind.CHART, Kind.TABLE, Kind.DOCUMENT, Kind.PRODUCT, Kind.BUSINESS, Kind.PLACE -> .75
+                else -> .2
             }
             val score = score(Features(relevance, segment.importance.coerceIn(0.0,1.0), data,
-                if (segment.kind in setOf(Kind.MAP, Kind.GALLERY, Kind.INTERACTIVE)) .8 else .2,
+                interactionValue,
                 evidence, renderingCost = if (viewport.device == Device.MOBILE && segment.kind in setOf(Kind.CHART, Kind.MAP)) .25 else .05))
             if (score >= .58 && data >= .5) Candidate(segment.kind, segment.id, score, "Validated payload; intent=$intent") else null
         }.sortedByDescending { it.score }
