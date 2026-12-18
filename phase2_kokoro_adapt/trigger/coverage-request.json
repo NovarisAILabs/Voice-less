@@ -1,6 +1,4 @@
 {
-  "speaker_id": "84",
-  "run_smoke_test": false,
-  "human_permission_confirmed": false,
-  "notes": "Schema discovery plus coverage-only rerun. Identify actual speaker column and IDs before any staging or training."
+  "speaker_ids": ["6209", "3922", "8088", "8699"],
+  "notes": "Coverage-only candidate audit. Full scans of train.clean.100 and train.clean.360. No audio staging, no dataset redistribution, no training."
 }
