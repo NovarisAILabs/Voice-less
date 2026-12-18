@@ -1,0 +1,12 @@
+task: single_speaker_english
+target_sample_rate: 24000
+target_channels: 1
+min_duration_seconds: 1.0
+max_duration_seconds: 15.0
+trim_threshold_db: -45.0
+peak_ceiling_dbfs: -1.5
+validation_ratio: 0.05
+split_seed: voice-less-phase2-v1
+speaker_cosine_threshold: 0.80
+phonemizer: misaki
+phonemizer_language: en
