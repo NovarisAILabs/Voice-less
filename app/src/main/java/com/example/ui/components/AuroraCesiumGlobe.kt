@@ -97,6 +97,7 @@ fun AuroraCesiumGlobeView(
                             }
                         }
                     }
+                    tag = html
                     loadDataWithBaseURL(
                         "https://aurora.local/",
                         html,
@@ -106,7 +107,20 @@ fun AuroraCesiumGlobeView(
                     )
                 }
             },
-            update = { }
+            update = { view ->
+                if (view.tag != html) {
+                    loading = true
+                    failed = false
+                    view.tag = html
+                    view.loadDataWithBaseURL(
+                        "https://aurora.local/",
+                        html,
+                        "text/html",
+                        "UTF-8",
+                        null
+                    )
+                }
+            }
         )
         if (loading) {
             CircularProgressIndicator(
