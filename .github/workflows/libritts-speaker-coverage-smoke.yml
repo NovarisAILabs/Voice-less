@@ -70,9 +70,14 @@ jobs:
             fi
           else
             SPLIT="train.clean.360"
-            IDS=$(python -c "import json; print(','.join(json.load(open('phase2_kokoro_adapt/trigger/coverage-request.json'))['speaker_ids']))")
-            echo "mode=selected" >> "$GITHUB_OUTPUT"
-            echo "ids=$IDS" >> "$GITHUB_OUTPUT"
+            ALL=$(python -c "import json; print(str(json.load(open('phase2_kokoro_adapt/trigger/coverage-request.json')).get('all_speakers', False)).lower())")
+            if [ "$ALL" = "true" ]; then
+              echo "mode=all" >> "$GITHUB_OUTPUT"
+            else
+              IDS=$(python -c "import json; print(','.join(json.load(open('phase2_kokoro_adapt/trigger/coverage-request.json'))['speaker_ids']))")
+              echo "mode=selected" >> "$GITHUB_OUTPUT"
+              echo "ids=$IDS" >> "$GITHUB_OUTPUT"
+            fi
           fi
           echo "split=$SPLIT" >> "$GITHUB_OUTPUT"
       - name: Audit complete speaker coverage
