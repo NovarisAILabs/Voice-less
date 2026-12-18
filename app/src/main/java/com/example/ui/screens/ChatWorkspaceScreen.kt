@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
@@ -285,9 +286,9 @@ private fun WelcomeScreenContent(
             Spacer(Modifier.height(28.dp))
 
             val starters = listOf(
-                Triple("Navigate from Benin City to Lagos", "2D/3D Map Preview & AI directions", Icons.Default.Navigation to MaterialTheme.colorScheme.primary),
+                Triple("Call me now to remind me about the roadmap sync", "Simulate incoming voice reminder call", Icons.Default.Call to AuroraColors.OrbCyan),
                 Triple("Explore Earth in 3D & check local weather", "Launch Siri-style Orb Overlay", Icons.Default.Public to ext.success),
-                Triple("Best wireless headphones under $300", "Horizontal Flow Cards & comparison", Icons.Default.Headphones to MaterialTheme.colorScheme.tertiary),
+                Triple("Navigate from Benin City to Lagos", "2D/3D Map Preview & AI directions", Icons.Default.Navigation to MaterialTheme.colorScheme.primary),
                 Triple("Create 5 flashcards on Human Anatomy", "Interactive 3D flip-card deck", Icons.Default.Layers to MaterialTheme.colorScheme.secondary)
             )
 

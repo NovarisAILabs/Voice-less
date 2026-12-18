@@ -96,6 +96,7 @@ import com.example.domain.model.PinnedUtilityTemplate
 import com.example.domain.model.VoiceCommandUiState
 import com.example.ui.OverlayUiState
 import com.example.ui.components.AuroraAccessibilityMenu
+import com.example.ui.components.AuroraCallReminderStage
 import com.example.ui.components.DynamicLiveCardItem
 import com.example.ui.components.FluidAuroraOrb
 import com.example.ui.theme.AuroraColors
@@ -142,6 +143,11 @@ fun AuroraAmbientOverlay(
     onAnalyzeScreen: (String) -> Unit = {},
     onOpenAssistantSettings: () -> Unit = {},
     onOpenSystemAccessibilitySettings: () -> Unit = {},
+    onAnswerCall: () -> Unit = {},
+    onDeclineCall: () -> Unit = {},
+    onSnoozeCall: () -> Unit = {},
+    onEndCall: () -> Unit = {},
+    onToggleCallMute: () -> Unit = {},
     onHandoffToApp: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -166,6 +172,7 @@ fun AuroraAmbientOverlay(
 
     BackHandler {
         when {
+            overlayState.activeCallSession != null -> onDeclineCall()
             overlayState.activeSheet != OverlaySheetMode.NONE -> onCloseSheet()
             overlayState.isPresenterVisible -> onDismissPresenter()
             else -> onClose()
@@ -572,6 +579,23 @@ fun AuroraAmbientOverlay(
                     )
                 }
             }
+        }
+
+        val callSession = overlayState.activeCallSession
+        if (callSession != null) {
+            AuroraCallReminderStage(
+                session = callSession,
+                audioLevel = audioLevel,
+                isMuted = overlayState.isCallMuted,
+                onAnswer = onAnswerCall,
+                onDecline = onDeclineCall,
+                onSnooze = onSnoozeCall,
+                onEndCall = onEndCall,
+                onToggleMute = onToggleCallMute,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(10f)
+            )
         }
     }
 }

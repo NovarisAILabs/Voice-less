@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.AddAlert
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FlashlightOn
@@ -411,6 +412,26 @@ fun AuroraAccessibilityMenu(
                         borderColor = borderColor,
                         modifier = Modifier.weight(1f)
                     ) { onExecuteCommand("open_battery", "") }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AccessibleControlTile(
+                        label = "Incoming Call Demo",
+                        icon = Icons.Default.Call,
+                        highlighted = true,
+                        primaryText = primaryText,
+                        borderColor = borderColor,
+                        modifier = Modifier.weight(1f).testTag("simulate_call_btn")
+                    ) { onExecuteCommand("simulate_incoming_call", "0|Project Milestones Sync") }
+
+                    AccessibleControlTile(
+                        label = "Call in 10s ⏱",
+                        icon = Icons.Default.AddAlert,
+                        highlighted = false,
+                        primaryText = primaryText,
+                        borderColor = borderColor,
+                        modifier = Modifier.weight(1f)
+                    ) { onExecuteCommand("simulate_incoming_call", "10|Standup Meeting Follow-up") }
                 }
             }
 

@@ -40,6 +40,8 @@ import com.example.domain.model.SlideItem
 import com.example.domain.model.SpatialMapData
 import com.example.domain.model.TrendingWorkflow
 import com.example.domain.model.UtilityCategory
+import com.example.domain.model.VoiceCallSession
+import com.example.domain.model.VoiceCallStatus
 import com.example.domain.model.VoiceCommandUiState
 import com.example.domain.model.WorkspaceView
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -78,7 +80,9 @@ data class OverlayUiState(
     val focusSecondsRemaining: Int = 14 * 60 + 59,
     val isTimerPaused: Boolean = false,
     val flashcardRevealed: Boolean = false,
-    val dismissedWidgets: Boolean = false
+    val dismissedWidgets: Boolean = false,
+    val activeCallSession: VoiceCallSession? = null,
+    val isCallMuted: Boolean = false
 )
 
 data class MainUiState(
@@ -1118,11 +1122,135 @@ class AuroraViewModel(
             startFocusTimer()
         }
 
+        if (request.type == PhoneActionType.TRIGGER_CALL_REMINDER) {
+            scheduleVoiceCallReminder(request.intParam, request.stringParam.ifBlank { "Important reminder" })
+        }
+
         if (speakResult && outcome.spokenMessage.isNotBlank()) {
             voiceEngine.speak(
                 text = outcome.spokenMessage,
                 speed = settings.value.speechSpeed,
                 autoRead = settings.value.autoReadResponses
+            )
+        }
+    }
+
+    private var callJob: Job? = null
+    private var callDurationJob: Job? = null
+
+    fun scheduleVoiceCallReminder(delaySeconds: Int, message: String) {
+        callJob?.cancel()
+        val cleanMsg = message.ifBlank { "Scheduled reminder" }
+        if (delaySeconds <= 0) {
+            triggerCallReminderNow(cleanMsg)
+        } else {
+            callJob = viewModelScope.launch {
+                delay(delaySeconds * 1000L)
+                triggerCallReminderNow(cleanMsg)
+            }
+        }
+    }
+
+    fun triggerCallReminderNow(message: String) {
+        callDurationJob?.cancel()
+        voiceEngine.triggerWakeHaptic(true)
+        val session = VoiceCallSession(
+            reminderMessage = message,
+            status = VoiceCallStatus.RINGING,
+            durationSeconds = 0,
+            scheduledTimeEpoch = System.currentTimeMillis()
+        )
+        _uiState.update {
+            it.copy(
+                overlay = it.overlay.copy(
+                    isVisible = true,
+                    activeCallSession = session,
+                    isCallMuted = false
+                )
+            )
+        }
+    }
+
+    fun answerVoiceCall() {
+        val currentSession = _uiState.value.overlay.activeCallSession ?: return
+        val connectedSession = currentSession.copy(status = VoiceCallStatus.CONNECTED)
+        _uiState.update {
+            it.copy(
+                overlay = it.overlay.copy(activeCallSession = connectedSession)
+            )
+        }
+        val greeting = "Hello! This is AURORA calling with your reminder: ${connectedSession.reminderMessage}. I am ready to follow up or reschedule whenever you are."
+        voiceEngine.speak(
+            text = greeting,
+            speed = settings.value.speechSpeed,
+            autoRead = true
+        )
+        callDurationJob?.cancel()
+        callDurationJob = viewModelScope.launch {
+            while (true) {
+                delay(1000L)
+                val active = _uiState.value.overlay.activeCallSession
+                if (active == null || active.status != VoiceCallStatus.CONNECTED) break
+                _uiState.update {
+                    it.copy(
+                        overlay = it.overlay.copy(
+                            activeCallSession = active.copy(durationSeconds = active.durationSeconds + 1)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun declineVoiceCall() {
+        callJob?.cancel()
+        callDurationJob?.cancel()
+        voiceEngine.stopSpeaking()
+        _uiState.update {
+            it.copy(
+                overlay = it.overlay.copy(
+                    activeCallSession = null,
+                    lastPhoneActionStatus = "Call reminder dismissed"
+                )
+            )
+        }
+    }
+
+    fun snoozeVoiceCall(minutes: Int = 5) {
+        val topic = _uiState.value.overlay.activeCallSession?.reminderMessage ?: "Reminder"
+        callJob?.cancel()
+        callDurationJob?.cancel()
+        voiceEngine.stopSpeaking()
+        _uiState.update {
+            it.copy(
+                overlay = it.overlay.copy(
+                    activeCallSession = null,
+                    lastPhoneActionStatus = "Reminder snoozed for $minutes min"
+                )
+            )
+        }
+        scheduleVoiceCallReminder(minutes * 60, topic)
+        voiceEngine.speak("Reminder snoozed for $minutes minutes.", speed = settings.value.speechSpeed, autoRead = true)
+    }
+
+    fun endVoiceCall() {
+        callJob?.cancel()
+        callDurationJob?.cancel()
+        voiceEngine.stopSpeaking()
+        _uiState.update {
+            it.copy(
+                overlay = it.overlay.copy(
+                    activeCallSession = null,
+                    lastPhoneActionStatus = "Call reminder completed"
+                )
+            )
+        }
+    }
+
+    fun toggleCallMute() {
+        _uiState.update {
+            it.copy(
+                overlay = it.overlay.copy(isCallMuted = !it.overlay.isCallMuted)
             )
         }
     }

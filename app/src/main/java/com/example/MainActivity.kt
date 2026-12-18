@@ -42,6 +42,7 @@ import com.example.ui.AuroraViewModel
 import com.example.ui.auth.AuroraAuthScreen
 import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.signOut
+import com.example.ui.components.AuroraCallReminderStage
 import com.example.ui.components.AuroraSidebarContent
 import com.example.ui.components.AuroraTopHeader
 import com.example.ui.components.WorkspaceMemoryDialog
@@ -405,6 +406,22 @@ fun AuroraApp(
                 WorkspaceMemoryDialog(
                     memories = memories,
                     onDismiss = { viewModel.setMemoryDialogVisible(false) }
+                )
+            }
+
+            val callSession = uiState.overlay.activeCallSession
+            if (callSession != null) {
+                val audioLevel by viewModel.voiceEngine.audioLevel.collectAsStateWithLifecycle()
+                AuroraCallReminderStage(
+                    session = callSession,
+                    audioLevel = audioLevel,
+                    isMuted = uiState.overlay.isCallMuted,
+                    onAnswer = { viewModel.answerVoiceCall() },
+                    onDecline = { viewModel.declineVoiceCall() },
+                    onSnooze = { viewModel.snoozeVoiceCall(5) },
+                    onEndCall = { viewModel.endVoiceCall() },
+                    onToggleMute = { viewModel.toggleCallMute() },
+                    modifier = Modifier.fillMaxSize()
                 )
             }
         }

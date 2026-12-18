@@ -197,6 +197,16 @@ class DeviceActionController(context: Context) {
                     spokenMessage = "Opening AURORA Accessibility and Quick Controls menu."
                 )
             }
+            PhoneActionType.TRIGGER_CALL_REMINDER -> {
+                val delay = request.intParam
+                val topic = request.stringParam.ifBlank { "Reminder" }
+                val timeLabel = if (delay > 0) "in ${delay / 60} min" else "now"
+                PhoneActionOutcome(
+                    executed = true,
+                    summary = "Scheduled Call Reminder: $topic ($timeLabel)",
+                    spokenMessage = if (delay > 0) "I'll call you $timeLabel to remind you about $topic." else "Calling you now with your reminder."
+                )
+            }
         }
         refreshTelemetry()
         return outcome

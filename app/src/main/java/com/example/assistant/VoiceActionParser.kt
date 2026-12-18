@@ -34,7 +34,8 @@ enum class PhoneActionType {
     LAUNCH_APP,
     OPEN_URL,
     SHOW_DEVICE_STATUS,
-    SHOW_ACCESSIBILITY_MENU
+    SHOW_ACCESSIBILITY_MENU,
+    TRIGGER_CALL_REMINDER
 }
 
 data class PhoneActionRequest(
@@ -181,6 +182,41 @@ object VoiceActionParser {
             return PhoneActionRequest(PhoneActionType.SHOW_DEVICE_STATUS, label = "Live Device Status")
         }
 
+        // Incoming Call Reminder (e.g. "call me in 10 minutes to remind me about my meeting" or "simulate incoming call")
+        if ((lower.contains("simulate") && lower.contains("call")) || lower.contains("test call") || lower.contains("incoming call demo") || lower == "call demo") {
+            return PhoneActionRequest(
+                type = PhoneActionType.TRIGGER_CALL_REMINDER,
+                intParam = 0,
+                stringParam = "Project Status & Milestone Sync",
+                label = "Simulate Incoming Call"
+            )
+        }
+
+        val callReminderMatch = Regex("""(?:call me|ring me)\s+(?:in\s+(\d+)\s*(min|minute|minutes|sec|second|seconds|hour|hours|h|m|s)?\s+)?(?:to remind me\s+(?:about\s+)?|about\s+)(.+)""", RegexOption.IGNORE_CASE).find(raw)
+            ?: Regex("""(?:call me|ring me)\s+(?:now\s+)?to remind me\s+(?:about\s+)?(.+)""", RegexOption.IGNORE_CASE).find(raw)
+        if (callReminderMatch != null) {
+            val hasDelay = callReminderMatch.groupValues.size >= 3 && callReminderMatch.groupValues[1].isNotEmpty()
+            val delaySec = if (hasDelay) {
+                val amount = callReminderMatch.groupValues[1].toIntOrNull() ?: 10
+                val unit = callReminderMatch.groupValues[2].lowercase(Locale.US)
+                when {
+                    unit.startsWith("h") -> amount * 3600
+                    unit.startsWith("s") -> amount
+                    else -> amount * 60
+                }
+            } else 0
+            val topic = callReminderMatch.groupValues.last().trim()
+                .replace(Regex("""^[.,\s]+"""), "")
+                .ifBlank { "Important reminder" }
+
+            return PhoneActionRequest(
+                type = PhoneActionType.TRIGGER_CALL_REMINDER,
+                intParam = delaySec,
+                stringParam = topic,
+                label = "Call Reminder: $topic"
+            )
+        }
+
         // Camera
         if (lower.contains("open camera") || lower.contains("take a photo") || lower.contains("take a picture") || lower.contains("launch camera")) {
             return PhoneActionRequest(PhoneActionType.OPEN_CAMERA, label = "Open Camera")
@@ -273,6 +309,12 @@ object VoiceActionParser {
             "open_url" -> PhoneActionRequest(PhoneActionType.OPEN_URL, stringParam = param)
             "show_device_status" -> PhoneActionRequest(PhoneActionType.SHOW_DEVICE_STATUS, label = "Device Status")
             "show_accessibility_menu" -> PhoneActionRequest(PhoneActionType.SHOW_ACCESSIBILITY_MENU, label = "Accessibility Menu")
+            "trigger_call_reminder", "simulate_incoming_call" -> {
+                val parts = param.split("|", limit = 2)
+                val delay = parts.getOrNull(0)?.toIntOrNull() ?: 0
+                val topic = parts.getOrNull(1)?.ifBlank { "AURORA Reminder" } ?: "AURORA Reminder"
+                PhoneActionRequest(PhoneActionType.TRIGGER_CALL_REMINDER, intParam = delay, stringParam = topic, label = "Call Reminder: $topic")
+            }
             else -> null
         }
     }

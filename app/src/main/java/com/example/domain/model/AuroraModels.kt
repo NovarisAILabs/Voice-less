@@ -20,6 +20,24 @@ enum class LiveCardKind {
     WEATHER, MARKET_QUOTE, DEVICE_CONTROL, FOCUS_TIMER, ROUTE_MAP, FLASHCARD, ACTION_SHORTCUT, WEB_INSIGHT, EARTH_3D, QUICK_NOTE
 }
 
+enum class VoiceCallStatus {
+    RINGING,
+    CONNECTED,
+    COMPLETED,
+    DISMISSED
+}
+
+data class VoiceCallSession(
+    val id: String = "call_${System.currentTimeMillis()}",
+    val callerName: String = "AURORA AI",
+    val callerTitle: String = "Personal Intelligence Assistant",
+    val reminderMessage: String,
+    val status: VoiceCallStatus = VoiceCallStatus.RINGING,
+    val durationSeconds: Int = 0,
+    val scheduledTimeEpoch: Long = System.currentTimeMillis(),
+    val isDemo: Boolean = false
+)
+
 enum class UtilityCategory(val label: String) {
     DEVICE_SYSTEM("Device & System"),
     LIVE_TELEMETRY("Live Telemetry & Location"),

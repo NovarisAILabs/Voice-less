@@ -147,6 +147,11 @@ class AssistOverlayActivity : ComponentActivity() {
                         onAnalyzeScreen = { viewModel.analyzeOrTranslateScreen(translate = false, clipboardText = it) },
                         onOpenAssistantSettings = { viewModel.openAndroidAssistantSettings(this@AssistOverlayActivity) },
                         onOpenSystemAccessibilitySettings = { viewModel.openAndroidAccessibilitySettings(this@AssistOverlayActivity) },
+                        onAnswerCall = { viewModel.answerVoiceCall() },
+                        onDeclineCall = { viewModel.declineVoiceCall() },
+                        onSnoozeCall = { viewModel.snoozeVoiceCall(5) },
+                        onEndCall = { viewModel.endVoiceCall() },
+                        onToggleCallMute = { viewModel.toggleCallMute() },
                         onHandoffToApp = { prompt ->
                             viewModel.closeOverlay()
                             val mainIntent = Intent(this@AssistOverlayActivity, MainActivity::class.java).apply {
