@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -50,6 +51,7 @@ import com.example.ui.theme.RedHatMonoFontFamily
 private sealed interface MarkdownBlock {
     data class Heading(val level: Int, val text: String) : MarkdownBlock
     data class Paragraph(val text: String) : MarkdownBlock
+    data class Quote(val text: String) : MarkdownBlock
     data class BulletItem(val marker: String, val text: String) : MarkdownBlock
     data class CodeBlock(val language: String, val code: String) : MarkdownBlock
     data object Divider : MarkdownBlock
@@ -76,10 +78,11 @@ fun MarkdownRichText(
     }
     val blocks = remember(sanitized) { parseMarkdownBlocks(sanitized) }
 
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    SelectionContainer {
+        Column(
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
         blocks.forEach { block ->
             when (block) {
                 is MarkdownBlock.Divider -> {
@@ -96,14 +99,11 @@ fun MarkdownRichText(
                     Text(
                         text = annotated,
                         style = when (block.level) {
-                            1 -> MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                lineHeight = 26.sp
-                            )
-                            else -> MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                lineHeight = 24.sp
-                            )
+                            1 -> MaterialTheme.typography.headlineSmall.copy(fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold)
+                            2 -> MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold)
+                            3 -> MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
+                            4 -> MaterialTheme.typography.titleSmall.copy(fontSize = 16.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+                            else -> MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
                         },
                         color = textColor
                     )
@@ -116,11 +116,34 @@ fun MarkdownRichText(
                     Text(
                         text = annotated,
                         style = MaterialTheme.typography.bodyLarge.copy(
-                            fontSize = 15.5.sp,
-                            lineHeight = 23.sp
+                            fontSize = 16.sp,
+                            lineHeight = 25.sp
                         ),
                         color = textColor
                     )
+                }
+
+                is MarkdownBlock.Quote -> {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                        shape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .padding(vertical = 2.dp)
+                                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp))
+                            )
+                            Text(
+                                text = parseInlineMarkdown(block.text, textColor.copy(alpha = 0.88f), linkColor, codeBg),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 23.sp),
+                                color = textColor.copy(alpha = 0.88f),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
                 }
 
                 is MarkdownBlock.BulletItem -> {
@@ -161,6 +184,7 @@ fun MarkdownRichText(
                     )
                 }
             }
+        }
         }
     }
 }
@@ -306,8 +330,8 @@ private fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
         // 5. Blockquotes (> text) -> render smoothly as clean conversational text
         if (trimmed.startsWith("> ")) {
             val quoteText = trimmed.removePrefix("> ").trim()
-            if (paragraphBuf.isNotEmpty()) paragraphBuf.append(' ')
-            paragraphBuf.append(quoteText)
+            flushParagraph()
+            blocks.add(MarkdownBlock.Quote(quoteText))
             idx++
             continue
         }
