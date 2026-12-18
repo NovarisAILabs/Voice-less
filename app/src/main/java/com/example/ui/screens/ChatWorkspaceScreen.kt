@@ -1152,7 +1152,7 @@ fun CanvasArtifactDrawer(
                                         .addOnSuccessListener { location ->
                                             if (location != null) {
                                                 cameraTarget = MapPoint("Your location", location.latitude, location.longitude)
-                                                mapSearchMessage = "Showing your current location"
+                                                mapSearchMessage = "Showing your last known location"
                                             } else {
                                                 mapSearchMessage = "Location unavailable right now. Try again outdoors."
                                             }
@@ -1225,7 +1225,7 @@ fun CanvasArtifactDrawer(
                                                 .addOnSuccessListener { location ->
                                                     if (location != null) {
                                                         cameraTarget = MapPoint("Your location", location.latitude, location.longitude)
-                                                        mapSearchMessage = "Showing your current location"
+                                                        mapSearchMessage = "Showing your last known location"
                                                     } else mapSearchMessage = "Location unavailable right now."
                                                 }
                                                 .addOnFailureListener { mapSearchMessage = "Could not get your location" }
