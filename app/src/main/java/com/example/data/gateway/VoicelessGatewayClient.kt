@@ -14,6 +14,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -75,7 +76,7 @@ object VoicelessGatewayClient {
         text: String,
         voice: String
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val base = baseUrl()
             check(base.startsWith("https://")) { "Cloud voice fallback is not configured." }
             require(text.isNotBlank() && text.length <= 500) {
@@ -125,6 +126,11 @@ object VoicelessGatewayClient {
                     throw error
                 }
             }
+            Result.success(output)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
         }
     }
 
