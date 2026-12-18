@@ -321,7 +321,7 @@ fun AuroraAccessibilityMenu(
                     ) { onExecuteCommand("flashlight_toggle", "") }
 
                     AccessibleControlTile(
-                        label = "Analyze Screen",
+                        label = "Start Live View",
                         icon = Icons.Default.Screenshot,
                         highlighted = false,
                         primaryText = primaryText,
