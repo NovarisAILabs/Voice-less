@@ -101,7 +101,7 @@ def main():
     }
     rendered = json.dumps(report, indent=2)
     Path(a.output).parent.mkdir(parents=True, exist_ok=True)
-    Path(a.output).write_text(rendered + "\\n", encoding="utf-8")
+    Path(a.output).write_text(rendered + "\n", encoding="utf-8")
     print(rendered)
 
 if __name__ == "__main__":
