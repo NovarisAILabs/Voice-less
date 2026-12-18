@@ -36,3 +36,13 @@ def test_streaming_importer_safe_ids():
     mod = load("00_stream_hf_speaker")
     assert mod.safe_id("speaker 1/utt:02") == "speaker_1_utt_02"
     assert mod.safe_id("...") == "utterance"
+
+
+def test_streaming_importer_rejects_missing_sample_rate():
+    mod = load("00_stream_hf_speaker")
+    assert mod.audio_sample_rate({"sampling_rate": 24000}) == 24000
+    import pytest
+    with pytest.raises(ValueError, match="sampling_rate"):
+        mod.audio_sample_rate({"sampling_rate": 0})
+    with pytest.raises(ValueError, match="sampling_rate"):
+        mod.audio_sample_rate({})
