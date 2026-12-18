@@ -1,0 +1,30 @@
+name: Kokoro Weight Lab
+
+on:
+  push:
+    branches:
+      - feat/kokoro-training-free-weight-lab
+    paths:
+      - "tools/kokoro-weight-lab/**"
+      - ".github/workflows/kokoro-weight-lab.yml"
+  pull_request:
+    paths:
+      - "tools/kokoro-weight-lab/**"
+      - ".github/workflows/kokoro-weight-lab.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tools/kokoro-weight-lab/pyproject.toml
+      - name: Install lab
+        working-directory: tools/kokoro-weight-lab
+        run: python -m pip install -e ".[test]"
+      - name: Run tests
+        working-directory: tools/kokoro-weight-lab
+        run: python -m pytest
