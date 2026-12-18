@@ -129,7 +129,7 @@ internal object VeraCore {
 
     fun isSafeHttpUrl(raw: String): Boolean = try {
         val uri = URI(raw.trim())
-        val host = uri.host?.lowercase(Locale.US)?.removePrefix("[")?.removeSuffix("]")?.orEmpty() ?: ""
+        val host = uri.host?.lowercase(Locale.US)?.removePrefix("[")?.removeSuffix("]") ?: ""
         val privateHost = host == "localhost" || host.endsWith(".local") ||
             host == "0.0.0.0" || host.startsWith("127.") || host.startsWith("10.") ||
             host.startsWith("192.168.") || host.startsWith("169.254.") ||
