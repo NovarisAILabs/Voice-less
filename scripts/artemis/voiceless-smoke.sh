@@ -23,13 +23,14 @@ case "$ARTEMIS_PROFILE" in
   *) fail "ARTEMIS_PROFILE must be 'flash' or 'pro'." ;;
 esac
 
-DEVICE_ROWS="$(adb devices | awk 'NR > 1 && $2 == "device" { print $1 }')"
+DEVICE_ROWS="$(adb devices | awk 'NR > 1 && NF >= 2 && $1 != "" { print $1, $2 }')"
 DEVICE_COUNT="$(printf '%s\n' "$DEVICE_ROWS" | awk 'NF { count++ } END { print count+0 }')"
-[[ "$DEVICE_COUNT" -eq 1 ]] || {
-  printf 'Connected authorized devices:\n%s\n' "${DEVICE_ROWS:-<none>}" >&2
+DEVICE_STATE="$(printf '%s\n' "$DEVICE_ROWS" | awk 'NF { print $2; exit }')"
+[[ "$DEVICE_COUNT" -eq 1 && "$DEVICE_STATE" == "device" ]] || {
+  printf 'ADB devices and states:\n%s\n' "${DEVICE_ROWS:-<none>}" >&2
   fail "Connect and authorize exactly one Android device, then run this script again."
 }
-DEVICE_SERIAL="$(printf '%s\n' "$DEVICE_ROWS" | awk 'NF { print; exit }')"
+DEVICE_SERIAL="$(printf '%s\n' "$DEVICE_ROWS" | awk 'NF { print $1; exit }')"
 
 printf 'Installing Voiceless debug APK on %s...\n' "$DEVICE_SERIAL"
 adb -s "$DEVICE_SERIAL" install -r "$APK_PATH"
