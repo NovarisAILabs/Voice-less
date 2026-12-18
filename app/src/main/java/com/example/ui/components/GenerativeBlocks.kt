@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import com.example.data.ai.VeraGenerativeBlockAdapter
+import com.example.data.ai.VeraNativeRendererRegistry
 import com.example.domain.model.CanvasArtifact
 import com.example.domain.model.FlashcardItem
 import com.example.domain.model.FlowCardItem
@@ -105,19 +107,31 @@ fun GenerativeBlockView(
 ) {
     // VERA now receives the same structured block that the native Compose renderer displays.
     // This keeps the provider-neutral response model and the accessibility tree in sync.
+    val configuration = LocalConfiguration.current
     val veraResponse = remember(block) { VeraGenerativeBlockAdapter.toResponse(block) }
-    val veraDescription = remember(veraResponse) {
-        veraResponse.segments.joinToString("; ") { segment ->
-            when (segment.kind) {
-                com.example.data.ai.VeraCore.Kind.MAP -> "interactive map"
-                com.example.data.ai.VeraCore.Kind.CHART -> "data chart"
-                com.example.data.ai.VeraCore.Kind.TABLE -> "data table"
-                com.example.data.ai.VeraCore.Kind.GALLERY -> "visual concepts gallery"
-                com.example.data.ai.VeraCore.Kind.DOCUMENT -> "slide document"
-                com.example.data.ai.VeraCore.Kind.INTERACTIVE -> segment.payload["type"]?.replace('-', ' ') ?: "interactive content"
-                else -> "visual content"
+    val veraPlan = remember(veraResponse, configuration.screenWidthDp, configuration.screenHeightDp) {
+        VeraNativeRendererRegistry.plan(
+            response = veraResponse,
+            request = VeraNativeRendererRegistry.nativeIntent(block),
+            widthDp = configuration.screenWidthDp,
+            heightDp = configuration.screenHeightDp
+        )
+    }
+    val veraDescription = remember(veraResponse, veraPlan) {
+        val selectedKinds = veraPlan.selected.map { it.type }.distinct()
+        val kinds = if (selectedKinds.isEmpty()) veraResponse.segments.map { it.kind } else selectedKinds
+        "VERA ${veraPlan.layout.name.lowercase().replace('_', ' ')} layout: " +
+            kinds.joinToString("; ") { kind ->
+                when (kind) {
+                    com.example.data.ai.VeraCore.Kind.MAP -> "interactive map"
+                    com.example.data.ai.VeraCore.Kind.CHART -> "data chart"
+                    com.example.data.ai.VeraCore.Kind.TABLE -> "data table"
+                    com.example.data.ai.VeraCore.Kind.GALLERY -> "visual concepts gallery"
+                    com.example.data.ai.VeraCore.Kind.DOCUMENT -> "slide document"
+                    com.example.data.ai.VeraCore.Kind.INTERACTIVE -> "interactive content"
+                    else -> "visual content"
+                }
             }
-        }
     }
     Box(
         modifier = Modifier
