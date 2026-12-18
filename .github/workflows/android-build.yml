@@ -33,7 +33,7 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Install Android SDK 36.1
-        run: sdkmanager "platforms;android-36-ext1"
+        run: sdkmanager "platforms;android-36.1"
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v6
