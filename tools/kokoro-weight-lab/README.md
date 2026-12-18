@@ -122,3 +122,31 @@ run, extract it, and play the WAV files in order. The workflow uses the
 official Kokoro inference package with the community SafeTensors voice
 embeddings; it does not alter the Android app or claim the blend is better.
 The audio is a listening sample, not a formal quality evaluation.
+
+## Phase 2: prosody and blend stability benchmark
+
+Run **Actions → Kokoro Prosody and Stability Benchmark → Run workflow** on
+`feat/kokoro-training-free-weight-lab`. The default pair is `af_heart` and
+`af_bella`. This benchmark creates four training-free blends with B
+contributions of **0.25, 0.35, 0.45 and 0.55**, then compares both source
+voices and all four blends against the same three test passages:
+
+- `neutral_long`: multi-sentence narration and pacing.
+- `expressive`: questions, excitement and conversational transitions.
+- `punctuation`: commas, colon, question, ellipsis and pause punctuation.
+
+Each combination is saved twice: untouched WAVs in `raw/` and loudness-matched
+WAVs in `normalized/`. The normalization target is -18 LUFS with a -1.5 dBFS
+sample-peak ceiling. If the peak guard engages, final loudness can be lower;
+the metrics report both loudness and the applied gain so the comparison stays
+transparent. This is sample-peak protection, not a true-peak guarantee.
+
+The artifact also includes `metrics.json`, the exact prompts,
+`provenance.json`, the input/output SHA-256 manifests, and the generated
+blend embeddings. Metrics cover duration, integrated loudness and normalized
+sample peak. They do not score naturalness or emotion: listen to the matched
+WAVs in the same playback environment before choosing a winner.
+
+This workflow is research-only. It does not update the Android app, Sherpa-ONNX
+runtime, production voice, or any model weights in the repository. A higher
+alpha is not inherently better, and no candidate is promoted automatically.
