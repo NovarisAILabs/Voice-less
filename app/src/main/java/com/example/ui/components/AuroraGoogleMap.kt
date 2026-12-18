@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.domain.model.MapPoint
 import com.example.domain.model.SpatialMapData
 import com.example.ui.theme.AuroraColors
 import com.google.android.gms.common.ConnectionResult
@@ -53,6 +54,7 @@ fun AuroraGoogleMapViewport(
     tilted: Boolean = false,
     simProgress: Float = 0f,
     isSimulating: Boolean = false,
+    cameraTarget: MapPoint? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -102,6 +104,17 @@ fun AuroraGoogleMapViewport(
                     .zoom(7.5f)
                     .tilt(if (tilted) 48f else 0f)
                     .build()
+            }
+
+            LaunchedEffect(cameraTarget) {
+                cameraTarget?.let { target ->
+                    runCatching {
+                        cameraPositionState.animate(
+                            CameraUpdateFactory.newLatLngZoom(LatLng(target.lat, target.lon), 14f),
+                            durationMs = 700
+                        )
+                    }
+                }
             }
 
             LaunchedEffect(mapData.origin, mapData.destination, tilted) {
