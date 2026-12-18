@@ -1,0 +1,8 @@
+raw/**
+!raw/.gitkeep
+processed/**
+!processed/.gitkeep
+splits/**
+!splits/.gitkeep
+!splits/probes/
+!splits/probes/.gitkeep
