@@ -8,7 +8,7 @@ The helper script installs the locally built debug APK on one explicitly connect
 
 This is an exploratory smoke test, not a replacement for the Gradle unit tests or a full accessibility/security review. The GitHub-hosted APK workflow remains independent because a hosted runner does not have your personal phone attached.
 
-## Requirements
+## Requirements and installation
 
 - A development computer running macOS, Linux, or Windows/WSL with Bash.
 - Android Platform Tools (`adb`) and exactly one connected, authorized Android phone or emulator.
@@ -16,20 +16,20 @@ This is an exploratory smoke test, not a replacement for the Gradle unit tests o
 - ARTEMIS configured with a supported model-provider credential on the computer running ARTEMIS.
 - A built debug APK at `app/build/outputs/apk/debug/app-debug.apk`, or set `VOICLESS_APK` to another APK path.
 
-Follow the official ARTEMIS installation instructions in its README. Do not copy provider API keys into this repository.
+Install ARTEMIS using the official project's [Quick Start](https://github.com/google/artemis#quick-start). Do not copy provider API keys into this repository.
 
 ## Run a Voiceless smoke test
 
 From the Voiceless repository root:
 
 ```bash
-./scripts/artemis/voiceless-smoke.sh
+bash scripts/artemis/voiceless-smoke.sh
 ```
 
 Set the ARTEMIS checkout location if it is not already in the default location:
 
 ```bash
-ARTEMIS_DIR="$HOME/src/artemis" ./scripts/artemis/voiceless-smoke.sh
+ARTEMIS_DIR="$HOME/src/artemis" bash scripts/artemis/voiceless-smoke.sh
 ```
 
 Optional environment variables:
@@ -41,7 +41,24 @@ Optional environment variables:
 | `VOICLESS_APK` | `app/build/outputs/apk/debug/app-debug.apk` | APK to install |
 | `VOICLESS_APP_ID` | `com.aistudio.aurora.k7m9xp` | Android application ID |
 
-The script deliberately stops if no authorized device is connected or if more than one device is connected. It does not choose a phone silently.
+The script stops unless exactly one Android device is connected and its ADB state is `device` (authorized and online). It does not choose a phone silently.
+
+## Optional Codex MCP connection
+
+ARTEMIS also provides an MCP server. To connect it to Codex on the development computer, follow the official [MCP setup guide](https://github.com/google/artemis#2-manual-configuration-optional) and add a local configuration using the actual path to your ARTEMIS checkout:
+
+```toml
+[mcp_servers.artemis]
+command = "/ABSOLUTE/PATH/TO/artemis/.venv/bin/python"
+args = ["-m", "mcp_server"]
+cwd = "/ABSOLUTE/PATH/TO/artemis"
+
+[mcp_servers.artemis.env]
+PYTHONUNBUFFERED = "1"
+PYTHONPATH = "/ABSOLUTE/PATH/TO/artemis"
+```
+
+Replace the placeholder paths locally. Do not commit machine-specific MCP configuration or credentials.
 
 ## Safety and privacy
 
