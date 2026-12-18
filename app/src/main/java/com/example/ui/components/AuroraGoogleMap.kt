@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -76,7 +77,6 @@ fun AuroraOpenMapViewport(
                     mapRef[0] = map
                     map.uiSettings.isLogoEnabled = true
                     map.uiSettings.isAttributionEnabled = true
-                    map.uiSettings.isZoomControlsEnabled = true
                     map.uiSettings.isCompassEnabled = true
                     map.setStyle(org.maplibre.android.maps.Style.Builder().fromUri(OPENFREEMAP_STYLE)) { style ->
                         // Read the latest Compose state when the asynchronous style finishes loading.
@@ -100,7 +100,7 @@ fun AuroraOpenMapViewport(
             mapRef[0]?.let { map ->
                 map.style?.let { style ->
                     (style.getSource(ROUTE_SOURCE_ID) as? GeoJsonSource)?.setGeoJson(routeFeatures(latestMapData, latestRoadRoute))
-                    (style.getSource(POINTS_SOURCE_ID) as? GeoJsonSource)?.setGeoJson(pointFeatures(latestMapData))
+                    (style.getSource(POINTS_SOURCE_ID) as? GeoJsonSource)?.setGeoJson(pointFeatures(latestMapData, latestLiveLocation))
                     latestCameraTarget?.let {
                         map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.lat, it.lon), 13.5))
                     }
@@ -112,10 +112,10 @@ fun AuroraOpenMapViewport(
 }
 
 private fun routeFeatures(data: SpatialMapData, roadRoute: List<RouteCoordinate>?): FeatureCollection {
-    val coords = if (!roadRoute.isNullOrEmpty() && roadRoute.size >= 2) {
+    val coords: List<Point> = if (!roadRoute.isNullOrEmpty() && roadRoute.size >= 2) {
         roadRoute.map { Point.fromLngLat(it.longitude, it.latitude) }
     } else if (data.routePolyline.size >= 2) {
-        data.routePolyline.map { Point.fromLngLat(it.lon, it.lat) }
+        data.routePolyline.map { point -> Point.fromLngLat(point.lon, point.lat) }
     } else {
         listOf(
             Point.fromLngLat(data.origin.lon, data.origin.lat),
@@ -150,4 +150,28 @@ private fun frameRoute(map: MapLibreMap, data: SpatialMapData) {
     }.onFailure {
         map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(data.origin.lat, data.origin.lon), 5.5))
     }
+}
+
+
+/**
+ * Compatibility entry point for existing map cards. All legacy call sites now
+ * use the same MapLibre Native renderer as the main 2D Maps workspace.
+ */
+@Composable
+fun AuroraGoogleMapViewport(
+    mapData: SpatialMapData,
+    activeStepId: Int,
+    tilted: Boolean = false,
+    simProgress: Float = 0f,
+    isSimulating: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    AuroraOpenMapViewport(
+        mapData = mapData,
+        activeStepId = activeStepId,
+        tilted = tilted,
+        simProgress = simProgress,
+        isSimulating = isSimulating,
+        modifier = modifier
+    )
 }
