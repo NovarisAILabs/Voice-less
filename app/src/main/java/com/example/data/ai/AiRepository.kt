@@ -1707,7 +1707,8 @@ class FirebaseAuroraAiRepository(
     ): TextStreamOutcome {
         val primary = if (preferLiteModel) fallbackTextModel else primaryTextModel
         val fallback = if (preferLiteModel) primaryTextModel else fallbackTextModel
-        return runWithFallback(primary, fallback) { model ->
+        return try {
+            runWithFallback(primary, fallback) { model ->
             val chat = model.startChat(history = buildChatHistory(runtimeContext.recentMessages))
             val sb = StringBuilder()
             var capturedPhoneAction: PhoneActionRequest? = null
@@ -1859,6 +1860,17 @@ class FirebaseAuroraAiRepository(
                 actionCards = toolCards,
                 followups = suggestedFollowups
             )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (firebaseFailure: Exception) {
+            Log.w(TAG, "Firebase Gemini routes unavailable; trying authenticated provider gateway.", firebaseFailure)
+            val remoteText = com.example.data.gateway.VoicelessGatewayClient.generateText(
+                CHAT_SYSTEM_INSTRUCTION,
+                prompt
+            )
+            onAccumulated(remoteText)
+            TextStreamOutcome(text = remoteText)
         }
     }
 
