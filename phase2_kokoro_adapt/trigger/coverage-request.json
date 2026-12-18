@@ -1,0 +1,6 @@
+{
+  "speaker_id": "84",
+  "run_smoke_test": false,
+  "human_permission_confirmed": false,
+  "notes": "Coverage-only run. No audio staging or training."
+}
