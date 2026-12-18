@@ -127,6 +127,7 @@ fun GenerativeBlockView(
                 }
             }
         }
+        is GenerativeBlock.AutonomousWidget -> AuroraWidgetSandboxCard(block)
     }
 }
 

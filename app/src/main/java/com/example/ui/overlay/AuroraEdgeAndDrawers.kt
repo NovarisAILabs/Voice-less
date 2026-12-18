@@ -1,5 +1,9 @@
 package com.example.ui.overlay
 
+import android.graphics.Matrix
+import android.graphics.Shader
+import android.graphics.SweepGradient
+import android.os.Build
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -57,8 +61,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,9 +77,36 @@ import com.example.domain.model.UtilityCategory
 import com.example.ui.theme.AuroraColors
 import com.example.ui.theme.MonoTextStyle
 
+private val AuroraRainbowColorInts = intArrayOf(
+    Color(0xFF38BDF8).toArgb(), // Cyan
+    Color(0xFF2563EB).toArgb(), // Cobalt
+    Color(0xFF8B5CF6).toArgb(), // Violet
+    Color(0xFFEC4899).toArgb(), // Magenta
+    Color(0xFFFB923C).toArgb(), // Warm Amber
+    Color(0xFF2DD4BF).toArgb(), // Teal
+    Color(0xFF38BDF8).toArgb()  // Loop Cyan
+)
+
 /**
- * Full-screen Siri / Apple Intelligence-style animated rainbow iridescent edge glow.
- * Non-touch-consuming overlay around the display perimeter.
+ * Creates a sweep rainbow gradient brush whose rotation is applied solely to the shader's
+ * local matrix so drawn borders stay strictly axis-aligned around the perimeter.
+ */
+fun createRotatingRainbowBrush(angleDegrees: Float): Brush = object : ShaderBrush() {
+    override fun createShader(size: Size): Shader {
+        val cx = (size.width / 2f).coerceAtLeast(1f)
+        val cy = (size.height / 2f).coerceAtLeast(1f)
+        val shader = SweepGradient(cx, cy, AuroraRainbowColorInts, null)
+        val matrix = Matrix()
+        matrix.setRotate(angleDegrees, cx, cy)
+        shader.setLocalMatrix(matrix)
+        return shader
+    }
+}
+
+/**
+ * Full-screen clean rainbow edge glow.
+ * Stays strictly flush along the thin outer viewport edges with zero diagonal lines
+ * and zero touch interception.
  */
 @Composable
 fun AuroraEdgeGlowFrame(
@@ -84,10 +116,10 @@ fun AuroraEdgeGlowFrame(
 ) {
     val transition = rememberInfiniteTransition(label = "edge_glow")
     val spinDuration = when (orbState) {
-        OrbState.IDLE -> 11_000
+        OrbState.IDLE -> 8_000
         OrbState.LISTENING -> 3_400
-        OrbState.THINKING -> 1_300
-        OrbState.SPEAKING -> 2_400
+        OrbState.THINKING -> 2_200
+        OrbState.SPEAKING -> 2_600
     }
     val angle by transition.animateFloat(
         initialValue = 0f,
@@ -99,74 +131,90 @@ fun AuroraEdgeGlowFrame(
         label = "edge_angle"
     )
     val pulse by transition.animateFloat(
-        initialValue = 0.72f,
+        initialValue = 0.78f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (orbState == OrbState.IDLE) 2_600 else 900),
+            animation = tween(durationMillis = if (orbState == OrbState.IDLE) 2_600 else 950),
             repeatMode = RepeatMode.Reverse
         ),
         label = "edge_pulse"
     )
 
-    val rainbowStops = listOf(
-        Color(0xFF38BDF8), // Cyan
-        Color(0xFF2563EB), // Cobalt
-        Color(0xFF8B5CF6), // Violet
-        Color(0xFFEC4899), // Magenta
-        Color(0xFFFB923C), // Warm Amber
-        Color(0xFF2DD4BF), // Teal
-        Color(0xFF38BDF8)  // Loop Cyan
-    )
-
     val baseIntensity = when (orbState) {
-        OrbState.IDLE -> 0.56f * pulse
-        OrbState.LISTENING -> (0.72f + audioLevel * 0.28f).coerceAtMost(1f)
-        OrbState.THINKING -> 0.94f * pulse
-        OrbState.SPEAKING -> (0.78f + audioLevel * 0.22f).coerceAtMost(1f)
+        OrbState.IDLE -> 0.58f * pulse
+        OrbState.LISTENING -> (0.76f + audioLevel * 0.24f).coerceAtMost(1f)
+        OrbState.THINKING -> 0.90f * pulse
+        OrbState.SPEAKING -> (0.82f + audioLevel * 0.18f).coerceAtMost(1f)
     }
 
-    val strokeMultiplier = when (orbState) {
-        OrbState.IDLE -> 1.0f
-        OrbState.LISTENING -> 1.15f + audioLevel * 0.35f
-        OrbState.THINKING -> 1.35f
-        OrbState.SPEAKING -> 1.20f + audioLevel * 0.25f
-    }
+    val brush = createRotatingRainbowBrush(angle)
+    val useNativeBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Soft blurred perimeter bloom
+        // Soft outer edge blur / bloom strictly hugging the perimeter
         Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .blur(12.dp)
+            modifier = if (useNativeBlur) {
+                Modifier
+                    .fillMaxSize()
+                    .blur(10.dp)
+            } else {
+                Modifier.fillMaxSize()
+            }
         ) {
-            val outerStroke = 14.dp.toPx() * strokeMultiplier
-            val corner = CornerRadius(30.dp.toPx(), 30.dp.toPx())
-            val inset = 2.dp.toPx()
-            rotate(degrees = angle, pivot = Offset(size.width / 2f, size.height / 2f)) {
+            if (useNativeBlur) {
+                val bloomStroke = 8.dp.toPx()
+                val inset = bloomStroke / 2f
+                val corner = CornerRadius(24.dp.toPx(), 24.dp.toPx())
                 drawRoundRect(
-                    brush = Brush.sweepGradient(rainbowStops.map { it.copy(alpha = 0.85f * baseIntensity) }),
+                    brush = brush,
                     topLeft = Offset(inset, inset),
-                    size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                    size = Size(
+                        (size.width - bloomStroke).coerceAtLeast(1f),
+                        (size.height - bloomStroke).coerceAtLeast(1f)
+                    ),
                     cornerRadius = corner,
-                    style = Stroke(width = outerStroke)
+                    alpha = (0.65f * baseIntensity).coerceIn(0f, 1f),
+                    style = Stroke(width = bloomStroke)
                 )
+            } else {
+                val softLayers = listOf(
+                    10.dp.toPx() to 0.14f,
+                    6.dp.toPx() to 0.28f
+                )
+                softLayers.forEach { (widthPx, layerAlpha) ->
+                    val inset = widthPx / 2f
+                    val corner = CornerRadius(24.dp.toPx(), 24.dp.toPx())
+                    drawRoundRect(
+                        brush = brush,
+                        topLeft = Offset(inset, inset),
+                        size = Size(
+                            (size.width - widthPx).coerceAtLeast(1f),
+                            (size.height - widthPx).coerceAtLeast(1f)
+                        ),
+                        cornerRadius = corner,
+                        alpha = (layerAlpha * baseIntensity).coerceIn(0f, 1f),
+                        style = Stroke(width = widthPx)
+                    )
+                }
             }
         }
 
-        // Crisp inner iridescent edge ribbon
+        // Crisp 3.dp rainbow border strictly aligned with the viewport outer edges
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val innerStroke = 4.2.dp.toPx() * strokeMultiplier
-            val corner = CornerRadius(26.dp.toPx(), 26.dp.toPx())
-            val inset = innerStroke / 2f
-            rotate(degrees = angle, pivot = Offset(size.width / 2f, size.height / 2f)) {
-                drawRoundRect(
-                    brush = Brush.sweepGradient(rainbowStops.map { it.copy(alpha = (0.95f * baseIntensity).coerceIn(0f, 1f)) }),
-                    topLeft = Offset(inset, inset),
-                    size = Size(size.width - innerStroke, size.height - innerStroke),
-                    cornerRadius = corner,
-                    style = Stroke(width = innerStroke)
-                )
-            }
+            val edgeStroke = 3.dp.toPx()
+            val inset = edgeStroke / 2f
+            val corner = CornerRadius(24.dp.toPx(), 24.dp.toPx())
+            drawRoundRect(
+                brush = brush,
+                topLeft = Offset(inset, inset),
+                size = Size(
+                    (size.width - edgeStroke).coerceAtLeast(1f),
+                    (size.height - edgeStroke).coerceAtLeast(1f)
+                ),
+                cornerRadius = corner,
+                alpha = (0.95f * baseIntensity).coerceIn(0f, 1f),
+                style = Stroke(width = edgeStroke)
+            )
         }
     }
 }

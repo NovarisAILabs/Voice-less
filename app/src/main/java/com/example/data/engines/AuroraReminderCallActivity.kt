@@ -6,10 +6,13 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
@@ -77,14 +80,17 @@ class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
         val (voiceId, speechSpeed) = AuroraKokoroVoiceEngine.loadVoicePreferences(applicationContext)
         preferredSpeed = speechSpeed
 
+        val dp = resources.displayMetrics.density
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(32, 48, 32, 48)
+            setBackgroundColor(Color.parseColor("#0A0F1D"))
+            setPadding((28 * dp).toInt(), (48 * dp).toInt(), (28 * dp).toInt(), (48 * dp).toInt())
         }
         val heading = TextView(this).apply {
             text = "AURORA"
             textSize = 30f
+            setTextColor(Color.parseColor("#F8FAFC"))
             gravity = Gravity.CENTER
         }
         val subtitle = TextView(this).apply {
@@ -94,29 +100,55 @@ class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
                 "Reminder is due · Device voice fallback ready"
             }
             textSize = 15f
+            setTextColor(Color.parseColor("#CBD5E1"))
             gravity = Gravity.CENTER
-            setPadding(0, 20, 0, 12)
+            setPadding(0, (16 * dp).toInt(), 0, (12 * dp).toInt())
         }.also { statusView = it }
         val reminder = TextView(this).apply {
             text = title
             textSize = 23f
+            setTextColor(Color.parseColor("#FFFFFF"))
             gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 32)
+            setPadding(0, (12 * dp).toInt(), 0, (36 * dp).toInt())
         }
         val answer = Button(this).apply {
             text = "Answer · Speak reminder"
             isAllCaps = false
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#059669"))
+                cornerRadius = 28 * dp
+            }
+            setPadding((24 * dp).toInt(), (14 * dp).toInt(), (24 * dp).toInt(), (14 * dp).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = (14 * dp).toInt()
+            }
             setOnClickListener {
                 ringtone?.stop()
                 shouldSpeak = true
                 getSystemService(NotificationManager::class.java)?.cancel(reminderId)
-                it.isEnabled = false
+                isEnabled = false
                 speakReminder(kokoro, voiceId, speechSpeed)
             }
         }
         val dismiss = Button(this).apply {
             text = "Dismiss"
             isAllCaps = false
+            setTextColor(Color.parseColor("#F8FAFC"))
+            textSize = 15f
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#334155"))
+                cornerRadius = 28 * dp
+            }
+            setPadding((24 * dp).toInt(), (12 * dp).toInt(), (24 * dp).toInt(), (12 * dp).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             setOnClickListener {
                 isDismissed = true
                 cleanupAudio()

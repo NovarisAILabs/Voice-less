@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -44,15 +45,50 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.domain.model.MapPoint
 import com.example.domain.model.SpatialMapData
 import com.example.domain.navigation.RouteCoordinate
 import com.example.ui.theme.MonoTextStyle
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.pow
 
 private const val CESIUM_TAG = "AuroraCesiumGlobe"
+
+/**
+ * Ensures at most one heavy CesiumJS WebGL WebView is mounted at a time and
+ * prevents repeated renderer crashes after Chromium terminates a WebGL process.
+ */
+private object CesiumWebViewCoordinator {
+    private val activeOwners = mutableStateListOf<String>()
+    var rendererCrashGuardActive by mutableStateOf(false)
+        private set
+
+    fun claim(ownerId: String) {
+        activeOwners.remove(ownerId)
+        activeOwners.add(ownerId)
+    }
+
+    fun release(ownerId: String) {
+        activeOwners.remove(ownerId)
+    }
+
+    fun isActive(ownerId: String): Boolean = activeOwners.lastOrNull() == ownerId
+
+    fun recordRendererCrash() {
+        rendererCrashGuardActive = true
+    }
+
+    fun clearCrashGuardAndClaim(ownerId: String) {
+        rendererCrashGuardActive = false
+        claim(ownerId)
+    }
+}
 
 data class CesiumMarker(
     val name: String,
@@ -192,11 +228,59 @@ private fun AuroraCesiumCoreView(
     autoRotate: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val ownerId = remember { UUID.randomUUID().toString() }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val ionToken = remember { resolveCesiumIonToken() }
     var loading by remember { mutableStateOf(true) }
     var pageLoaded by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val viewDestroyed = remember { AtomicBoolean(true) }
+
+    val isActiveOwner = CesiumWebViewCoordinator.isActive(ownerId)
+    val crashPaused = CesiumWebViewCoordinator.rendererCrashGuardActive
+    val shouldRenderWebView = isActiveOwner && !failed && !crashPaused
+
+    DisposableEffect(ownerId) {
+        CesiumWebViewCoordinator.claim(ownerId)
+        onDispose {
+            CesiumWebViewCoordinator.release(ownerId)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, webViewRef, shouldRenderWebView) {
+        val observer = LifecycleEventObserver { _, event ->
+            val currentView = webViewRef ?: return@LifecycleEventObserver
+            if (viewDestroyed.get()) return@LifecycleEventObserver
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    runCatching {
+                        currentView.evaluateJavascript(
+                            "window.auroraSetPaused && window.auroraSetPaused(true);",
+                            null
+                        )
+                        currentView.onPause()
+                    }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (shouldRenderWebView) {
+                        runCatching {
+                            currentView.onResume()
+                            currentView.evaluateJavascript(
+                                "window.auroraSetPaused && window.auroraSetPaused(false);",
+                                null
+                            )
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val latestMarkers by rememberUpdatedState(markers)
     val latestRoute by rememberUpdatedState(routeCoords)
@@ -219,51 +303,69 @@ private fun AuroraCesiumCoreView(
         )
     }
 
-    LaunchedEffect(pageLoaded, markers, routeCoords, frameRouteBounds) {
-        if (pageLoaded) {
+    LaunchedEffect(shouldRenderWebView) {
+        if (!shouldRenderWebView) {
+            pageLoaded = false
+            loading = false
+        } else if (webViewRef == null) {
+            loading = true
+        }
+    }
+
+    LaunchedEffect(pageLoaded, shouldRenderWebView, markers, routeCoords, frameRouteBounds) {
+        if (pageLoaded && shouldRenderWebView && !viewDestroyed.get()) {
             val markersJs = encodeMarkersJson(markers)
             val routeJs = encodeRouteArrayJson(routeCoords)
-            webViewRef?.evaluateJavascript(
-                "window.auroraUpdateScene && window.auroraUpdateScene($markersJs, $routeJs, $frameRouteBounds);",
-                null
-            )
+            runCatching {
+                webViewRef?.evaluateJavascript(
+                    "window.auroraUpdateScene && window.auroraUpdateScene($markersJs, $routeJs, $frameRouteBounds);",
+                    null
+                )
+            }
         }
     }
 
-    LaunchedEffect(pageLoaded, cameraTarget, flyAltitudeMeters) {
-        if (pageLoaded && cameraTarget != null) {
+    LaunchedEffect(pageLoaded, shouldRenderWebView, cameraTarget, flyAltitudeMeters) {
+        if (pageLoaded && shouldRenderWebView && cameraTarget != null && !viewDestroyed.get()) {
             val targetJson = encodeTargetJson(cameraTarget)
-            webViewRef?.evaluateJavascript(
-                "window.auroraFlyTo && window.auroraFlyTo($targetJson, $flyAltitudeMeters);",
-                null
-            )
+            runCatching {
+                webViewRef?.evaluateJavascript(
+                    "window.auroraFlyTo && window.auroraFlyTo($targetJson, $flyAltitudeMeters);",
+                    null
+                )
+            }
         }
     }
 
-    LaunchedEffect(pageLoaded, liveLocation) {
-        if (pageLoaded && liveLocation != null) {
+    LaunchedEffect(pageLoaded, shouldRenderWebView, liveLocation) {
+        if (pageLoaded && shouldRenderWebView && liveLocation != null && !viewDestroyed.get()) {
             val payload = """{"lat":${liveLocation.latitude},"lon":${liveLocation.longitude}}"""
-            webViewRef?.evaluateJavascript(
-                "window.auroraSetLivePosition && window.auroraSetLivePosition($payload);",
-                null
-            )
+            runCatching {
+                webViewRef?.evaluateJavascript(
+                    "window.auroraSetLivePosition && window.auroraSetLivePosition($payload);",
+                    null
+                )
+            }
         }
     }
 
-    LaunchedEffect(pageLoaded, autoRotate) {
-        if (pageLoaded) {
-            webViewRef?.evaluateJavascript(
-                "window.auroraSetAutoRotate && window.auroraSetAutoRotate($autoRotate);",
-                null
-            )
+    LaunchedEffect(pageLoaded, shouldRenderWebView, autoRotate) {
+        if (pageLoaded && shouldRenderWebView && !viewDestroyed.get()) {
+            runCatching {
+                webViewRef?.evaluateJavascript(
+                    "window.auroraSetAutoRotate && window.auroraSetAutoRotate($autoRotate);",
+                    null
+                )
+            }
         }
     }
 
     Box(modifier = modifier.testTag("aurora_cesium_globe_view")) {
-        if (!failed) {
+        if (shouldRenderWebView) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
+                    viewDestroyed.set(false)
                     WebView(context).apply {
                         webViewRef = this
                         setBackgroundColor(AndroidColor.rgb(3, 8, 20))
@@ -271,7 +373,7 @@ private fun AuroraCesiumCoreView(
                         isHorizontalScrollBarEnabled = false
                         setLayerType(View.LAYER_TYPE_NONE, null)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
                         }
                         settings.apply {
                             javaScriptEnabled = true
@@ -294,31 +396,34 @@ private fun AuroraCesiumCoreView(
                         webChromeClient = WebChromeClient()
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
+                                if (viewDestroyed.get() || failed || !isActiveOwner) return
                                 loading = false
                                 pageLoaded = true
                                 val target = latestTarget
                                 val markersJs = encodeMarkersJson(latestMarkers)
                                 val routeJs = encodeRouteArrayJson(latestRoute)
-                                view?.evaluateJavascript(
-                                    "window.auroraUpdateScene && window.auroraUpdateScene($markersJs, $routeJs, ${latestFrameBounds});",
-                                    null
-                                )
-                                if (target != null) {
+                                runCatching {
                                     view?.evaluateJavascript(
-                                        "window.auroraFlyTo && window.auroraFlyTo(${encodeTargetJson(target)}, $latestAltitude);",
+                                        "window.auroraUpdateScene && window.auroraUpdateScene($markersJs, $routeJs, ${latestFrameBounds});",
+                                        null
+                                    )
+                                    if (target != null) {
+                                        view?.evaluateJavascript(
+                                            "window.auroraFlyTo && window.auroraFlyTo(${encodeTargetJson(target)}, $latestAltitude);",
+                                            null
+                                        )
+                                    }
+                                    latestLiveLocation?.let { point ->
+                                        view?.evaluateJavascript(
+                                            """window.auroraSetLivePosition && window.auroraSetLivePosition({"lat":${point.latitude},"lon":${point.longitude}});""",
+                                            null
+                                        )
+                                    }
+                                    view?.evaluateJavascript(
+                                        "window.auroraSetAutoRotate && window.auroraSetAutoRotate($latestAutoRotate);",
                                         null
                                     )
                                 }
-                                latestLiveLocation?.let { point ->
-                                    view?.evaluateJavascript(
-                                        """window.auroraSetLivePosition && window.auroraSetLivePosition({"lat":${point.latitude},"lon":${point.longitude}});""",
-                                        null
-                                    )
-                                }
-                                view?.evaluateJavascript(
-                                    "window.auroraSetAutoRotate && window.auroraSetAutoRotate($latestAutoRotate);",
-                                    null
-                                )
                             }
 
                             override fun onReceivedError(
@@ -340,10 +445,13 @@ private fun AuroraCesiumCoreView(
                                     detail?.didCrash() == true
                                 } else true
                                 Log.w(CESIUM_TAG, "Cesium WebView renderer process terminated cleanly (crashed=$crashed)")
+                                CesiumWebViewCoordinator.recordRendererCrash()
                                 webViewRef = null
-                                view?.let { deadView ->
-                                    (deadView.parent as? ViewGroup)?.removeView(deadView)
-                                    runCatching { deadView.destroy() }
+                                if (viewDestroyed.compareAndSet(false, true)) {
+                                    view?.let { deadView ->
+                                        runCatching { (deadView.parent as? ViewGroup)?.removeView(deadView) }
+                                        runCatching { deadView.destroy() }
+                                    }
                                 }
                                 loading = false
                                 pageLoaded = false
@@ -362,7 +470,7 @@ private fun AuroraCesiumCoreView(
                     }
                 },
                 update = { view ->
-                    if (!failed && view.tag != initialHtml) {
+                    if (!viewDestroyed.get() && !failed && view.tag != initialHtml) {
                         loading = true
                         pageLoaded = false
                         view.tag = initialHtml
@@ -377,18 +485,24 @@ private fun AuroraCesiumCoreView(
                 },
                 onRelease = { view ->
                     webViewRef = null
-                    runCatching {
-                        (view.parent as? ViewGroup)?.removeView(view)
-                        view.stopLoading()
-                        view.onPause()
-                        view.clearHistory()
-                        view.loadUrl("about:blank")
-                        view.removeAllViews()
-                        view.destroy()
+                    if (viewDestroyed.compareAndSet(false, true)) {
+                        runCatching {
+                            view.evaluateJavascript(
+                                "window.auroraDispose && window.auroraDispose();",
+                                null
+                            )
+                        }
+                        runCatching { (view.parent as? ViewGroup)?.removeView(view) }
+                        runCatching { view.stopLoading() }
+                        runCatching { view.onPause() }
+                        runCatching { view.clearHistory() }
+                        runCatching { view.removeAllViews() }
+                        runCatching { view.destroy() }
                     }
                 }
             )
         } else {
+            val isStandby = !failed && !crashPaused && !isActiveOwner
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -398,13 +512,17 @@ private fun AuroraCesiumCoreView(
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = "3D Earth Globe Paused",
+                    text = if (isStandby) "3D Globe On Standby" else "3D Earth Globe Paused",
                     style = MaterialTheme.typography.titleSmall,
                     color = Color.White
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Renderer recovered cleanly from hardware context pressure.",
+                    text = if (isStandby) {
+                        "One 3D globe runs at a time to protect graphics memory."
+                    } else {
+                        "Renderer recovered cleanly from hardware context pressure."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF94A3B8),
                     textAlign = TextAlign.Center
@@ -412,17 +530,22 @@ private fun AuroraCesiumCoreView(
                 Spacer(Modifier.height(12.dp))
                 Button(
                     onClick = {
-                        failed = false
-                        loading = true
+                        if (isStandby) {
+                            CesiumWebViewCoordinator.claim(ownerId)
+                        } else {
+                            failed = false
+                            loading = true
+                            CesiumWebViewCoordinator.clearCrashGuardAndClaim(ownerId)
+                        }
                     },
-                    modifier = Modifier.testTag("cesium_retry_button")
+                    modifier = Modifier.testTag(if (isStandby) "cesium_focus_button" else "cesium_retry_button")
                 ) {
-                    Text("Reload 3D Globe")
+                    Text(if (isStandby) "Focus 3D Globe" else "Reload 3D Globe")
                 }
             }
         }
 
-        if (loading && !failed) {
+        if (loading && shouldRenderWebView) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center),
                 color = MaterialTheme.colorScheme.primary
@@ -437,7 +560,8 @@ private fun AuroraCesiumCoreView(
         ) {
             Text(
                 text = when {
-                    failed -> "Cesium unavailable · check connection"
+                    failed || crashPaused -> "Cesium paused · tap reload"
+                    !isActiveOwner -> "CESIUM 3D · standby"
                     ionToken.isNotBlank() -> "CESIUM 3D · Ion Terrain & Imagery"
                     else -> "CESIUM 3D · © OpenStreetMap fallback"
                 },
@@ -530,11 +654,15 @@ internal fun buildCesiumGlobeHtml(
  const ionToken=$ionTokenJson;
  let autoRotateEnabled=$autoRotate;
  let userInteracting=false;
+ let paused=false;
+ let disposed=false;
+ let rotateTimer=null;
  const error=document.getElementById('error');
  const status=document.getElementById('dataStatus');
  const satelliteButton=document.getElementById('satellite');
  const mapButton=document.getElementById('cartography');
  const buildingsButton=document.getElementById('buildings');
+ const clearRotateTimer=()=>{if(rotateTimer!==null){clearInterval(rotateTimer);rotateTimer=null;}};
  if(!window.Cesium){error.style.display='flex';return;}
  try{
    if(ionToken){Cesium.Ion.defaultAccessToken=ionToken;}
@@ -542,18 +670,95 @@ internal fun buildCesiumGlobeHtml(
      animation:false,timeline:false,geocoder:false,homeButton:false,
      sceneModePicker:false,baseLayerPicker:false,navigationHelpButton:false,
      fullscreenButton:false,infoBox:false,selectionIndicator:false,
-     shouldAnimate:true,baseLayer:false,terrainProvider:new Cesium.EllipsoidTerrainProvider(),
+     skyBox:false,skyAtmosphere:false,
+     shouldAnimate:false,baseLayer:false,terrainProvider:new Cesium.EllipsoidTerrainProvider(),
      scene3DOnly:true,orderIndependentTranslucency:false,shadows:false,
-     requestRenderMode:true,maximumRenderTimeChange:0.25,
+     targetFrameRate:24,
+     requestRenderMode:true,maximumRenderTimeChange:Infinity,
      contextOptions:{webgl:{alpha:false,depth:true,stencil:false,antialias:false,preserveDrawingBuffer:false,powerPreference:'low-power',failIfMajorPerformanceCaveat:false}}
    });
-   try{viewer.scene.renderError.addEventListener(function(scene,err){console.warn('Cesium WebGL render error caught:',err);try{viewer.useDefaultRenderLoop=false;}catch(e){}});}catch(e){}
+   const isAlive=()=>!disposed && !viewer.isDestroyed();
+   viewer.resolutionScale=1.0;
+   viewer.scene.highDynamicRange=false;
+   viewer.scene.fog.enabled=false;
+   if(viewer.scene.postProcessStages && viewer.scene.postProcessStages.fxaa){
+     viewer.scene.postProcessStages.fxaa.enabled=false;
+   }
    viewer.scene.globe.enableLighting=false;
    viewer.scene.globe.showGroundAtmosphere=false;
+   viewer.scene.globe.maximumScreenSpaceError=4;
+   viewer.scene.globe.tileCacheSize=24;
    viewer.scene.globe.baseColor=Cesium.Color.fromCssColorString('#101d35');
+   try{viewer.scene.renderError.addEventListener(function(scene,err){console.warn('Cesium WebGL render error caught:',err);paused=true;clearRotateTimer();try{viewer.useDefaultRenderLoop=false;}catch(e){}});}catch(e){}
+   const safeRequestRender=()=>{if(isAlive() && !paused){try{viewer.scene.requestRender();}catch(e){}}};
+   const canvasEl=viewer.scene.canvas;
+   const onContextLost=(e)=>{
+     e.preventDefault();
+     paused=true;
+     clearRotateTimer();
+     try{if(isAlive())viewer.useDefaultRenderLoop=false;}catch(err){}
+     error.textContent='3D graphics context paused. Tap reload to resume.';
+     error.style.display='flex';
+   };
+   const onContextRestored=()=>{
+     if(!isAlive())return;
+     paused=false;
+     error.style.display='none';
+     try{viewer.useDefaultRenderLoop=true;safeRequestRender();}catch(err){}
+   };
+   const onResize=()=>{if(isAlive()){try{viewer.resize();safeRequestRender();}catch(err){}}};
+   const startRotateTimer=()=>{
+     clearRotateTimer();
+     if(!autoRotateEnabled || paused || disposed || document.hidden)return;
+     rotateTimer=setInterval(()=>{
+       if(!isAlive() || paused || document.hidden || !autoRotateEnabled || userInteracting)return;
+       try{
+         if(viewer.camera.positionCartographic.height>2500000){
+           viewer.scene.camera.rotate(Cesium.Cartesian3.UNIT_Z,0.008);
+           safeRequestRender();
+         }
+       }catch(e){}
+     },120);
+   };
+   const onVisibilityChange=()=>{
+     if(document.hidden){clearRotateTimer();}
+     else if(autoRotateEnabled && !paused && isAlive()){startRotateTimer();}
+   };
+   canvasEl.addEventListener('webglcontextlost',onContextLost,false);
+   canvasEl.addEventListener('webglcontextrestored',onContextRestored,false);
+   window.addEventListener('resize',onResize);
+   document.addEventListener('visibilitychange',onVisibilityChange);
+
+   window.auroraSetPaused=function(shouldPause){
+     paused=!!shouldPause;
+     if(paused){
+       clearRotateTimer();
+       try{if(isAlive())viewer.useDefaultRenderLoop=false;}catch(e){}
+     }else if(isAlive()){
+       try{viewer.useDefaultRenderLoop=true;}catch(e){}
+       startRotateTimer();
+       safeRequestRender();
+     }
+   };
+   window.auroraDispose=function(){
+     if(disposed)return;
+     disposed=true;
+     paused=true;
+     clearRotateTimer();
+     try{canvasEl.removeEventListener('webglcontextlost',onContextLost,false);}catch(e){}
+     try{canvasEl.removeEventListener('webglcontextrestored',onContextRestored,false);}catch(e){}
+     try{window.removeEventListener('resize',onResize);}catch(e){}
+     try{document.removeEventListener('visibilitychange',onVisibilityChange);}catch(e){}
+     try{
+       const gl=canvasEl.getContext('webgl2') || canvasEl.getContext('webgl');
+       if(!viewer.isDestroyed())viewer.destroy();
+       if(gl){const ext=gl.getExtension('WEBGL_lose_context');if(ext)ext.loseContext();}
+     }catch(e){}
+   };
+
    const mapLayer=viewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({
      url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-     maximumLevel:19,
+     maximumLevel:18,
      credit:'© OpenStreetMap contributors'
    }));
    let satelliteLayer=null;
@@ -561,6 +766,7 @@ internal fun buildCesiumGlobeHtml(
    let buildings=null;
    let buildingsAvailable=false;
    const setImagery=(useSatellite)=>{
+     if(!isAlive())return;
      const showSatellite=!!(useSatellite && satelliteLayer);
      mapLayer.show=!showSatellite;
      if(satelliteLayer)satelliteLayer.show=showSatellite;
@@ -569,8 +775,10 @@ internal fun buildCesiumGlobeHtml(
      status.textContent=(showSatellite?satelliteLabel:'OPENSTREETMAP')+
        (buildingsAvailable && buildings && buildings.show?' · 3D BUILDINGS':'')+
        (ionToken?' · CESIUM ION':' · ELLIPSOID');
+     safeRequestRender();
    };
    const setBuildings=(show)=>{
+     if(!isAlive())return;
      if(buildings)buildings.show=!!show;
      buildingsButton.classList.toggle('active',!!(buildings && buildings.show));
      setImagery(!!(satelliteLayer && satelliteLayer.show));
@@ -580,14 +788,17 @@ internal fun buildCesiumGlobeHtml(
    buildingsButton.onclick=()=>setBuildings(!(buildings && buildings.show));
    if(ionToken){
      try{
-       viewer.terrainProvider=await Cesium.createWorldTerrainAsync({
-         requestWaterMask:true,
-         requestVertexNormals:true
+       const terrain=await Cesium.createWorldTerrainAsync({
+         requestWaterMask:false,
+         requestVertexNormals:false
        });
+       if(!isAlive())return;
+       viewer.terrainProvider=terrain;
        status.textContent='WORLD TERRAIN · LOADING IMAGERY';
      }catch(terrainError){
        console.warn('Cesium World Terrain unavailable; retaining ellipsoid',terrainError);
      }
+     if(!isAlive())return;
      try{
        let provider=null;
        try{
@@ -597,6 +808,7 @@ internal fun buildCesiumGlobeHtml(
          provider=await Cesium.createWorldImageryAsync();
          satelliteLabel='WORLD SATELLITE';
        }
+       if(!isAlive())return;
        satelliteLayer=viewer.imageryLayers.addImageryProvider(provider);
        setImagery(true);
      }catch(imageryError){
@@ -605,10 +817,13 @@ internal fun buildCesiumGlobeHtml(
        satelliteButton.title='Satellite imagery requires an active Cesium ion imagery asset';
        setImagery(false);
      }
+     if(!isAlive())return;
      try{
-       buildings=await Cesium.createOsmBuildingsAsync({
-         maximumScreenSpaceError:16
+       const osmBuildings=await Cesium.createOsmBuildingsAsync({
+         maximumScreenSpaceError:24
        });
+       if(!isAlive())return;
+       buildings=osmBuildings;
        viewer.scene.primitives.add(buildings);
        buildingsAvailable=true;
        buildingsButton.disabled=false;
@@ -625,11 +840,13 @@ internal fun buildCesiumGlobeHtml(
      buildingsButton.title='Configure CESIUM_ION_TOKEN to enable 3D buildings';
      setImagery(false);
    }
+   if(!isAlive())return;
 
    const sceneEntities=[];
    let livePositionEntity=null;
 
    const renderScene=(markersList,routeList)=>{
+     if(!isAlive())return;
      while(sceneEntities.length>0){
        const entity=sceneEntities.pop();
        viewer.entities.remove(entity);
@@ -664,6 +881,7 @@ internal fun buildCesiumGlobeHtml(
    };
 
    const frameScene=()=>{
+     if(!isAlive())return;
      const lons=[];
      const lats=[];
      if(Array.isArray(currentMarkers)){
@@ -677,35 +895,36 @@ internal fun buildCesiumGlobeHtml(
        if(Math.abs(maxLon-minLon)>0.01 || Math.abs(maxLat-minLat)>0.01){
          viewer.camera.flyTo({
            destination:Cesium.Rectangle.fromDegrees(minLon-2,minLat-2,maxLon+2,maxLat+2),
-           duration:1.3
+           duration:1.1
          });
          return;
        }
      }
      if(initialTarget && Number.isFinite(initialTarget.lon) && Number.isFinite(initialTarget.lat)){
-       viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(initialTarget.lon,initialTarget.lat,initialAlt),duration:1.2});
+       viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(initialTarget.lon,initialTarget.lat,initialAlt),duration:1.0});
      }else if(lons.length===1){
-       viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(lons[0],lats[0],initialAlt),duration:1.2});
+       viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(lons[0],lats[0],initialAlt),duration:1.0});
      }
    };
 
    window.auroraUpdateScene=function(markersList,routeList,shouldFrame){
+     if(!isAlive())return;
      currentMarkers=Array.isArray(markersList)?markersList:[];
      currentRoute=Array.isArray(routeList)?routeList:[];
      renderScene(currentMarkers,currentRoute);
      if(shouldFrame){frameScene();}
-     try{viewer.scene.requestRender();}catch(e){}
+     safeRequestRender();
    };
 
    window.auroraFlyTo=function(point,altMeters){
-     if(!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon))return;
+     if(!isAlive() || !point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon))return;
      const alt=(typeof altMeters==='number' && Number.isFinite(altMeters) && altMeters>200)?altMeters:18000;
-     viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(point.lon,point.lat,alt),duration:1.1});
-     try{viewer.scene.requestRender();}catch(e){}
+     viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(point.lon,point.lat,alt),duration:1.0});
+     safeRequestRender();
    };
 
    window.auroraSetLivePosition=function(point){
-     if(!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon))return;
+     if(!isAlive() || !point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon))return;
      const position=Cesium.Cartesian3.fromDegrees(point.lon,point.lat);
      if(!livePositionEntity){
        livePositionEntity=viewer.entities.add({
@@ -717,33 +936,27 @@ internal fun buildCesiumGlobeHtml(
      }else{
        livePositionEntity.position=position;
      }
-     try{viewer.scene.requestRender();}catch(e){}
+     safeRequestRender();
    };
 
    window.auroraSetAutoRotate=function(enabled){
      autoRotateEnabled=!!enabled;
+     if(autoRotateEnabled){startRotateTimer();}else{clearRotateTimer();}
    };
 
    renderScene(currentMarkers,currentRoute);
    if(initialFrameBounds){frameScene();}
    else if(initialTarget && initialTarget!==null){
-     viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(initialTarget.lon,initialTarget.lat,initialAlt),duration:1.1});
+     viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(initialTarget.lon,initialTarget.lat,initialAlt),duration:1.0});
    }else{frameScene();}
 
-   const canvasEl=viewer.scene.canvas;
    ['pointerdown','touchstart','mousedown'].forEach((ev)=>canvasEl.addEventListener(ev,()=>{userInteracting=true;}));
    ['pointerup','touchend','mouseup'].forEach((ev)=>canvasEl.addEventListener(ev,()=>setTimeout(()=>{userInteracting=false;},2500)));
-   viewer.clock.onTick.addEventListener(()=>{
-     if(autoRotateEnabled && !userInteracting && viewer.camera.positionCartographic.height>2500000){
-       viewer.scene.camera.rotate(Cesium.Cartesian3.UNIT_Z,0.0012);
-       try{viewer.scene.requestRender();}catch(e){}
-     }
-   });
+   startRotateTimer();
 
-   document.getElementById('zoomIn').onclick=()=>{viewer.camera.zoomIn(viewer.camera.positionCartographic.height*.35);try{viewer.scene.requestRender();}catch(e){}};
-   document.getElementById('zoomOut').onclick=()=>{viewer.camera.zoomOut(viewer.camera.positionCartographic.height*.45);try{viewer.scene.requestRender();}catch(e){}};
-   document.getElementById('home').onclick=()=>{frameScene();try{viewer.scene.requestRender();}catch(e){}};
-   window.addEventListener('resize',()=>viewer.resize());
- }catch(e){console.error('Cesium initialization failed',e);error.style.display='flex';}
+   document.getElementById('zoomIn').onclick=()=>{if(!isAlive())return;viewer.camera.zoomIn(viewer.camera.positionCartographic.height*.35);safeRequestRender();};
+   document.getElementById('zoomOut').onclick=()=>{if(!isAlive())return;viewer.camera.zoomOut(viewer.camera.positionCartographic.height*.45);safeRequestRender();};
+   document.getElementById('home').onclick=()=>{if(!isAlive())return;frameScene();safeRequestRender();};
+ }catch(e){console.error('Cesium initialization failed',e);clearRotateTimer();error.style.display='flex';}
 })();</script></body></html>""".trimIndent()
 }

@@ -24,6 +24,11 @@ class AuroraReminderReceiver : BroadcastReceiver() {
         val id = intent.getIntExtra(EXTRA_ID, title.hashCode())
         preferences(context).edit().remove(reminderKey(id)).apply()
 
+        val ringtonePrefs = context.getSharedPreferences("aurora_reminder_audio", Context.MODE_PRIVATE)
+        val selectedTone = ringtonePrefs.getString("ringtone_uri", null)
+            ?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
@@ -34,7 +39,7 @@ class AuroraReminderReceiver : BroadcastReceiver() {
                 description = "Alarm-style reminders with an answer screen and spoken message"
                 enableVibration(true)
                 setSound(
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                    selectedTone,
                     android.media.AudioAttributes.Builder()
                         .setUsage(android.media.AudioAttributes.USAGE_ALARM)
                         .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -125,7 +130,13 @@ class AuroraReminderReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             return runCatching {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+                val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                    alarmManager.canScheduleExactAlarms()
+                if (canExact) {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+                } else {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+                }
                 true
             }.getOrDefault(false)
         }

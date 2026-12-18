@@ -97,15 +97,22 @@ class AssistOverlayActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
         }
-        configureAppCheck(this, intent)
+        val firebaseReady = configureAppCheck(this, intent)
         enableEdgeToEdge()
         captureAssistIntent(intent)
 
         setContent {
             val appCtx = applicationContext
-            val container = remember(appCtx) { AuroraAppContainer(appCtx) }
-            val currentUser by remember { Firebase.auth.authStateFlow() }
-                .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+            val container = remember(appCtx) { AuroraAppContainer.getInstance(appCtx) }
+            val firebaseAuth = remember(firebaseReady) {
+                if (firebaseReady) runCatching { Firebase.auth }.getOrNull() else null
+            }
+            val currentUser by if (firebaseAuth != null) {
+                remember(firebaseAuth) { firebaseAuth.authStateFlow() }
+                    .collectAsStateWithLifecycle(initialValue = firebaseAuth.currentUser)
+            } else {
+                remember { mutableStateOf<com.google.firebase.auth.FirebaseUser?>(null) }
+            }
 
             val uid = currentUser?.uid
             key(uid ?: "assist_guest") {

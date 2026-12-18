@@ -174,7 +174,7 @@ private fun MarkdownCodeCard(
     val clipboard = LocalClipboardManager.current
     var copied by remember(code) { mutableStateOf(false) }
     val bg = if (isDark) Color(0xFF0E1320) else Color(0xFF141926)
-    val headerBg = if (isDark) Color(0xFF161C2E) else Color(0xFF1D2436)
+    val headerBg = if (isDark) Color(0xFF1A2236) else Color(0xFF1D2436)
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -193,7 +193,7 @@ private fun MarkdownCodeCard(
                 Text(
                     text = language.ifBlank { "code" },
                     style = MonoTextStyle.copy(fontSize = 11.sp),
-                    color = Color(0xFF94A3B8)
+                    color = Color(0xFFCBD5E1)
                 )
                 IconButton(
                     onClick = {
@@ -204,7 +204,7 @@ private fun MarkdownCodeCard(
                     Icon(
                         imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
                         contentDescription = if (copied) "Copied code" else "Copy code",
-                        tint = if (copied) Color(0xFF34D399) else Color(0xFF94A3B8),
+                        tint = if (copied) Color(0xFF34D399) else Color(0xFFCBD5E1),
                         modifier = Modifier.size(16.dp)
                     )
                 }

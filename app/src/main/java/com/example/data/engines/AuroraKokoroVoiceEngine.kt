@@ -10,6 +10,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,11 +70,13 @@ data class KokoroVoiceStatus(
 class AuroraKokoroVoiceEngine(context: Context) {
     private val appContext = context.applicationContext
     private val modelDir = File(appContext.filesDir, "aurora/voice/kokoro-en-v0_19")
+    private val stagingDir = File(appContext.filesDir, "aurora/voice/kokoro-en-v0_19.staging")
     private val archiveFile = File(appContext.cacheDir, "kokoro-en-v0_19.tar.bz2")
     private val modelFile get() = File(modelDir, "model.onnx")
     private val voicesFile get() = File(modelDir, "voices.bin")
     private val tokensFile get() = File(modelDir, "tokens.txt")
     private val lexiconFile get() = File(modelDir, "lexicon-en-us.txt")
+    private val espeakNgDataDir get() = File(modelDir, "espeak-ng-data")
 
     @Volatile private var runtime: OfflineTts? = null
     // sherpa-onnx OfflineTts instances are native resources; serialize generation and release.
@@ -100,14 +104,15 @@ class AuroraKokoroVoiceEngine(context: Context) {
         private const val KEY_VOICE_NAME = "selected_voice"
         private const val KEY_SPEECH_SPEED = "speech_speed"
 
-        private const val DEFAULT_HF_MANIFEST_URL =
-            "https://huggingface.co/AuroraFoundation/aurora-voice-model/resolve/main/aurora-kokoro-manifest.json"
         private const val MODEL_ARCHIVE_URL =
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2"
         private const val LEXICON_URL =
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt"
         private const val MAX_ARCHIVE_BYTES = 420L * 1024L * 1024L
         private const val MAX_MODEL_BYTES = 420L * 1024L * 1024L
+        private const val MAX_TOTAL_EXTRACTED_BYTES = 600L * 1024L * 1024L
+        private const val MAX_ARCHIVE_ENTRIES = 2_500
+        private const val MAX_REDIRECT_HOPS = 5
         private const val MAX_INPUT_CHARS = 6000
 
         @Volatile
@@ -174,19 +179,32 @@ class AuroraKokoroVoiceEngine(context: Context) {
         refreshStatus()
     }
 
-    fun isModelInstalled(): Boolean =
-        modelFile.isFile && voicesFile.isFile && tokensFile.isFile && lexiconFile.isFile
+    private fun isValidInstallDir(dir: File): Boolean {
+        val model = File(dir, "model.onnx")
+        val voices = File(dir, "voices.bin")
+        val tokens = File(dir, "tokens.txt")
+        val espeakPhontab = File(dir, "espeak-ng-data/phontab")
+        return model.isFile && model.length() > 10L * 1024L * 1024L &&
+            voices.isFile && voices.length() > 100_000L &&
+            tokens.isFile && tokens.length() > 100L &&
+            espeakPhontab.isFile && espeakPhontab.length() > 0L
+    }
+
+    fun isModelInstalled(): Boolean = isValidInstallDir(modelDir)
 
     fun availableStorageBytes(): Long = runCatching {
         appContext.filesDir.mkdirs()
-        StatFs(appContext.filesDir.absolutePath).availableBytes
+        appContext.cacheDir.mkdirs()
+        val filesFree = StatFs(appContext.filesDir.absolutePath).availableBytes
+        val cacheFree = StatFs(appContext.cacheDir.absolutePath).availableBytes
+        minOf(filesFree, cacheFree)
     }.getOrDefault(0L)
 
     fun installedSizeBytes(): Long {
         if (!isModelInstalled()) return 0L
-        return listOf(modelFile, voicesFile, tokensFile, lexiconFile).sumOf { file ->
-            if (file.isFile) file.length() else 0L
-        }
+        return runCatching {
+            modelDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }.getOrDefault(0L)
     }
 
     fun refreshStatus() {
@@ -207,15 +225,27 @@ class AuroraKokoroVoiceEngine(context: Context) {
                 errorMessage = null
             )
         } else {
+            val partialArchive = File(archiveFile.parentFile, archiveFile.name + ".part")
+            val partialBytes = if (partialArchive.isFile) partialArchive.length() else 0L
+            val hasPartial = partialBytes > 0L
+            val resumeProgress = if (hasPartial) {
+                (partialBytes.toFloat() / ESTIMATED_DOWNLOAD_BYTES.toFloat()).coerceIn(0f, 1f) * 0.85f
+            } else {
+                0f
+            }
             KokoroVoiceStatus(
                 phase = KokoroInstallPhase.NOT_INSTALLED,
                 isInstalled = false,
-                downloadedBytes = 0L,
+                downloadedBytes = partialBytes,
                 totalBytes = ESTIMATED_DOWNLOAD_BYTES,
-                progress = 0f,
+                progress = resumeProgress,
                 installedSizeBytes = 0L,
                 availableFreeBytes = freeBytes,
-                statusMessage = "Not installed · ~330 MB download (~700 MB free space needed)",
+                statusMessage = if (hasPartial) {
+                    "Paused · ${formatMb(partialBytes)} / ${formatMb(ESTIMATED_DOWNLOAD_BYTES)} downloaded"
+                } else {
+                    "Not installed · ~330 MB download (~700 MB free space needed)"
+                },
                 errorMessage = null
             )
         }
@@ -233,7 +263,7 @@ class AuroraKokoroVoiceEngine(context: Context) {
                 check(freeBytes >= REQUIRED_FREE_BYTES) {
                     "Kokoro needs about 700 MB of temporary and installed storage (available: ${formatMb(freeBytes)}). Free some space and retry."
                 }
-                modelDir.mkdirs()
+                modelDir.parentFile?.mkdirs()
 
                 _status.value = KokoroVoiceStatus(
                     phase = KokoroInstallPhase.DOWNLOADING_ARCHIVE,
@@ -245,16 +275,17 @@ class AuroraKokoroVoiceEngine(context: Context) {
                     statusMessage = "Connecting to Kokoro neural voice mirror..."
                 )
 
-                // Hugging Face is primary; the official upstream release remains a fallback mirror.
-                val manifest = runCatching { fetchRemoteManifest() }.getOrNull()
+                // Download directly from the official upstream sherpa-onnx release mirror with Range resume.
                 var lastEmitAt = 0L
+                val coroutineCtx = currentCoroutineContext()
                 downloadWithFallback(
-                    manifest?.archiveUrl,
-                    archiveFile,
-                    MAX_ARCHIVE_BYTES,
-                    manifest?.archiveBytes,
-                    manifest?.archiveSha256,
-                    MODEL_ARCHIVE_URL
+                    primaryUrl = null,
+                    target = archiveFile,
+                    maxBytes = MAX_ARCHIVE_BYTES,
+                    expectedBytes = null,
+                    expectedSha256 = null,
+                    fallbackUrl = MODEL_ARCHIVE_URL,
+                    checkActive = { coroutineCtx.ensureActive() }
                 ) { downloaded, total ->
                     val now = System.currentTimeMillis()
                     if (now - lastEmitAt >= 150L || (total > 0L && downloaded >= total)) {
@@ -273,6 +304,7 @@ class AuroraKokoroVoiceEngine(context: Context) {
                     }
                 }
 
+                coroutineCtx.ensureActive()
                 _status.value = KokoroVoiceStatus(
                     phase = KokoroInstallPhase.EXTRACTING_MODEL,
                     isInstalled = false,
@@ -283,66 +315,124 @@ class AuroraKokoroVoiceEngine(context: Context) {
                     statusMessage = "Extracting neural speech model files..."
                 )
 
-                val wanted = setOf("model.onnx", "voices.bin", "tokens.txt")
-                var extractedCount = 0
-                TarArchiveInputStream(BZip2CompressorInputStream(BufferedInputStream(FileInputStream(archiveFile)))).use { tar ->
-                    var entry = tar.nextTarEntry
+                // Extract into a staging directory so synthesis can never observe half-written files.
+                stagingDir.deleteRecursively()
+                check(stagingDir.mkdirs()) { "Could not prepare model staging directory." }
+                val canonicalStaging = stagingDir.canonicalFile
+                val wantedTopLevel = setOf("model.onnx", "voices.bin", "tokens.txt")
+                var extractedCoreCount = 0
+                var extractedEntries = 0
+                var totalExtractedBytes = 0L
+
+                TarArchiveInputStream(
+                    BZip2CompressorInputStream(
+                        BufferedInputStream(FileInputStream(archiveFile), 128 * 1024),
+                        false
+                    )
+                ).use { tar ->
+                    var entry = tar.nextEntry
                     while (entry != null) {
-                        val name = entry.name.replace('\\', '/').substringAfterLast('/')
-                        if (!entry.isDirectory && name in wanted) {
-                            val target = File(modelDir, name).canonicalFile
-                            check(target.parentFile == modelDir.canonicalFile) { "Invalid model archive path." }
-                            FileOutputStream(target).use { output ->
+                        coroutineCtx.ensureActive()
+                        extractedEntries++
+                        check(extractedEntries <= MAX_ARCHIVE_ENTRIES) {
+                            "Model archive contains too many entries."
+                        }
+                        val normalized = entry.name.replace('\\', '/').trimStart('/')
+                        val espeakIndex = normalized.indexOf("espeak-ng-data/")
+                        val targetRelativePath = when {
+                            entry.isDirectory -> null
+                            espeakIndex >= 0 -> normalized.substring(espeakIndex)
+                            normalized.substringAfterLast('/') in wantedTopLevel -> normalized.substringAfterLast('/')
+                            else -> null
+                        }
+                        if (targetRelativePath != null) {
+                            val target = File(stagingDir, targetRelativePath).canonicalFile
+                            check(
+                                target.path.startsWith(canonicalStaging.path + File.separator)
+                            ) { "Invalid model archive path." }
+                            target.parentFile?.mkdirs()
+                            var entryBytes = 0L
+                            BufferedOutputStream(FileOutputStream(target), 64 * 1024).use { output ->
                                 val buffer = ByteArray(64 * 1024)
-                                var total = 0L
                                 while (true) {
+                                    coroutineCtx.ensureActive()
                                     val count = tar.read(buffer)
                                     if (count < 0) break
-                                    total += count
-                                    check(total <= MAX_MODEL_BYTES) { "Model archive entry exceeds its size limit." }
+                                    entryBytes += count
+                                    totalExtractedBytes += count
+                                    check(entryBytes <= MAX_MODEL_BYTES) {
+                                        "Model archive entry exceeds its size limit."
+                                    }
+                                    check(totalExtractedBytes <= MAX_TOTAL_EXTRACTED_BYTES) {
+                                        "Extracted model exceeds its total size limit."
+                                    }
                                     output.write(buffer, 0, count)
                                 }
                             }
-                            extractedCount++
-                            _status.value = _status.value.copy(
-                                progress = 0.87f + (extractedCount / 3f) * 0.08f,
-                                statusMessage = "Extracted $name ($extractedCount/3)..."
-                            )
+                            if (targetRelativePath in wantedTopLevel) {
+                                extractedCoreCount++
+                                _status.value = _status.value.copy(
+                                    progress = 0.87f + (extractedCoreCount / 3f) * 0.08f,
+                                    statusMessage = "Extracted $targetRelativePath ($extractedCoreCount/3)..."
+                                )
+                            }
                         }
-                        entry = tar.nextTarEntry
+                        entry = tar.nextEntry
                     }
                 }
 
+                check(isValidInstallDir(stagingDir)) {
+                    "The downloaded Kokoro model package is incomplete or missing espeak-ng-data."
+                }
+
+                coroutineCtx.ensureActive()
                 _status.value = KokoroVoiceStatus(
                     phase = KokoroInstallPhase.DOWNLOADING_LEXICON,
                     isInstalled = false,
                     downloadedBytes = 0L,
-                    totalBytes = manifest?.lexiconBytes ?: (2L * 1024L * 1024L),
+                    totalBytes = 2L * 1024L * 1024L,
                     progress = 0.96f,
                     availableFreeBytes = freeBytes,
                     statusMessage = "Downloading US English pronunciation lexicon..."
                 )
 
-                downloadWithFallback(
-                    manifest?.lexiconUrl,
-                    lexiconFile,
-                    8L * 1024L * 1024L,
-                    manifest?.lexiconBytes,
-                    manifest?.lexiconSha256,
-                    LEXICON_URL
-                ) { downloaded, total ->
-                    val denominator = if (total > 0L) total else 1_500_000L
-                    val ratio = (downloaded.toFloat() / denominator.toFloat()).coerceIn(0f, 1f)
-                    _status.value = _status.value.copy(
-                        progress = 0.96f + ratio * 0.04f,
-                        statusMessage = "Downloading pronunciation lexicon..."
-                    )
+                // Best-effort supplemental lexicon: espeak-ng-data covers phonemization if unavailable.
+                val stagedLexicon = File(stagingDir, "lexicon-en-us.txt")
+                runCatching {
+                    downloadWithFallback(
+                        primaryUrl = null,
+                        target = stagedLexicon,
+                        maxBytes = 8L * 1024L * 1024L,
+                        expectedBytes = null,
+                        expectedSha256 = null,
+                        fallbackUrl = LEXICON_URL,
+                        checkActive = { coroutineCtx.ensureActive() }
+                    ) { downloaded, total ->
+                        val denominator = if (total > 0L) total else 1_500_000L
+                        val ratio = (downloaded.toFloat() / denominator.toFloat()).coerceIn(0f, 1f)
+                        _status.value = _status.value.copy(
+                            progress = 0.96f + ratio * 0.03f,
+                            statusMessage = "Downloading pronunciation lexicon..."
+                        )
+                    }
+                }.onFailure { lexError ->
+                    if (lexError is CancellationException) throw lexError
+                    stagedLexicon.delete()
+                    File(stagedLexicon.parentFile, stagedLexicon.name + ".part").delete()
                 }
 
-                check(modelFile.length() > 10L * 1024L * 1024L && voicesFile.length() > 100_000L && tokensFile.length() > 100L) {
-                    "The downloaded Kokoro model package is incomplete."
+                // Atomically swap verified staging folder into place under synthesisMutex.
+                synthesisMutex.withLock {
+                    releaseRuntimeInternal()
+                    if (modelDir.exists()) {
+                        modelDir.deleteRecursively()
+                    }
+                    check(stagingDir.renameTo(modelDir)) {
+                        "Could not finalize the extracted Kokoro model directory."
+                    }
                 }
                 archiveFile.delete()
+                File(archiveFile.parentFile, archiveFile.name + ".part").delete()
 
                 val sizeBytes = installedSizeBytes()
                 val updatedFree = availableStorageBytes()
@@ -360,20 +450,46 @@ class AuroraKokoroVoiceEngine(context: Context) {
                 Unit
             }.onFailure { error ->
                 if (error is CancellationException) throw error
-                archiveFile.delete()
-                File(archiveFile.parentFile, archiveFile.name + ".part").delete()
-                File(lexiconFile.parentFile, lexiconFile.name + ".part").delete()
-                modelDir.deleteRecursively()
-                val msg = error.message ?: "Kokoro neural voice download failed."
+                stagingDir.deleteRecursively()
+                val msg = error.message?.takeIf { it.isNotBlank() }
+                    ?: error::class.java.simpleName
+                    ?: "Kokoro neural voice download failed."
+                val isCorrupt = msg.contains("incomplete", ignoreCase = true) ||
+                    msg.contains("invalid", ignoreCase = true) ||
+                    msg.contains("checksum", ignoreCase = true) ||
+                    msg.contains("unexpected", ignoreCase = true) ||
+                    msg.contains("exceeds", ignoreCase = true) ||
+                    msg.contains("416", ignoreCase = true) ||
+                    msg.contains("range", ignoreCase = true) ||
+                    msg.contains("corrupt", ignoreCase = true) ||
+                    msg.contains("bz2", ignoreCase = true) ||
+                    msg.contains("bzip", ignoreCase = true)
+                if (isCorrupt) {
+                    archiveFile.delete()
+                    File(archiveFile.parentFile, archiveFile.name + ".part").delete()
+                    File(lexiconFile.parentFile, lexiconFile.name + ".part").delete()
+                }
+                val partialArchive = File(archiveFile.parentFile, archiveFile.name + ".part")
+                val retainedBytes = when {
+                    isCorrupt -> 0L
+                    archiveFile.isFile -> archiveFile.length()
+                    partialArchive.isFile -> partialArchive.length()
+                    else -> 0L
+                }
+                val retainedProgress = (retainedBytes.toFloat() / ESTIMATED_DOWNLOAD_BYTES.toFloat()).coerceIn(0f, 1f) * 0.85f
                 _status.value = KokoroVoiceStatus(
                     phase = KokoroInstallPhase.ERROR,
                     isInstalled = false,
-                    downloadedBytes = 0L,
+                    downloadedBytes = retainedBytes,
                     totalBytes = ESTIMATED_DOWNLOAD_BYTES,
-                    progress = 0f,
+                    progress = retainedProgress,
                     installedSizeBytes = 0L,
                     availableFreeBytes = availableStorageBytes(),
-                    statusMessage = "Setup failed · Tap Retry to try again",
+                    statusMessage = if (retainedBytes > 0L) {
+                        "Download interrupted · Tap Resume Download (${formatMb(retainedBytes)} saved)"
+                    } else {
+                        "Setup failed · Tap Retry to try again"
+                    },
                     errorMessage = msg
                 )
             }
@@ -389,6 +505,7 @@ class AuroraKokoroVoiceEngine(context: Context) {
                     archiveFile.delete()
                     File(archiveFile.parentFile, archiveFile.name + ".part").delete()
                     File(lexiconFile.parentFile, lexiconFile.name + ".part").delete()
+                    stagingDir.deleteRecursively()
                     modelDir.deleteRecursively()
                     refreshStatus()
                 }
@@ -422,13 +539,21 @@ class AuroraKokoroVoiceEngine(context: Context) {
                 }
                 val sampleRate = generated.first().second
                 require(generated.all { it.second == sampleRate }) { "Kokoro returned inconsistent sample rates." }
-                val silence = FloatArray((sampleRate * style.pauseMillis / 1000f).toInt())
-                val samples = ArrayList<Float>((generated.sumOf { it.first.size } + silence.size * (generated.size - 1)))
+                val silenceSamples = (sampleRate * style.pauseMillis / 1000f).toInt().coerceAtLeast(0)
+                val totalSampleCount = generated.sumOf { it.first.size } + silenceSamples * (generated.size - 1).coerceAtLeast(0)
+                val samples = FloatArray(totalSampleCount)
+                var writeIdx = 0
+                var peak = 0f
                 generated.forEachIndexed { index, part ->
-                    if (index > 0) silence.forEach(samples::add)
-                    part.first.forEach(samples::add)
+                    if (index > 0) writeIdx += silenceSamples
+                    val chunk = part.first
+                    System.arraycopy(chunk, 0, samples, writeIdx, chunk.size)
+                    writeIdx += chunk.size
+                    for (s in chunk) {
+                        val abs = kotlin.math.abs(s)
+                        if (abs > peak) peak = abs
+                    }
                 }
-                val peak = samples.maxOfOrNull { kotlin.math.abs(it) } ?: 0f
                 val gain = if (peak > 0.0001f) minOf(0.89f / peak, 1.8f) else 1f
                 val output = File(appContext.cacheDir, "aurora_kokoro_${System.currentTimeMillis()}.wav")
                 try {
@@ -461,27 +586,33 @@ class AuroraKokoroVoiceEngine(context: Context) {
     }
 
     private fun createRuntime(): OfflineTts {
-        // sherpa-onnx exposes these configuration objects as Kotlin data classes.
+        // sherpa-onnx requires espeak-ng-data for kokoro-en-v0_19 and assetManager = null for disk files.
+        val resolvedLexicon = if (lexiconFile.isFile && lexiconFile.length() > 0L) {
+            lexiconFile.absolutePath
+        } else {
+            ""
+        }
         val kokoro = OfflineTtsKokoroModelConfig(
             model = modelFile.absolutePath,
             voices = voicesFile.absolutePath,
             tokens = tokensFile.absolutePath,
-            lexicon = lexiconFile.absolutePath,
+            dataDir = espeakNgDataDir.absolutePath,
+            lexicon = resolvedLexicon,
             lang = "en-us",
             lengthScale = 1.0f
         )
         val model = OfflineTtsModelConfig(
             kokoro = kokoro,
-            numThreads = 2,
+            numThreads = 1,
             debug = false,
             provider = "cpu"
         )
         val config = OfflineTtsConfig(
             model = model,
-            maxNumSentences = 2,
+            maxNumSentences = 1,
             silenceScale = 0.2f
         )
-        return OfflineTts(config = config)
+        return OfflineTts(assetManager = null, config = config)
     }
 
     private fun formatMb(bytes: Long): String {
@@ -526,36 +657,6 @@ class AuroraKokoroVoiceEngine(context: Context) {
         return chunks
     }
 
-    private data class RemoteManifest(
-        val archiveUrl: String,
-        val archiveBytes: Long,
-        val archiveSha256: String,
-        val lexiconUrl: String,
-        val lexiconBytes: Long,
-        val lexiconSha256: String
-    )
-
-    private fun fetchRemoteManifest(): RemoteManifest? {
-        val endpoint = DEFAULT_HF_MANIFEST_URL
-        require(endpoint.startsWith("https://")) { "AURORA voice manifest must use HTTPS." }
-        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000; readTimeout = 20_000; instanceFollowRedirects = true
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "AURORA-Android/2.0")
-        }
-        try {
-            check(connection.responseCode in 200..299) { "AURORA voice manifest unavailable (HTTP " + connection.responseCode + ")." }
-            val json = connection.inputStream.bufferedReader().use { it.readText() }
-            require(json.length <= 32 * 1024) { "Voice manifest is unexpectedly large." }
-            val root = JSONObject(json); val archive = root.getJSONObject("archive"); val lexicon = root.getJSONObject("lexicon")
-            fun safeUrl(value: String): String { require(value.startsWith("https://")) { "Voice asset URLs must use HTTPS." }; return value }
-            fun safeHash(value: String): String { require(Regex("^[a-fA-F0-9]{64}$").matches(value)) { "Invalid SHA-256 checksum." }; return value.lowercase(Locale.ROOT) }
-            val archiveBytes = archive.getLong("bytes"); val lexiconBytes = lexicon.getLong("bytes")
-            require(archiveBytes in 1..MAX_ARCHIVE_BYTES) { "Voice archive size is outside the allowed limit." }
-            require(lexiconBytes in 1..(8L * 1024L * 1024L)) { "Voice lexicon size is outside the allowed limit." }
-            return RemoteManifest(safeUrl(archive.getString("url")), archiveBytes, safeHash(archive.getString("sha256")), safeUrl(lexicon.getString("url")), lexiconBytes, safeHash(lexicon.getString("sha256")))
-        } finally { connection.disconnect() }
-    }
 
     private fun downloadWithFallback(
         primaryUrl: String?,
@@ -564,19 +665,21 @@ class AuroraKokoroVoiceEngine(context: Context) {
         expectedBytes: Long?,
         expectedSha256: String?,
         fallbackUrl: String,
+        checkActive: () -> Unit = {},
         onProgress: (Long, Long) -> Unit = { _, _ -> }
     ) {
         if (primaryUrl.isNullOrBlank()) {
-            download(fallbackUrl, target, maxBytes, expectedBytes = null, expectedSha256 = null, onProgress = onProgress)
+            download(fallbackUrl, target, maxBytes, expectedBytes = null, expectedSha256 = null, checkActive = checkActive, onProgress = onProgress)
             return
         }
         try {
-            download(primaryUrl, target, maxBytes, expectedBytes, expectedSha256, onProgress)
+            download(primaryUrl, target, maxBytes, expectedBytes, expectedSha256, checkActive = checkActive, onProgress = onProgress)
         } catch (primaryFailure: Exception) {
+            if (primaryFailure is CancellationException) throw primaryFailure
             File(target.parentFile, target.name + ".part").delete()
             target.delete()
             try {
-                download(fallbackUrl, target, maxBytes, expectedBytes = null, expectedSha256 = null, onProgress = onProgress)
+                download(fallbackUrl, target, maxBytes, expectedBytes = null, expectedSha256 = null, checkActive = checkActive, onProgress = onProgress)
             } catch (fallbackFailure: Exception) {
                 fallbackFailure.addSuppressed(primaryFailure)
                 throw fallbackFailure
@@ -584,41 +687,98 @@ class AuroraKokoroVoiceEngine(context: Context) {
         }
     }
 
-    /** Streams to a .part file, resumes with HTTP Range, then verifies length and SHA-256. */
+    /** Streams to a .part file, handles HTTPS redirects & HTTP 416 cleanly, resumes with Range, then verifies length/SHA-256. */
     private fun download(
         url: String,
         target: File,
         maxBytes: Long,
         expectedBytes: Long? = null,
         expectedSha256: String? = null,
+        checkActive: () -> Unit = {},
+        retryFreshOnRangeError: Boolean = true,
         onProgress: (Long, Long) -> Unit = { _, _ -> }
     ) {
         require(url.startsWith("https://")) { "Voice asset downloads must use HTTPS." }
+        target.parentFile?.mkdirs()
         val partial = File(target.parentFile, target.name + ".part")
         var offset = if (partial.isFile) partial.length() else 0L
-        if (offset > maxBytes || (expectedBytes != null && offset > expectedBytes)) { partial.delete(); offset = 0L }
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20_000; readTimeout = 120_000; instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "AURORA-Android/2.0")
-            if (offset > 0L) setRequestProperty("Range", "bytes=" + offset + "-")
+        if (offset > maxBytes || (expectedBytes != null && offset > expectedBytes)) {
+            partial.delete()
+            offset = 0L
         }
+
+        var currentUrl = url
+        var connection: HttpURLConnection? = null
         try {
-            connection.connect()
-            val status = connection.responseCode
-            check(status == 200 || status == 206) { "Model download failed (HTTP " + status + ")." }
+            var status = -1
+            for (hop in 0..MAX_REDIRECT_HOPS) {
+                checkActive()
+                require(currentUrl.startsWith("https://")) { "Voice asset downloads must use HTTPS." }
+                val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 20_000
+                    readTimeout = 120_000
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "AURORA-Android/2.0")
+                    if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
+                }
+                connection = conn
+                conn.connect()
+                status = conn.responseCode
+                if (status in setOf(301, 302, 303, 307, 308)) {
+                    val location = conn.getHeaderField("Location")
+                        ?: error("Download redirect was missing a target URL.")
+                    val nextUrl = URL(URL(currentUrl), location).toString()
+                    conn.disconnect()
+                    connection = null
+                    currentUrl = nextUrl
+                    if (hop == MAX_REDIRECT_HOPS) error("Too many redirects while downloading voice model.")
+                    continue
+                }
+                break
+            }
+            val activeConn = connection ?: error("Could not establish download connection.")
+            if (status == 416 && offset > 0L && retryFreshOnRangeError) {
+                activeConn.disconnect()
+                connection = null
+                partial.delete()
+                download(url, target, maxBytes, expectedBytes, expectedSha256, checkActive, retryFreshOnRangeError = false, onProgress = onProgress)
+                return
+            }
+            check(status == 200 || status == 206) { "Model download failed (HTTP $status)." }
             val append = offset > 0L && status == 206
-            if (offset > 0L && status == 200) { partial.delete(); offset = 0L }
-            if (append) check(connection.getHeaderField("Content-Range")?.startsWith("bytes " + offset + "-") == true) { "Invalid model resume range." }
-            val contentLength = connection.contentLengthLong
+            if (offset > 0L && status == 200) {
+                partial.delete()
+                offset = 0L
+            }
+            if (append) {
+                val rangeHeader = activeConn.getHeaderField("Content-Range")
+                if (rangeHeader?.startsWith("bytes $offset-") != true) {
+                    if (retryFreshOnRangeError) {
+                        activeConn.disconnect()
+                        connection = null
+                        partial.delete()
+                        download(url, target, maxBytes, expectedBytes, expectedSha256, checkActive, retryFreshOnRangeError = false, onProgress = onProgress)
+                        return
+                    }
+                    error("Invalid model resume range.")
+                }
+            }
+            val contentLength = activeConn.contentLengthLong
             check(contentLength <= 0L || offset + contentLength <= maxBytes) { "Download exceeds the configured size limit." }
             val knownTotal = expectedBytes ?: if (contentLength > 0L) offset + contentLength else 0L
-            BufferedInputStream(connection.inputStream).use { input ->
-                BufferedOutputStream(FileOutputStream(partial, append)).use { output ->
-                    val buffer = ByteArray(64 * 1024); var total = offset
+            BufferedInputStream(activeConn.inputStream, 64 * 1024).use { input ->
+                BufferedOutputStream(FileOutputStream(partial, append), 64 * 1024).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = offset
                     onProgress(total, knownTotal)
                     while (true) {
-                        val count = input.read(buffer); if (count < 0) break; total += count
-                        check(total <= maxBytes && (expectedBytes == null || total <= expectedBytes)) { "Download exceeded the configured size limit." }
+                        checkActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        check(total <= maxBytes && (expectedBytes == null || total <= expectedBytes)) {
+                            "Download exceeded the configured size limit."
+                        }
                         output.write(buffer, 0, count)
                         onProgress(total, knownTotal)
                     }
@@ -631,7 +791,14 @@ class AuroraKokoroVoiceEngine(context: Context) {
             }
             if (expectedSha256 != null) {
                 val digest = MessageDigest.getInstance("SHA-256")
-                FileInputStream(partial).use { input -> val buffer = ByteArray(128 * 1024); while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) } }
+                FileInputStream(partial).use { input ->
+                    val buffer = ByteArray(128 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                }
                 val actual = digest.digest().joinToString("") { String.format(Locale.ROOT, "%02x", it) }
                 if (!actual.equals(expectedSha256, ignoreCase = true)) {
                     partial.delete()
@@ -639,13 +806,18 @@ class AuroraKokoroVoiceEngine(context: Context) {
                 }
             }
             if (target.exists()) target.delete()
-            check(partial.renameTo(target)) { "Could not finalize the downloaded voice asset." }
-        } finally { connection.disconnect() }
+            if (!partial.renameTo(target)) {
+                partial.copyTo(target, overwrite = true)
+                partial.delete()
+            }
+        } finally {
+            connection?.disconnect()
+        }
     }
 
-    private fun writeWav(file: File, samples: List<Float>, sampleRate: Int, gain: Float) {
+    private fun writeWav(file: File, samples: FloatArray, sampleRate: Int, gain: Float) {
         val dataBytes = samples.size * 2
-        DataOutputStream(BufferedOutputStream(FileOutputStream(file))).use { out ->
+        DataOutputStream(BufferedOutputStream(FileOutputStream(file), 64 * 1024)).use { out ->
             fun writeLeShort(value: Int) { out.writeByte(value and 0xff); out.writeByte((value shr 8) and 0xff) }
             fun writeLeInt(value: Int) {
                 out.writeByte(value and 0xff); out.writeByte((value shr 8) and 0xff)
@@ -655,7 +827,7 @@ class AuroraKokoroVoiceEngine(context: Context) {
             out.writeBytes("fmt "); writeLeInt(16); writeLeShort(1); writeLeShort(1)
             writeLeInt(sampleRate); writeLeInt(sampleRate * 2); writeLeShort(2); writeLeShort(16)
             out.writeBytes("data"); writeLeInt(dataBytes)
-            samples.forEach { sample ->
+            for (sample in samples) {
                 val bounded = (sample * gain).coerceIn(-1f, 1f)
                 writeLeShort((bounded * if (bounded < 0f) 32768f else 32767f).toInt())
             }

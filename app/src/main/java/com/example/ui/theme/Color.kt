@@ -48,8 +48,8 @@ object AuroraColors {
     val DarkOnPrimaryContainer = Color(0xFFEEEFFF)
     val DarkSecondary = Color(0xFFB4C5FF)
     val DarkOnSecondary = Color(0xFF182D63)
-    val DarkSecondaryContainer = Color(0xFF33467E)
-    val DarkOnSecondaryContainer = Color(0xFFA4B6F5)
+    val DarkSecondaryContainer = Color(0xFF273A6B)
+    val DarkOnSecondaryContainer = Color(0xFFDCE6FF)
     val DarkTertiary = Color(0xFFFFB596)
     val DarkOnTertiary = Color(0xFF581E00)
     val DarkTertiaryContainer = Color(0xFFBC4800)
@@ -76,7 +76,21 @@ object AuroraColors {
     val DarkOnSurface = Color(0xFFE1E2ED)
     val DarkOnSurfaceVariant = Color(0xFFC3C6D7)
     val DarkOutline = Color(0xFF8D90A0)
-    val DarkOutlineVariant = Color(0xFF434655)
+    val DarkOutlineVariant = Color(0xFF5E6478)
+
+    // High-Contrast Overrides
+    val HcDarkBackground = Color(0xFF05070B)
+    val HcDarkSurface = Color(0xFF0B0E14)
+    val HcDarkOnSurface = Color(0xFFFFFFFF)
+    val HcDarkOnSurfaceVariant = Color(0xFFE2E8F0)
+    val HcDarkOutline = Color(0xFF94A3B8)
+    val HcDarkOutlineVariant = Color(0xFF64748B)
+    val HcLightBackground = Color(0xFFFFFFFF)
+    val HcLightSurface = Color(0xFFFFFFFF)
+    val HcLightOnSurface = Color(0xFF020617)
+    val HcLightOnSurfaceVariant = Color(0xFF1E293B)
+    val HcLightOutline = Color(0xFF334155)
+    val HcLightOutlineVariant = Color(0xFF475569)
 
     // Orb & Spatial Accents
     val OrbCobalt = Color(0xFF3B82F6)

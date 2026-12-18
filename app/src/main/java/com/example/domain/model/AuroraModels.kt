@@ -254,6 +254,12 @@ sealed interface GenerativeBlock {
         val title: String,
         val cards: List<DynamicLiveCard>
     ) : GenerativeBlock
+    data class AutonomousWidget(
+        val id: String,
+        val title: String,
+        val html: String,
+        val photoCount: Int = 0
+    ) : GenerativeBlock
 }
 
 sealed interface CanvasArtifact {
@@ -286,6 +292,7 @@ data class ChatMessage(
     val thinkingLabel: String = "",
     val routeInfo: RouteInfo? = null,
     val isStreaming: Boolean = false,
+    val isWidgetStreaming: Boolean = false,
     val isSampleNotice: Boolean = false,
     val errorMessage: String? = null,
     val sources: List<SourceItem> = emptyList(),

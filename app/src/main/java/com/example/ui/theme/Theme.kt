@@ -127,21 +127,21 @@ fun AuroraTheme(
     val colorScheme = if (highContrastEnabled) {
         if (isDark) {
             baseScheme.copy(
-                background = Color(0xFF05070B),
-                surface = Color(0xFF0B0E14),
-                onSurface = Color.White,
-                onSurfaceVariant = Color(0xFFE2E8F0),
-                outline = Color(0xFF94A3B8),
-                outlineVariant = Color(0xFF64748B)
+                background = AuroraColors.HcDarkBackground,
+                surface = AuroraColors.HcDarkSurface,
+                onSurface = AuroraColors.HcDarkOnSurface,
+                onSurfaceVariant = AuroraColors.HcDarkOnSurfaceVariant,
+                outline = AuroraColors.HcDarkOutline,
+                outlineVariant = AuroraColors.HcDarkOutlineVariant
             )
         } else {
             baseScheme.copy(
-                background = Color.White,
-                surface = Color.White,
-                onSurface = Color(0xFF020617),
-                onSurfaceVariant = Color(0xFF1E293B),
-                outline = Color(0xFF334155),
-                outlineVariant = Color(0xFF475569)
+                background = AuroraColors.HcLightBackground,
+                surface = AuroraColors.HcLightSurface,
+                onSurface = AuroraColors.HcLightOnSurface,
+                onSurfaceVariant = AuroraColors.HcLightOnSurfaceVariant,
+                outline = AuroraColors.HcLightOutline,
+                outlineVariant = AuroraColors.HcLightOutlineVariant
             )
         }
     } else {

@@ -15,6 +15,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -95,9 +105,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.example.ui.overlay.createRotatingRainbowBrush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -123,6 +140,7 @@ import com.example.ui.components.AuroraOpenMapViewport
 import com.example.ui.components.GenerativeBlockView
 import com.example.ui.components.GlobeCityPin
 import com.example.ui.components.MarkdownRichText
+import com.example.ui.components.WidgetGeneratingShimmerCard
 import com.example.ui.theme.AuroraColors
 import com.example.ui.theme.LocalAuroraColors
 import com.example.ui.theme.MonoTextStyle
@@ -130,11 +148,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 
 @Composable
 fun ChatWorkspaceScreen(
@@ -145,6 +158,7 @@ fun ChatWorkspaceScreen(
     showSlashMenu: Boolean,
     orbState: OrbState,
     liveVoiceTranscript: String,
+    liveVoiceModeEnabled: Boolean = false,
     deviceTelemetry: com.example.domain.model.DeviceTelemetryState = com.example.domain.model.DeviceTelemetryState(),
     activeArtifact: CanvasArtifact?,
     isDrawerOpen: Boolean,
@@ -158,6 +172,8 @@ fun ChatWorkspaceScreen(
     onAddAttachment: (String) -> Unit,
     onRemoveAttachment: (Int) -> Unit,
     onStartVoiceInput: () -> Unit,
+    onToggleLiveVoiceMode: () -> Unit = {},
+    onInterruptVoice: () -> Unit = {},
     onOpenArtifact: (CanvasArtifact) -> Unit,
     onCloseDrawer: () -> Unit,
     onRefineSlides: (String) -> Unit,
@@ -210,6 +226,8 @@ fun ChatWorkspaceScreen(
                 isStreaming = isStreaming,
                 showSlashMenu = showSlashMenu,
                 isListening = orbState == OrbState.LISTENING,
+                isSpeaking = orbState == OrbState.SPEAKING,
+                liveVoiceModeEnabled = liveVoiceModeEnabled,
                 liveVoiceTranscript = liveVoiceTranscript,
                 onComposerChange = onComposerChange,
                 onSendOrStop = {
@@ -219,7 +237,11 @@ fun ChatWorkspaceScreen(
                 onSelectSlashCommand = onSelectSlashCommand,
                 onAddAttachment = onAddAttachment,
                 onRemoveAttachment = onRemoveAttachment,
-                onStartVoiceInput = onStartVoiceInput
+                onStartVoiceInput = {
+                    if (orbState == OrbState.SPEAKING) onInterruptVoice() else onStartVoiceInput()
+                },
+                onToggleLiveVoiceMode = onToggleLiveVoiceMode,
+                onInterruptVoice = onInterruptVoice
             )
         }
 
@@ -556,10 +578,10 @@ private fun MessageStreamList(
                             }
                         }
 
-                        // Smooth pulsing thinking dot only before first streamed token arrives
-                        if (msg.isStreaming && msg.text.isEmpty()) {
+                        // Sleek collapsible thinking status pill that hides as soon as streaming text starts
+                        AnimatedVisibility(visible = msg.isStreaming && msg.text.isEmpty()) {
                             StreamingPulseIndicator(
-                                label = msg.thinkingLabel.ifBlank { "Thinking" }
+                                label = msg.thinkingLabel.ifBlank { "Aurora is thinking..." }
                             )
                         }
 
@@ -578,16 +600,30 @@ private fun MessageStreamList(
                             }
                         }
 
-                        if (!msg.isStreaming && msg.block != null) {
-                            GenerativeBlockView(
-                                block = msg.block,
-                                telemetry = deviceTelemetry,
-                                onOpenArtifact = onOpenArtifact,
-                                onFollowUpPrompt = onFollowUpPrompt,
-                                onSpeakText = onSpeakText,
-                                onExecuteDeviceAction = onExecuteDeviceAction,
-                                onRefreshLiveCards = { onRefreshLiveCards(msg.id) }
+                        AnimatedVisibility(
+                            visible = msg.isStreaming && msg.isWidgetStreaming,
+                            enter = fadeIn() + expandVertically()
+                        ) {
+                            WidgetGeneratingShimmerCard(
+                                modifier = Modifier.padding(top = 6.dp)
                             )
+                        }
+
+                        AnimatedVisibility(
+                            visible = !msg.isStreaming && msg.block != null,
+                            enter = fadeIn() + expandVertically()
+                        ) {
+                            msg.block?.let { block ->
+                                GenerativeBlockView(
+                                    block = block,
+                                    telemetry = deviceTelemetry,
+                                    onOpenArtifact = onOpenArtifact,
+                                    onFollowUpPrompt = onFollowUpPrompt,
+                                    onSpeakText = onSpeakText,
+                                    onExecuteDeviceAction = onExecuteDeviceAction,
+                                    onRefreshLiveCards = { onRefreshLiveCards(msg.id) }
+                                )
+                            }
                         }
 
                         if (!msg.isStreaming && msg.errorMessage != null) {
@@ -741,6 +777,7 @@ private fun MessageStreamList(
 
 @Composable
 private fun StreamingPulseIndicator(label: String) {
+    val ext = LocalAuroraColors.current
     val transition = rememberInfiniteTransition(label = "stream_pulse")
     val alpha by transition.animateFloat(
         initialValue = 0.35f,
@@ -748,22 +785,29 @@ private fun StreamingPulseIndicator(label: String) {
         animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
         label = "pulse_alpha"
     )
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(vertical = 4.dp)
+    Surface(
+        shape = CircleShape,
+        color = ext.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        modifier = Modifier.padding(vertical = 2.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = alpha))
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = alpha))
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -791,6 +835,8 @@ private fun AnchoredComposerDock(
     isStreaming: Boolean,
     showSlashMenu: Boolean,
     isListening: Boolean,
+    isSpeaking: Boolean,
+    liveVoiceModeEnabled: Boolean,
     liveVoiceTranscript: String,
     onComposerChange: (String) -> Unit,
     onSendOrStop: () -> Unit,
@@ -798,10 +844,35 @@ private fun AnchoredComposerDock(
     onSelectSlashCommand: (String) -> Unit,
     onAddAttachment: (String) -> Unit,
     onRemoveAttachment: (Int) -> Unit,
-    onStartVoiceInput: () -> Unit
+    onStartVoiceInput: () -> Unit,
+    onToggleLiveVoiceMode: () -> Unit,
+    onInterruptVoice: () -> Unit
 ) {
     val ext = LocalAuroraColors.current
     val context = LocalContext.current
+    var isComposerFocused by remember { mutableStateOf(false) }
+    val isComposerGlowActive = isComposerFocused || isListening || isSpeaking || liveVoiceModeEnabled
+    val glowTransition = rememberInfiniteTransition(label = "composer_rainbow")
+    val rainbowAngle by glowTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5_500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "composer_rainbow_angle"
+    )
+    val glowIntensity by animateFloatAsState(
+        targetValue = if (isComposerGlowActive) 1.0f else 0.56f,
+        animationSpec = tween(durationMillis = 280),
+        label = "composer_glow_intensity"
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (isComposerGlowActive) 2.dp else 1.5.dp,
+        animationSpec = tween(durationMillis = 280),
+        label = "composer_border_width"
+    )
+    val rainbowBrush = createRotatingRainbowBrush(rainbowAngle)
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -816,6 +887,12 @@ private fun AnchoredComposerDock(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) onStartVoiceInput()
+    }
+
+    val liveVoicePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) onToggleLiveVoiceMode()
     }
 
     Surface(
@@ -837,6 +914,42 @@ private fun AnchoredComposerDock(
 
             Box(modifier = Modifier.widthIn(max = 768.dp).fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Instant barge-in pill when Aurora is speaking aloud
+                    AnimatedVisibility(visible = isSpeaking) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("interrupt_voice_pill")
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onInterruptVoice)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Stop,
+                                        contentDescription = "Stop speaking",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (liveVoiceModeEnabled) "Speaking · Tap to interrupt" else "Speaking aloud · Tap to stop",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Slash Command Popover
                     AnimatedVisibility(visible = showSlashMenu) {
                         Surface(
@@ -881,13 +994,60 @@ private fun AnchoredComposerDock(
                         }
                     }
 
-                    // Composer Box
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = ext.surfaceLowest,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    // Composer Box with pill-shaped animated rainbow glow border
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .drawBehind {
+                                val corner = CornerRadius(28.dp.toPx(), 28.dp.toPx())
+                                // Subtle outer rainbow halo glow
+                                val haloLayers = if (isComposerGlowActive) {
+                                    listOf(
+                                        8.dp.toPx() to 0.14f,
+                                        4.dp.toPx() to 0.24f
+                                    )
+                                } else {
+                                    listOf(
+                                        5.dp.toPx() to 0.10f
+                                    )
+                                }
+                                haloLayers.forEach { (spreadPx, layerAlpha) ->
+                                    val half = spreadPx / 2f
+                                    drawRoundRect(
+                                        brush = rainbowBrush,
+                                        topLeft = Offset(-half, -half),
+                                        size = Size(size.width + spreadPx, size.height + spreadPx),
+                                        cornerRadius = CornerRadius(
+                                            corner.x + half,
+                                            corner.y + half
+                                        ),
+                                        alpha = (layerAlpha * glowIntensity).coerceIn(0f, 1f),
+                                        style = Stroke(width = spreadPx)
+                                    )
+                                }
+                                // Crisp thin animated rainbow outline
+                                val strokePx = borderWidth.toPx()
+                                val inset = strokePx / 2f
+                                drawRoundRect(
+                                    brush = rainbowBrush,
+                                    topLeft = Offset(inset, inset),
+                                    size = Size(
+                                        (size.width - strokePx).coerceAtLeast(1f),
+                                        (size.height - strokePx).coerceAtLeast(1f)
+                                    ),
+                                    cornerRadius = corner,
+                                    alpha = glowIntensity.coerceIn(0f, 1f),
+                                    style = Stroke(width = strokePx)
+                                )
+                            }
+                            .padding(borderWidth)
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(26.dp),
+                            color = ext.surfaceLowest,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                             if (attachedFiles.isNotEmpty()) {
                                 Row(
@@ -939,6 +1099,7 @@ private fun AnchoredComposerDock(
                                     maxLines = 5,
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .onFocusChanged { isComposerFocused = it.isFocused }
                                         .testTag("composer_input")
                                 )
                             }
@@ -978,7 +1139,34 @@ private fun AnchoredComposerDock(
                                             tint = if (isListening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    if (isListening) {
+                                    IconButton(
+                                        onClick = {
+                                            if (liveVoiceModeEnabled) {
+                                                onToggleLiveVoiceMode()
+                                            } else {
+                                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                                if (granted) onToggleLiveVoiceMode() else liveVoicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("live_voice_mode_button")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Headphones,
+                                            contentDescription = if (liveVoiceModeEnabled) "Exit hands-free Voice Mode" else "Start hands-free Voice Mode",
+                                            tint = if (liveVoiceModeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (liveVoiceModeEnabled) {
+                                        Text(
+                                            text = when {
+                                                isListening -> "Live · Listening"
+                                                isSpeaking -> "Live · Speaking"
+                                                else -> "Live"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    } else if (isListening) {
                                         Text("Listening...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
@@ -1004,9 +1192,10 @@ private fun AnchoredComposerDock(
                             }
                         }
                     }
+                    }
 
                     Text(
-                        text = "AURORA routes across GPT, Gemini, Claude & Grok. Verify critical outputs.",
+                        text = "AURORA is powered by Google Gemini via Firebase AI. Verify critical outputs.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

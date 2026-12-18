@@ -6,6 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -47,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.assistant.launchAuroraSystemOverlay
 import com.example.di.AuroraAppContainer
+import com.example.domain.model.OrbState
 import com.example.domain.model.OverlayWidgetKind
 import com.example.domain.model.WorkspaceView
 import com.example.firebase.configureAppCheck
@@ -58,6 +62,7 @@ import com.example.ui.components.AuroraCallReminderStage
 import com.example.ui.components.AuroraSidebarContent
 import com.example.ui.components.AuroraTopHeader
 import com.example.ui.components.WorkspaceMemoryDialog
+import com.example.ui.overlay.AuroraEdgeGlowFrame
 import com.example.ui.screens.ChatWorkspaceScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.PluginsScreen
@@ -70,7 +75,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_HANDOFF_PROMPT = "extra_handoff_prompt"
-        val globalErrorState = mutableStateOf<Throwable?>(null)
+        private const val CRASH_PREFS = "aurora_crash_report"
+        private const val KEY_LAST_CRASH = "last_crash_message"
     }
 
     private var pendingHandoffPrompt by mutableStateOf<String?>(null)
@@ -78,22 +84,29 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val crashPrefs = getSharedPreferences(CRASH_PREFS, MODE_PRIVATE)
+        val previousCrash = crashPrefs.getString(KEY_LAST_CRASH, null)
+
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            globalErrorState.value = throwable
-            try {
-                Thread.sleep(1200)
-            } catch (e: Exception) {}
+            runCatching {
+                val message = buildString {
+                    append(throwable.javaClass.simpleName)
+                    val detail = throwable.localizedMessage ?: throwable.message
+                    if (!detail.isNullOrBlank()) append(": ").append(detail)
+                }
+                crashPrefs.edit().putString(KEY_LAST_CRASH, message).commit()
+            }
             defaultHandler?.uncaughtException(thread, throwable)
         }
 
-        configureAppCheck(this, intent)
+        val firebaseReady = configureAppCheck(this, intent)
         enableEdgeToEdge()
         extractHandoffPrompt(intent)
 
         setContent {
-            val fatalError by globalErrorState
-            if (fatalError != null) {
+            var crashReport by remember { mutableStateOf(previousCrash) }
+            if (crashReport != null) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -106,7 +119,7 @@ class MainActivity : ComponentActivity() {
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "App Encountered an Error",
+                            text = "AURORA Recovered From a Crash",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -118,7 +131,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = fatalError?.localizedMessage ?: fatalError.toString(),
+                                text = crashReport.orEmpty(),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.padding(16.dp)
@@ -127,25 +140,32 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(24.dp))
                         Button(
                             onClick = {
-                                globalErrorState.value = null
-                                recreate()
+                                crashPrefs.edit().remove(KEY_LAST_CRASH).apply()
+                                crashReport = null
                             },
                             modifier = Modifier.testTag("error_fallback_restart")
                         ) {
-                            Text("Restart App")
+                            Text("Continue to App")
                         }
                     }
                 }
             } else {
                 val appCtx = applicationContext
-                val container = remember(appCtx) { AuroraAppContainer(appCtx) }
-                val currentUser by remember { Firebase.auth.authStateFlow() }
-                    .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+                val container = remember(appCtx) { AuroraAppContainer.getInstance(appCtx) }
+                val firebaseAuth = remember(firebaseReady) {
+                    if (firebaseReady) runCatching { Firebase.auth }.getOrNull() else null
+                }
+                val currentUser by if (firebaseAuth != null) {
+                    remember(firebaseAuth) { firebaseAuth.authStateFlow() }
+                        .collectAsStateWithLifecycle(initialValue = firebaseAuth.currentUser)
+                } else {
+                    remember { mutableStateOf<com.google.firebase.auth.FirebaseUser?>(null) }
+                }
 
                 val themeSettings by container.preferencesRepository.settings
                     .collectAsStateWithLifecycle(initialValue = com.example.data.preferences.UserSettings())
 
-                var isGuestMode by rememberSaveable { mutableStateOf(false) }
+                var isGuestMode by rememberSaveable { mutableStateOf(!firebaseReady) }
 
                 val user = currentUser
                 LaunchedEffect(user?.uid) {
@@ -234,6 +254,7 @@ fun AuroraApp(
     val memories by viewModel.memories.collectAsStateWithLifecycle()
 
     val orbState by viewModel.voiceEngine.orbState.collectAsStateWithLifecycle()
+    val audioLevel by viewModel.voiceEngine.audioLevel.collectAsStateWithLifecycle()
     val liveTranscript by viewModel.voiceEngine.liveTranscript.collectAsStateWithLifecycle()
     val kokoroStatus by viewModel.kokoroVoiceStatus.collectAsStateWithLifecycle()
 
@@ -339,6 +360,7 @@ fun AuroraApp(
                                     showSlashMenu = uiState.showSlashMenu,
                                     orbState = orbState,
                                     liveVoiceTranscript = liveTranscript,
+                                    liveVoiceModeEnabled = uiState.liveVoiceModeEnabled,
                                     deviceTelemetry = telemetry,
                                     activeArtifact = uiState.activeArtifact,
                                     isDrawerOpen = uiState.isDrawerOpen,
@@ -356,6 +378,8 @@ fun AuroraApp(
                                     onStartVoiceInput = {
                                         viewModel.voiceEngine.startListening(settings.language, settings.wakeHapticsEnabled)
                                     },
+                                    onToggleLiveVoiceMode = viewModel::toggleLiveVoiceMode,
+                                    onInterruptVoice = viewModel::interruptVoicePlayback,
                                     onOpenArtifact = viewModel::openCanvasArtifact,
                                     onCloseDrawer = viewModel::closeDrawer,
                                     onRefineSlides = viewModel::refineSlidesArtifact,
@@ -388,8 +412,11 @@ fun AuroraApp(
                             }
 
                             WorkspaceView.PLUGINS -> {
+                                val mcpServers by viewModel.mcpServers.collectAsStateWithLifecycle()
                                 PluginsScreen(
                                     plugins = plugins,
+                                    mcpServers = mcpServers,
+                                    builtInTools = viewModel.builtInMcpTools,
                                     searchQuery = uiState.pluginsSearchQuery,
                                     activeCategory = uiState.activePluginCategory,
                                     showMcpDialog = uiState.showMcpDialog,
@@ -398,7 +425,11 @@ fun AuroraApp(
                                     onTogglePlugin = viewModel::togglePlugin,
                                     onOpenMcpDialog = { viewModel.setMcpDialogVisible(true) },
                                     onCloseMcpDialog = { viewModel.setMcpDialogVisible(false) },
-                                    onAddCustomMcp = viewModel::addCustomMcp
+                                    onAddCustomMcp = viewModel::addCustomMcp,
+                                    onTestMcpServer = viewModel::testMcpServer,
+                                    onToggleMcpServer = viewModel::toggleMcpServer,
+                                    onRemoveMcpServer = viewModel::removeMcpServer,
+                                    onTryToolPrompt = { prompt -> viewModel.sendPrompt(prompt) }
                                 )
                             }
 
@@ -489,8 +520,12 @@ fun AuroraApp(
             }
 
             val callSession = uiState.overlay.activeCallSession
+            val showEdgeGlow = orbState == OrbState.LISTENING ||
+                orbState == OrbState.SPEAKING ||
+                callSession != null ||
+                uiState.overlay.isVisible
+
             if (callSession != null) {
-                val audioLevel by viewModel.voiceEngine.audioLevel.collectAsStateWithLifecycle()
                 AuroraCallReminderStage(
                     session = callSession,
                     audioLevel = audioLevel,
@@ -500,6 +535,18 @@ fun AuroraApp(
                     onSnooze = { viewModel.snoozeVoiceCall(5) },
                     onEndCall = { viewModel.endVoiceCall() },
                     onToggleMute = { viewModel.toggleCallMute() },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showEdgeGlow,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                AuroraEdgeGlowFrame(
+                    orbState = orbState,
+                    audioLevel = audioLevel,
                     modifier = Modifier.fillMaxSize()
                 )
             }

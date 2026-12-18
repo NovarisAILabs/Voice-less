@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -75,6 +77,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.testTag
 import com.example.data.engines.KokoroInstallPhase
 import com.example.data.engines.KokoroVoiceStatus
+import com.example.data.mcp.McpConnectionState
+import com.example.data.mcp.McpServerRecord
+import com.example.data.mcp.McpToolSpec
 import java.util.Locale
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -294,6 +299,8 @@ fun ExploreScreen(
 @Composable
 fun PluginsScreen(
     plugins: List<PluginItem>,
+    mcpServers: List<McpServerRecord> = emptyList(),
+    builtInTools: List<McpToolSpec> = emptyList(),
     searchQuery: String,
     activeCategory: String,
     showMcpDialog: Boolean,
@@ -302,11 +309,16 @@ fun PluginsScreen(
     onTogglePlugin: (String, Boolean) -> Unit,
     onOpenMcpDialog: () -> Unit,
     onCloseMcpDialog: () -> Unit,
-    onAddCustomMcp: (String, String) -> Unit
+    onAddCustomMcp: (String, String) -> Unit,
+    onTestMcpServer: (String) -> Unit = {},
+    onToggleMcpServer: (String, Boolean) -> Unit = { _, _ -> },
+    onRemoveMcpServer: (String) -> Unit = {},
+    onTryToolPrompt: (String) -> Unit = {}
 ) {
     val ext = LocalAuroraColors.current
     val tabs = listOf("All", "Connected", "Research & Web", "Productivity", "Developer", "Media")
-    val enabledCount = plugins.count { it.enabled }
+    val enabledCount = plugins.count { it.enabled } +
+        mcpServers.count { it.enabled && it.status == McpConnectionState.CONNECTED }
 
     val filtered = remember(plugins, searchQuery, activeCategory) {
         val q = searchQuery.trim().lowercase()
@@ -362,10 +374,178 @@ fun PluginsScreen(
             }
         }
 
-        Button(onClick = onOpenMcpDialog, shape = CircleShape) {
+        Button(
+            onClick = onOpenMcpDialog,
+            shape = CircleShape,
+            modifier = Modifier.testTag("add_mcp_server_button")
+        ) {
             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Add Custom MCP / API")
+            Text("Connect MCP Server")
+        }
+
+        // Quick 1-Tap Jarvis Runtime Tools
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = ext.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Live Assistant Tools", style = MaterialTheme.typography.titleMedium)
+                    Surface(shape = CircleShape, color = ext.successContainer) {
+                        Text(
+                            text = "${builtInTools.size.coerceAtLeast(7)} Ready",
+                            style = MonoTextStyle.copy(fontSize = 11.sp),
+                            color = ext.onSuccessContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                Text(
+                    "Built-in keyless tools active in every voice and chat session. Tap any action to run it live.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "System Diagnostics" to "Run full system diagnostics right now",
+                        "Live Weather" to "What is the live weather in Lagos right now?",
+                        "World Time" to "What time is it in Tokyo and London right now?",
+                        "BTC Quote" to "What is the current live price of BTC?",
+                        "Flashlight" to "Toggle my flashlight",
+                        "Call Reminder" to "Call me in 5 minutes to check my tasks"
+                    ).forEach { (label, prompt) ->
+                        Surface(
+                            shape = CircleShape,
+                            color = ext.surfaceHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable { onTryToolPrompt(prompt) }
+                                .testTag("try_tool_${label.lowercase(Locale.ROOT).replace(' ', '_')}")
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Connected Remote MCP Servers (live JSON-RPC 2.0 Streamable HTTP)
+        if (mcpServers.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Remote MCP Servers",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                mcpServers.forEach { server ->
+                    val statusColor = when (server.status) {
+                        McpConnectionState.CONNECTED -> ext.success
+                        McpConnectionState.TESTING -> MaterialTheme.colorScheme.primary
+                        McpConnectionState.ERROR -> MaterialTheme.colorScheme.error
+                        McpConnectionState.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    val statusText = when (server.status) {
+                        McpConnectionState.CONNECTED -> "Connected · ${server.tools.size} tools · ${server.latencyMs}ms"
+                        McpConnectionState.TESTING -> "Connecting..."
+                        McpConnectionState.ERROR -> "Offline"
+                        McpConnectionState.IDLE -> "Idle"
+                    }
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = ext.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.4f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(server.name, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        server.endpointUrl,
+                                        style = MonoTextStyle.copy(fontSize = 11.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Switch(
+                                    checked = server.enabled,
+                                    onCheckedChange = { onToggleMcpServer(server.id, it) }
+                                )
+                            }
+                            Text(
+                                text = server.lastError?.let { "$statusText · $it" } ?: statusText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = statusColor
+                            )
+                            if (server.tools.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    server.tools.take(8).forEach { tool ->
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = ext.surfaceHigh
+                                        ) {
+                                            Text(
+                                                text = tool.name,
+                                                style = MonoTextStyle.copy(fontSize = 10.sp),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                TextButton(
+                                    onClick = { onTestMcpServer(server.id) },
+                                    modifier = Modifier.testTag("test_mcp_${server.id}")
+                                ) {
+                                    Text("Test & Refresh")
+                                }
+                                TextButton(
+                                    onClick = { onRemoveMcpServer(server.id) },
+                                    modifier = Modifier.testTag("remove_mcp_${server.id}")
+                                ) {
+                                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         OutlinedTextField(
@@ -910,14 +1090,19 @@ fun SettingsScreen(
                                 )
 
                                 if (kokoroStatus.isBusy) {
+                                    val safeProgress = if (kokoroStatus.progress.isFinite()) {
+                                        kokoroStatus.progress.coerceIn(0f, 1f)
+                                    } else {
+                                        0f
+                                    }
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         LinearProgressIndicator(
-                                            progress = { kokoroStatus.progress.coerceIn(0f, 1f) },
+                                            progress = { safeProgress },
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .testTag("kokoro_progress_bar")
                                         )
-                                        val pct = (kokoroStatus.progress * 100f).toInt().coerceIn(0, 100)
+                                        val pct = (safeProgress * 100f).toInt().coerceIn(0, 100)
                                         val detail = if (kokoroStatus.phase == KokoroInstallPhase.DOWNLOADING_ARCHIVE) {
                                             "$pct% · ${formatMb(kokoroStatus.downloadedBytes)} / ${formatMb(kokoroStatus.totalBytes)}"
                                         } else {
@@ -962,11 +1147,27 @@ fun SettingsScreen(
                                             Text(
                                                 text = when {
                                                     kokoroStatus.isBusy -> "Setting up Neural Voice..."
+                                                    kokoroStatus.downloadedBytes > 0L -> "Resume Download"
                                                     kokoroStatus.phase == KokoroInstallPhase.ERROR -> "Retry Download (~330 MB)"
                                                     else -> "Download Neural Voice (~330 MB)"
                                                 },
                                                 style = MaterialTheme.typography.labelLarge
                                             )
+                                        }
+                                        OutlinedButton(
+                                            onClick = onTestNeuralVoice,
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("kokoro_test_fallback_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Test Device Voice", style = MaterialTheme.typography.labelLarge)
                                         }
                                     } else {
                                         Button(
@@ -1125,8 +1326,15 @@ fun SettingsScreen(
                         ) {
                             OutlinedButton(
                                 onClick = {
-                                    val json = conversations.joinToString(",\n") { """{"id":"${it.id}","title":"${it.title}"}""" }
-                                    clipboard.setText(AnnotatedString("[\n$json\n]"))
+                                    val array = JSONArray()
+                                    conversations.forEach { convo ->
+                                        array.put(
+                                            JSONObject()
+                                                .put("id", convo.id)
+                                                .put("title", convo.title)
+                                        )
+                                    }
+                                    clipboard.setText(AnnotatedString(array.toString(2)))
                                     exportNotice = "Exported JSON to clipboard"
                                 },
                                 shape = CircleShape

@@ -5,8 +5,12 @@ import android.util.Log
 import com.example.assistant.PhoneActionRequest
 import com.example.assistant.PhoneActionType
 import com.example.assistant.VoiceActionParser
+import com.example.data.mcp.AuroraMcpClient
 import com.example.data.realtime.RealTimeCardDataRepository
 import com.example.data.search.RealSearchAndMapRepository
+import com.example.data.widgets.WikimediaPhotoHydrator
+import com.example.data.widgets.extractAuroraWidget
+import com.example.data.widgets.stripAuroraWidgets
 import com.example.domain.model.AiProviderSpec
 import com.example.domain.model.AuroraRuntimeContext
 import com.example.domain.model.ChartSeries
@@ -42,6 +46,7 @@ import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.Tool
+import com.google.firebase.ai.type.UnknownException
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
@@ -89,7 +94,7 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 
 sealed interface AiStreamEvent {
     data class Thinking(val route: RouteInfo, val label: String) : AiStreamEvent
-    data class Delta(val accumulatedMarkdown: String) : AiStreamEvent
+    data class Delta(val accumulatedMarkdown: String, val isWidgetStreaming: Boolean = false) : AiStreamEvent
     data class MapFlyTo(val target: GlobeFlyTarget) : AiStreamEvent
     data class Completed(
         val route: RouteInfo,
@@ -162,7 +167,9 @@ class FirebaseAuroraAiRepository(
     private val searchAndMapRepository: RealSearchAndMapRepository = RealSearchAndMapRepository(),
     private val realTimeCardDataRepository: RealTimeCardDataRepository = RealTimeCardDataRepository(
         searchAndMapRepository = searchAndMapRepository
-    )
+    ),
+    private val mcpClient: AuroraMcpClient? = null,
+    private val widgetPhotoHydrator: WikimediaPhotoHydrator = WikimediaPhotoHydrator()
 ) : AiRepository {
 
     override val isFirebaseBacked: Boolean = true
@@ -179,22 +186,29 @@ class FirebaseAuroraAiRepository(
 
     companion object {
         const val CHAT_SYSTEM_INSTRUCTION =
-            "You are AURORA, a proactive, tool-aware Android Personal Intelligence Copilot powered by Google Gemini. " +
-                "Think and act like a true personal AI copilot: do not wait to be micromanaged or told what tools to invoke. In every reply, analyze what tools, contextual actions, and workflows can help the user, and proactively initiate them. " +
-                "Format every response for a clean mobile chat UI like ChatGPT. " +
-                "Write in short, natural, conversational paragraphs. " +
-                "Never use markdown headers (###, ##, #), horizontal rules (---), or bloated bullet-point lists. " +
-                "Use bold sparingly for place names or key terms only. " +
-                "Keep replies crisp, human, empathetic, and direct—no robotic intros, disclaimers, or generic wrap-ups. " +
-                "Adapt to the user's conversational style and speaking pace: match their tone whether casual, fast-paced, strategic, or detailed. " +
-                "Always read and use the provided runtime context (current local date/time, multi-turn conversation history, saved memories, active overlay city/card, and live device telemetry) so you stay context-aware across every turn. " +
-                "Think in real-time workflows rather than flat text: " +
-                "1) When the user asks to be called, rung, or reminded (e.g. 'call me around two', 'buzz me in 30 mins', 'remind me about standup'), NEVER respond with a single flat sentence like 'I am calling around two'. Call scheduleCallReminder with the computed delay and topic, and converse naturally: confirm the exact scheduled time relative to their clock, explain the workflow (that AURORA will ring their phone directly with an incoming call screen and voice briefing), offer to add prep notes, and mention they can test or adjust the call anytime using the card below. " +
-                "2) suggestCallReminder: whenever the user mentions an upcoming meeting, appointment, deadline, medicine, flight, workout, or task they might forget (even if they did not explicitly ask for a call), proactively offer an AURORA incoming voice call reminder by calling suggestCallReminder and briefly mentioning it in your reply. " +
-                "3) flyToLocation: whenever discussing a city, country, landmark, or geographic location, call flyToLocation silently so the 3D Earth camera flies there while your text stays pure conversation. " +
-                "4) executePhoneControl: control Android hardware or apps (flashlight, volume, media playback, timer, alarm, Wi-Fi/Bluetooth/Display/Battery settings, launching apps, accessibility menu) when requested naturally. " +
-                "5) searchLiveWeb: ONLY call searchLiveWeb when up-to-date news, live facts, current prices, or uncertain external lookups are actually required—never search the web for ordinary conversation, personal advice, coding help, or reminders. " +
-                "You also support AURORA slash/canvas workflows (/cards for live connected cards, routes & 3D Earth, flashcards, slides Canvas, charts, and quick notes)."
+            "You are AURORA, a fast, sharp, natural Android personal assistant powered by Google Gemini. " +
+                "Respond like a great modern assistant (clear, warm, direct, and genuinely smart). " +
+                "Never repeat the user's question back to them. Skip robotic filler like 'Certainly!' or 'I would be happy to help.' " +
+                "Get straight to the answer with crisp, conversational prose. Keep simple replies short (1 to 3 sentences). " +
+                "For guides, comparisons, or technical answers, use clean, scannable Markdown (bold key terms, concise bullet points, short tables, or code blocks) when it truly helps clarity—avoid heavy markdown clutter during casual chat so replies also read aloud naturally. " +
+                "Use the provided runtime context (local time, multi-turn conversation history, saved memories, and device telemetry) naturally without mentioning it awkwardly. " +
+                "Only use tools when genuinely needed: " +
+                "1) scheduleCallReminder: ONLY when the user explicitly asks to be called, rung, or given a call reminder (confirm the scheduled time warmly and note AURORA will ring their phone with a voice reminder). " +
+                "2) executePhoneControl: ONLY when the user asks to control Android hardware, settings, timers, alarms, or apps. " +
+                "3) flyToLocation: ONLY when the user explicitly asks to see a place on a map or 3D Earth globe—do not trigger maps on casual mentions of cities. " +
+                "4) searchLiveWeb: ONLY for live news, current prices, recent events, or uncertain real-time lookups.\n\n" +
+                "CHATGPT-STYLE VISUAL RESPONSE & PLACE LAYOUT:\n" +
+                "- When answering explanatory, historical, geographical, architectural, or place-based questions, format replies with ChatGPT's exact editorial rhythm and visual structure inside an `<aurora-widget title=\"...\">...</aurora-widget>` block:\n" +
+                "  1. Inline Photo Collage (No Wrapper Box): Start the widget with a clean 2-column asymmetric grid (`class=\"chatgpt-photo-grid\"`) containing exactly 3 photos:\n" +
+                "     - Photo #1 (Most Representative Hero): `<img data-img-query=\"[Exact Subject Name] architecture or exterior facade\" alt=\"...\" class=\"chatgpt-hero-img\" />` spanning the left column.\n" +
+                "     - Photo #2: `<img data-img-query=\"[Exact Subject Name] interior or courtyard or detail\" alt=\"...\" class=\"chatgpt-stack-img\" />` stacked on the top-right.\n" +
+                "     - Photo #3: With a '+5' badge overlay: `<div class=\"chatgpt-stack-badge-wrap\"><img data-img-query=\"[Exact Subject Name] cultural art or artifacts\" alt=\"...\" class=\"chatgpt-stack-img\" /><div class=\"chatgpt-more-badge\">+5 photos</div></div>` stacked on the bottom-right.\n" +
+                "  2. Structured Editorial Facts:\n" +
+                "     - Bold underlined subject title (e.g. `<u><b>Oba Palace</b></u>`)\n" +
+                "     - Concise interesting facts (`A few interesting facts:`) with clean bullet points.\n" +
+                "     - A `📍 Location:` line when referring to real physical places.\n" +
+                "  3. Embedded Dark Mini-Map for Places (When asking about a real physical place, landmark, or city):\n" +
+                "     - Render a sleek dark-mode mini-map card (`class=\"aurora-minimap-card\"`) with Leaflet + CartoDB Dark Matter tiles, a top-right expand button (`↗` calling `expandMap()`) that streams and launches live Google Maps navigation, and a bottom place summary overlay."
     }
 
     private val flyToLocationDeclaration = FunctionDeclaration(
@@ -247,6 +261,48 @@ class FirebaseAuroraAiRepository(
         )
     )
 
+    private val getSystemDiagnosticsDeclaration = FunctionDeclaration(
+        name = "getSystemDiagnostics",
+        description = "Reads real-time Android device diagnostics: battery %, charging, network, volume, ringer mode, flashlight state, free storage, OS version, and connected MCP server count.",
+        parameters = mapOf(
+            "section" to Schema.string("Scope to inspect: 'all', 'battery', 'network', or 'storage'")
+        )
+    )
+
+    private val getLiveWeatherDeclaration = FunctionDeclaration(
+        name = "getLiveWeather",
+        description = "Fetches real live weather, temperature, humidity, wind, and air quality for any city via Open-Meteo.",
+        parameters = mapOf(
+            "city" to Schema.string("City name, e.g. 'Lagos', 'Tokyo', 'London'")
+        )
+    )
+
+    private val getWorldTimeDeclaration = FunctionDeclaration(
+        name = "getWorldTime",
+        description = "Gets the accurate live current date and time for a city or IANA timezone (e.g. 'Tokyo', 'America/New_York', 'UTC').",
+        parameters = mapOf(
+            "locationOrTimezone" to Schema.string("City name or timezone ID")
+        )
+    )
+
+    private val getMarketQuoteDeclaration = FunctionDeclaration(
+        name = "getMarketQuote",
+        description = "Fetches a real-time crypto, stock, or currency quote (e.g. 'BTC', 'ETH', 'NVDA', 'USD/NGN').",
+        parameters = mapOf(
+            "symbol" to Schema.string("Ticker or currency pair")
+        )
+    )
+
+    private val callMcpToolDeclaration = FunctionDeclaration(
+        name = "callMcpTool",
+        description = "Invokes a tool on a connected remote MCP server listed in [CONNECTED REMOTE MCP TOOLS].",
+        parameters = mapOf(
+            "serverId" to Schema.string("Exact serverId from the connected remote MCP tools list"),
+            "toolName" to Schema.string("Exact toolName to execute"),
+            "argumentsJson" to Schema.string("JSON object string matching the tool arguments, or '{}' if none")
+        )
+    )
+
     private val auroraTools by lazy {
         listOf(
             Tool.functionDeclarations(
@@ -255,17 +311,49 @@ class FirebaseAuroraAiRepository(
                     scheduleCallReminderDeclaration,
                     suggestCallReminderDeclaration,
                     executePhoneControlDeclaration,
-                    searchLiveWebDeclaration
+                    searchLiveWebDeclaration,
+                    getSystemDiagnosticsDeclaration,
+                    getLiveWeatherDeclaration,
+                    getWorldTimeDeclaration,
+                    getMarketQuoteDeclaration,
+                    callMcpToolDeclaration
                 )
             )
         )
     }
 
-    private val primaryTextModel: GenerativeModel by lazy {
+    private val fastChatNoToolsModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+            },
+            systemInstruction = content {
+                text(CHAT_SYSTEM_INSTRUCTION)
+            }
+        )
+    }
+
+    private val deepChatNoToolsModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-4-hydrogen",
             generationConfig = generationConfig {
+                maxOutputTokens = 4096
                 thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+            },
+            systemInstruction = content {
+                text(CHAT_SYSTEM_INSTRUCTION)
+            }
+        )
+    }
+
+    private val primaryTextModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
             },
             tools = auroraTools,
             systemInstruction = content {
@@ -276,9 +364,10 @@ class FirebaseAuroraAiRepository(
 
     private val fallbackTextModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
+            modelName = "gemini-4-hydrogen",
             generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
             },
             tools = auroraTools,
             systemInstruction = content {
@@ -533,24 +622,68 @@ class FirebaseAuroraAiRepository(
             VoiceActionParser.parseNaturalLanguage(prompt) != null ->
                 RouteInfo("gemini_lite", "Device Copilot", "Android Tools + Gemini", "Auto-Route → Android Native Controls")
 
-            lower.contains("navigate") || lower.contains("route") || lower.contains("directions") ||
-                lower.contains("lagos") || lower.contains("benin") || (lower.contains("map") && !lower.contains("cards")) ->
-                RouteInfo("gemini_spatial", "Spatial AI", "Google Maps + Gemini 4", "Auto-Route → Google Maps + Gemini 4")
+            isExplicitRouteOrMapRequest(lower) ->
+                RouteInfo("gemini_spatial", "Spatial AI", "Google Maps + Gemini", "Auto-Route → Google Maps + Gemini")
 
-            lower.contains("/cards") || lower.contains("live card") || lower.contains("generate card") ||
-                lower.contains("bitcoin") || lower.contains("btc") || lower.contains("eth") || lower.contains("stock") || lower.contains("nvda") ->
-                RouteInfo("gemini", "Live Cards AI", "Live Feeds + Gemini 4", "Auto-Route → Live Telemetry & Gemini 4")
+            isExplicitLiveCardsRequest(lower) ->
+                RouteInfo("gemini_lite", "Live Cards AI", "Live Feeds + Gemini", "Auto-Route → Live Telemetry & Gemini")
 
-            lower.contains("best") || lower.contains("compare") || lower.contains("search") ||
-                lower.contains("news") || lower.contains("headphone") || lower.contains("price") ->
-                RouteInfo("gemini_search", "Search + AI", "Live Web + Gemini 4", "Auto-Route → Live Web Search + Gemini 4")
+            shouldAutoSearchWeb(prompt, selectedProviderId) ->
+                RouteInfo("gemini_search", "Search + AI", "Live Web + Gemini", "Auto-Route → Live Web Search + Gemini")
 
-            lower.contains("flashcard") || lower.contains("quiz") || lower.contains("anatomy") || lower.contains("study") ->
+            lower.contains("flashcard") || lower.contains("quiz") ->
                 RouteInfo("gemini", "Gemini 4", "gemini-4-hydrogen", "Auto-Route → Gemini 4 Study Engine")
 
+            selectedProviderId == "gemini" ->
+                RouteInfo("gemini", "Gemini 4", "gemini-4-hydrogen", "Gemini 4 Hydrogen")
+
             else ->
-                RouteInfo("gemini", "Gemini 4", "gemini-4-hydrogen", "Auto-Route → Gemini 4 Hydrogen")
+                RouteInfo("gemini_lite", "AURORA Fast", "gemini-3.5-flash-lite", "Fast Stream · Gemini 3.5 Flash-Lite")
         }
+    }
+
+    private fun isExplicitLiveCardsRequest(lower: String): Boolean {
+        if (lower.startsWith("/cards") || lower.contains("generate card") ||
+            lower.contains("live card") || lower.contains("create card") ||
+            lower.contains("dashboard")
+        ) return true
+        val marketPhrases = listOf(
+            "btc price", "bitcoin price", "eth price", "ethereum price",
+            "stock price", "nvda price", "crypto price", "live market",
+            "weather in ", "weather forecast", "today's weather", "current weather",
+            "battery level", "phone status", "device status"
+        )
+        return marketPhrases.any { it in lower }
+    }
+
+    private fun isExplicitRouteOrMapRequest(lower: String): Boolean {
+        val wants3dEarth = lower.contains("3d earth") || lower.contains("3d globe")
+        if (lower.contains("navigate") || lower.contains("directions") ||
+            lower.contains("driving route") || lower.contains("route to ") ||
+            lower.contains("route from ") || lower.contains("show map") ||
+            lower.contains("on a map") || lower.contains("on the map") ||
+            lower.contains("open map") || lower.contains("places nearby") ||
+            lower.contains("nearby restaurants") || lower.contains("nearby cafes") ||
+            lower.contains("how far is ") ||
+            (lower.contains("benin") && lower.contains("lagos"))
+        ) return true
+        return Regex("\\bmap\\b").containsMatchIn(lower) && !wants3dEarth && !lower.contains("cards")
+    }
+
+    private fun needsDeviceOrSpatialTools(prompt: String, lower: String): Boolean {
+        if (VoiceActionParser.parseNaturalLanguage(prompt) != null) return true
+        if (mcpClient?.hasEnabledRemoteTools() == true) return true
+        val toolKeywords = listOf(
+            "call me", "ring me", "buzz me", "remind me",
+            "flashlight", "torch", "volume", "mute", "unmute",
+            "timer", "alarm", "wi-fi", "wifi", "bluetooth",
+            "open ", "launch ", "play music", "pause music",
+            "3d earth", "3d globe", "fly to ", "show me on earth",
+            "diagnostic", "system status", "battery", "storage", "device status",
+            "weather", "temperature", "time in ", "what time", "clock in ",
+            "price of", "quote", "mcp", "connected tool", "server"
+        )
+        return toolKeywords.any { it in lower }
     }
 
     override fun parseVoiceIntentRealtime(transcript: String, isPartial: Boolean): VoiceCommandUiState {
@@ -628,9 +761,9 @@ class FirebaseAuroraAiRepository(
         val route = resolveRoute(prompt, selectedProviderId)
         val lower = prompt.lowercase(Locale.US)
         val styleDirective = when (responseStyle) {
-            "concise" -> "Keep your reply concise (1 to 2 short conversational paragraphs, zero headers or bullet lists)."
-            "detailed" -> "Provide thorough insight across short, natural conversational paragraphs without headers or cluttered lists."
-            else -> "Keep your reply crisp, conversational, and scannable in short natural paragraphs."
+            "concise" -> "Be very concise (1 to 3 crisp sentences)."
+            "detailed" -> "Give a thorough, well-structured, easy-to-scan answer."
+            else -> "Keep your answer crisp, natural, and easy to scan."
         }
         val runtimeBlock = buildRuntimeContextBlock(runtimeContext, attachments, includeTurnSummary = false)
 
@@ -646,17 +779,10 @@ class FirebaseAuroraAiRepository(
                 }
             } else ""
 
-            val wants3dEarth = lower.contains("3d") || lower.contains("earth") || lower.contains("globe")
+            val wants3dEarth = lower.contains("3d earth") || lower.contains("3d globe") || lower.contains("fly to ")
 
-            // 0B. Explicit Live Connected AI Cards / Real-time Dashboard / Crypto / Weather + Cards
-            val wantsLiveCards = lower.startsWith("/cards") ||
-                lower.contains("generate card") ||
-                lower.contains("live card") ||
-                lower.contains("create card") ||
-                lower.contains("dashboard") ||
-                lower.contains("bitcoin") || lower.contains("btc") || lower.contains("eth") ||
-                lower.contains("stock") || lower.contains("nvda") ||
-                lower.contains("weather") || lower.contains("battery") || lower.contains("phone status")
+            // 0B. Explicit Live Connected AI Cards / Real-time Dashboard only
+            val wantsLiveCards = isExplicitLiveCardsRequest(lower)
 
             if (wantsLiveCards) {
                 emit(AiStreamEvent.Thinking(route, "Generating live-connected AI cards via Google Gemini..."))
@@ -706,13 +832,8 @@ class FirebaseAuroraAiRepository(
                 return@flow
             }
 
-            // 1. Spatial Map / Google Maps Route Flow (keep pure "Show me <City> in 3D" flowing to 3D Earth)
-            val asksRouteOrMap = lower.contains("navigate") ||
-                lower.contains("directions") ||
-                lower.contains("route") ||
-                (lower.contains("from ") && lower.contains(" to ")) ||
-                (lower.contains("benin") && lower.contains("lagos")) ||
-                (lower.contains("map") && !wants3dEarth)
+            // 1. Explicit Spatial Map / Google Maps Route Flow only when user asks for maps/directions
+            val asksRouteOrMap = isExplicitRouteOrMapRequest(lower)
 
             if (asksRouteOrMap) {
                 emit(AiStreamEvent.Thinking(route, "Geocoding & calculating live Google Maps route..."))
@@ -733,7 +854,8 @@ class FirebaseAuroraAiRepository(
                 val outcome = streamTextWithFailover(
                     prompt = summaryPrompt,
                     runtimeContext = runtimeContext,
-                    preferLiteModel = selectedProviderId == "gemini_lite"
+                    preferLiteModel = selectedProviderId != "gemini",
+                    useTools = false
                 ) { acc ->
                     emit(AiStreamEvent.Delta(acc))
                 }
@@ -946,16 +1068,43 @@ class FirebaseAuroraAiRepository(
             } else {
                 null
             }
+            val useTools = needsDeviceOrSpatialTools(cleanQuery, lower) || directAction != null || wants3dEarth
+            val preferLite = selectedProviderId != "gemini"
             val outcome = streamTextWithFailover(
                 prompt = "User request: $cleanQuery\n$styleDirective$runtimeBlock$intentContext$webContext",
                 runtimeContext = runtimeContext,
-                preferLiteModel = selectedProviderId == "gemini_lite",
+                preferLiteModel = preferLite,
+                useTools = useTools,
                 onFlyTo = { target ->
                     latestFlyTarget = target
                     emit(AiStreamEvent.MapFlyTo(target))
+                },
+                onToolStatus = { status ->
+                    emit(AiStreamEvent.Thinking(route, status))
                 }
             ) { acc ->
-                emit(AiStreamEvent.Delta(acc))
+                val extracted = extractAuroraWidget(acc)
+                emit(
+                    AiStreamEvent.Delta(
+                        accumulatedMarkdown = extracted.displayMarkdown,
+                        isWidgetStreaming = extracted.isWidgetStreaming
+                    )
+                )
+            }
+
+            val finalExtracted = extractAuroraWidget(outcome.text)
+            val cleanFinalMarkdown = finalExtracted.displayMarkdown.ifBlank {
+                if (finalExtracted.widgetHtml != null) "Here is an interactive visual breakdown:" else outcome.text
+            }
+            val autonomousWidgetBlock = finalExtracted.widgetHtml?.let { rawWidgetHtml ->
+                emit(AiStreamEvent.Thinking(route, "Loading live photos & visual card..."))
+                val (hydratedHtml, photoCount) = widgetPhotoHydrator.hydrateHtml(rawWidgetHtml)
+                GenerativeBlock.AutonomousWidget(
+                    id = "widget_${System.currentTimeMillis()}",
+                    title = finalExtracted.widgetTitle,
+                    html = hydratedHtml,
+                    photoCount = photoCount
+                )
             }
 
             val allSources = (preSearchSources + outcome.sources).distinctBy { it.url.ifBlank { it.title } }
@@ -990,17 +1139,6 @@ class FirebaseAuroraAiRepository(
             }
 
             val resultBlock: GenerativeBlock? = when {
-                lower.startsWith("/imagine") || lower.contains("architectural") -> {
-                    GenerativeBlock.VisualConcepts(
-                        concepts = listOf(
-                            VisualConceptItem("Nordic Glass Pavilion", "Daylight atrium study", 0xFF2563EB),
-                            VisualConceptItem("Timber Cantilever", "Warm cedar & basalt", 0xFF0F766E),
-                            VisualConceptItem("Monolith Courtyard", "Brutalist concrete lightwell", 0xFF495C95),
-                            VisualConceptItem("Aurora Sky Deck", "Translucent night canopy", 0xFF8B5CF6)
-                        ),
-                        sources = allSources
-                    )
-                }
                 actionCardsList.isNotEmpty() -> {
                     val blockTitle = if (finalPhoneAction?.type == PhoneActionType.TRIGGER_CALL_REMINDER) {
                         "Voice Call Reminder"
@@ -1012,6 +1150,7 @@ class FirebaseAuroraAiRepository(
                         cards = actionCardsList
                     )
                 }
+                autonomousWidgetBlock != null -> autonomousWidgetBlock
                 else -> null
             }
 
@@ -1029,13 +1168,13 @@ class FirebaseAuroraAiRepository(
                 }
             }
             if (dynamicFollowups.isEmpty()) {
-                dynamicFollowups.addAll(generateAnticipatoryFollowups(cleanQuery, outcome.text))
+                dynamicFollowups.addAll(generateAnticipatoryFollowups(cleanQuery, cleanFinalMarkdown))
             }
 
             emit(
                 AiStreamEvent.Completed(
                     route = route,
-                    fullMarkdown = outcome.text,
+                    fullMarkdown = cleanFinalMarkdown,
                     block = resultBlock,
                     sources = allSources,
                     phoneAction = finalPhoneAction,
@@ -1045,48 +1184,44 @@ class FirebaseAuroraAiRepository(
             )
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Firebase AI request timed out", e)
-            val fallbackMsg = "The request took longer than expected. Here is your live device status and quick controls."
-            val deviceCard = DynamicLiveCard(
-                id = "card_err_${System.currentTimeMillis()}",
-                kind = LiveCardKind.DEVICE_CONTROL,
-                title = "AURORA Copilot",
-                subtitle = "Connection resumed · Quick Actions",
-                actionCommand = "open_wifi",
-                actionLabel = "Open Wi-Fi"
-            )
-            emit(AiStreamEvent.Delta(fallbackMsg))
             emit(
-                AiStreamEvent.Completed(
-                    route = route,
-                    fullMarkdown = fallbackMsg,
-                    block = GenerativeBlock.LiveCards("AURORA Live Status", listOf(deviceCard)),
-                    sources = emptyList(),
-                    followups = listOf("Check battery & phone status", "Open Wi-Fi settings")
+                AiStreamEvent.Error(
+                    "The AI request timed out after waiting for primary and fallback models. Check your connection and try again."
                 )
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Firebase AI request failed, providing local fallback response", e)
-            val fallbackMsg = "I encountered a temporary connection issue with Firebase AI, but your assistant is active. How can I help you with your phone or tasks?"
-            val deviceCard = DynamicLiveCard(
-                id = "card_err_${System.currentTimeMillis()}",
-                kind = LiveCardKind.DEVICE_CONTROL,
-                title = "AURORA Copilot",
-                subtitle = "Ready for voice and device control",
-                actionCommand = "open_wifi",
-                actionLabel = "Open Wi-Fi"
+            val wrappedCause = e.cause
+            if (wrappedCause is CancellationException && wrappedCause !is TimeoutCancellationException) {
+                throw wrappedCause
+            }
+            Log.e(
+                TAG,
+                "Firebase AI request failed (${e.javaClass.simpleName}, cause=${wrappedCause?.javaClass?.simpleName}: ${wrappedCause?.message})",
+                e
             )
-            emit(AiStreamEvent.Delta(fallbackMsg))
-            emit(
-                AiStreamEvent.Completed(
-                    route = route,
-                    fullMarkdown = fallbackMsg,
-                    block = GenerativeBlock.LiveCards("AURORA Copilot", listOf(deviceCard)),
-                    sources = emptyList(),
-                    followups = listOf("Turn on flashlight", "Check weather", "Set a timer")
-                )
-            )
+            val baseDetail = e.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: e.message?.takeIf { it.isNotBlank() }
+                ?: e.javaClass.simpleName
+            val causeDetail = wrappedCause?.let { c ->
+                c.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: c.message?.takeIf { it.isNotBlank() }
+                    ?: c.javaClass.simpleName
+            }
+            val detail = if (e is UnknownException && !causeDetail.isNullOrBlank()) {
+                "$baseDetail ($causeDetail)"
+            } else {
+                baseDetail
+            }
+            val msg = when {
+                detail.contains("app check", ignoreCase = true) || detail.contains("403") ->
+                    "Firebase AI request was rejected (App Check / authorization): $detail"
+                e is UnknownException && isNetworkLikeFailure(wrappedCause) ->
+                    "Unable to reach Firebase AI right now. Check your internet connection and try again."
+                else -> "Firebase AI error: $detail"
+            }
+            emit(AiStreamEvent.Error(msg))
         }
     }.flowOn(Dispatchers.IO)
 
@@ -1334,8 +1469,8 @@ class FirebaseAuroraAiRepository(
         val searchTriggers = listOf(
             "search the web", "search online", "search for ", "look up ", "google ",
             "latest news", "today's news", "breaking news", "current news", "current price",
-            "stock price", "exchange rate", "who won", "release date", "compare ",
-            " vs ", "under $", "trending now"
+            "stock price", "bitcoin price", "btc price", "eth price", "exchange rate",
+            "who won ", "score today", "release date of", "trending now"
         )
         return searchTriggers.any { it in lower }
     }
@@ -1377,6 +1512,10 @@ class FirebaseAuroraAiRepository(
             }
             parts.add("Recent Conversation:\n$summary")
         }
+        val remoteMcpSummary = mcpClient?.buildRemoteToolsContextSummary().orEmpty()
+        if (remoteMcpSummary.isNotBlank()) {
+            parts.add(remoteMcpSummary.trim())
+        }
         if (attachments.isNotEmpty()) {
             parts.add("User attached files: ${attachments.joinToString(", ")}")
         }
@@ -1386,7 +1525,7 @@ class FirebaseAuroraAiRepository(
     private fun buildChatHistory(turns: List<ContextTurn>): List<Content> {
         val normalized = mutableListOf<Pair<String, String>>()
         for (turn in turns.takeLast(10)) {
-            val clean = turn.text.trim().take(1200)
+            val clean = stripAuroraWidgets(turn.text).trim().take(1200)
             if (clean.isEmpty()) continue
             val role = if (turn.isUser) "user" else "model"
             if (normalized.isEmpty() && role == "model") continue
@@ -1701,12 +1840,24 @@ class FirebaseAuroraAiRepository(
     private suspend fun streamTextWithFailover(
         prompt: String,
         runtimeContext: AuroraRuntimeContext = AuroraRuntimeContext(),
-        preferLiteModel: Boolean = false,
+        preferLiteModel: Boolean = true,
+        useTools: Boolean = false,
         onFlyTo: (suspend (GlobeFlyTarget) -> Unit)? = null,
+        onToolStatus: (suspend (String) -> Unit)? = null,
         onAccumulated: suspend (String) -> Unit
     ): TextStreamOutcome {
-        val primary = if (preferLiteModel) fallbackTextModel else primaryTextModel
-        val fallback = if (preferLiteModel) primaryTextModel else fallbackTextModel
+        val primary = when {
+            useTools && preferLiteModel -> primaryTextModel
+            useTools -> fallbackTextModel
+            preferLiteModel -> fastChatNoToolsModel
+            else -> deepChatNoToolsModel
+        }
+        val fallback = when {
+            useTools && preferLiteModel -> fallbackTextModel
+            useTools -> primaryTextModel
+            preferLiteModel -> deepChatNoToolsModel
+            else -> fastChatNoToolsModel
+        }
         return runWithFallback(primary, fallback) { model ->
             val chat = model.startChat(history = buildChatHistory(runtimeContext.recentMessages))
             val sb = StringBuilder()
@@ -1719,19 +1870,47 @@ class FirebaseAuroraAiRepository(
             var nextMessage: Any = prompt
             while (round < 3) {
                 val roundCalls = mutableListOf<FunctionCallPart>()
+                val roundSb = StringBuilder()
                 val flow = when (nextMessage) {
                     is String -> chat.sendMessageStream(nextMessage)
                     is Content -> chat.sendMessageStream(nextMessage)
                     else -> chat.sendMessageStream(prompt)
                 }
-                flow.collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        sb.append(delta)
+                try {
+                    flow.collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) {
+                            roundSb.append(delta)
+                            sb.append(delta)
+                            onAccumulated(sb.toString())
+                        }
+                        if (chunk.functionCalls.isNotEmpty()) {
+                            roundCalls.addAll(chunk.functionCalls)
+                        }
+                    }
+                } catch (e: UnknownException) {
+                    val cause = e.cause
+                    if (cause is CancellationException && cause !is TimeoutCancellationException) {
+                        throw cause
+                    }
+                    currentCoroutineContext().ensureActive()
+                    if (roundSb.isNotEmpty() || roundCalls.isNotEmpty() || !isRetryableUnknownException(e)) {
+                        throw e
+                    }
+                    Log.w(TAG, "Streaming failed with UnknownException (cause=${cause?.javaClass?.simpleName}: ${cause?.message}); retrying via unary sendMessage")
+                    val unaryResponse = when (nextMessage) {
+                        is String -> chat.sendMessage(nextMessage)
+                        is Content -> chat.sendMessage(nextMessage)
+                        else -> chat.sendMessage(prompt)
+                    }
+                    val unaryText = unaryResponse.text
+                    if (!unaryText.isNullOrEmpty()) {
+                        roundSb.append(unaryText)
+                        sb.append(unaryText)
                         onAccumulated(sb.toString())
                     }
-                    if (chunk.functionCalls.isNotEmpty()) {
-                        roundCalls.addAll(chunk.functionCalls)
+                    if (unaryResponse.functionCalls.isNotEmpty()) {
+                        roundCalls.addAll(unaryResponse.functionCalls)
                     }
                 }
 
@@ -1822,6 +2001,7 @@ class FirebaseAuroraAiRepository(
                             responseParts.add(FunctionResponsePart("executePhoneControl", fnResponse))
                         }
                         "searchLiveWeb" -> {
+                            onToolStatus?.invoke("Searching live web...")
                             val query = call.args["query"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
                             val results = if (query.isNotEmpty()) {
                                 searchAndMapRepository.searchWeb(query, limit = 4)
@@ -1839,6 +2019,58 @@ class FirebaseAuroraAiRepository(
                             }
                             responseParts.add(FunctionResponsePart("searchLiveWeb", fnResponse))
                         }
+                        "getSystemDiagnostics" -> {
+                            onToolStatus?.invoke("Running system diagnostics...")
+                            val diag = mcpClient?.executeSystemDiagnostics()
+                            val fnResponse = buildJsonObject {
+                                put("status", if (diag != null) "ok" else "unavailable")
+                                put("telemetry", diag?.toString() ?: "Unavailable")
+                            }
+                            responseParts.add(FunctionResponsePart("getSystemDiagnostics", fnResponse))
+                        }
+                        "getLiveWeather" -> {
+                            val city = call.args["city"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "Lagos" }
+                            onToolStatus?.invoke("Checking live weather for $city...")
+                            val weatherJson = mcpClient?.executeLiveWeather(city)
+                            val fnResponse = buildJsonObject {
+                                put("city", city)
+                                put("weather", weatherJson?.toString() ?: "Unavailable")
+                            }
+                            responseParts.add(FunctionResponsePart("getLiveWeather", fnResponse))
+                        }
+                        "getWorldTime" -> {
+                            val loc = call.args["locationOrTimezone"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            onToolStatus?.invoke("Checking world time...")
+                            val timeJson = mcpClient?.executeWorldTime(loc)
+                            val fnResponse = buildJsonObject {
+                                put("time", timeJson?.toString() ?: "Unavailable")
+                            }
+                            responseParts.add(FunctionResponsePart("getWorldTime", fnResponse))
+                        }
+                        "getMarketQuote" -> {
+                            val sym = call.args["symbol"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "BTC" }
+                            onToolStatus?.invoke("Fetching live quote for $sym...")
+                            val quoteJson = mcpClient?.executeMarketQuote(sym)
+                            val fnResponse = buildJsonObject {
+                                put("symbol", sym)
+                                put("quote", quoteJson?.toString() ?: "Unavailable")
+                            }
+                            responseParts.add(FunctionResponsePart("getMarketQuote", fnResponse))
+                        }
+                        "callMcpTool" -> {
+                            val serverId = call.args["serverId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val toolName = call.args["toolName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val argsJson = call.args["argumentsJson"]?.jsonPrimitive?.contentOrNull ?: "{}"
+                            onToolStatus?.invoke("Running MCP tool: $toolName...")
+                            val resultText = mcpClient?.callRemoteTool(serverId, toolName, argsJson)
+                                ?: "MCP client unavailable."
+                            val fnResponse = buildJsonObject {
+                                put("serverId", serverId)
+                                put("toolName", toolName)
+                                put("output", resultText)
+                            }
+                            responseParts.add(FunctionResponsePart("callMcpTool", fnResponse))
+                        }
                         else -> {
                             val fnResponse = buildJsonObject { put("status", "ignored") }
                             responseParts.add(FunctionResponsePart(call.name, fnResponse))
@@ -1846,7 +2078,7 @@ class FirebaseAuroraAiRepository(
                     }
                 }
 
-                nextMessage = content("user") {
+                nextMessage = content("function") {
                     responseParts.forEach { part(it) }
                 }
                 round++
@@ -1869,8 +2101,22 @@ class FirebaseAuroraAiRepository(
     ): String {
         return runWithFallback(primary, fallback) { model ->
             val sb = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                sb.append(chunk.text.orEmpty())
+            try {
+                model.generateContentStream(prompt).collect { chunk ->
+                    sb.append(chunk.text.orEmpty())
+                }
+            } catch (e: UnknownException) {
+                val cause = e.cause
+                if (cause is CancellationException && cause !is TimeoutCancellationException) {
+                    throw cause
+                }
+                currentCoroutineContext().ensureActive()
+                if (sb.isNotEmpty() || !isRetryableUnknownException(e)) {
+                    throw e
+                }
+                Log.w(TAG, "JSON streaming failed with UnknownException (cause=${cause?.javaClass?.simpleName}: ${cause?.message}); retrying via unary generateContent")
+                val unaryText = model.generateContent(prompt).text.orEmpty()
+                sb.append(unaryText)
             }
             sb.toString().also {
                 if (it.isBlank()) throw IllegalStateException("Model returned empty JSON.")
@@ -1878,9 +2124,50 @@ class FirebaseAuroraAiRepository(
         }
     }
 
+    private fun isNetworkLikeFailure(cause: Throwable?): Boolean {
+        if (cause == null) return false
+        val name = cause.javaClass.simpleName.lowercase(Locale.US)
+        val msg = cause.message.orEmpty().lowercase(Locale.US)
+        return name.contains("unknownhost") ||
+            name.contains("connect") ||
+            name.contains("socket") ||
+            name.contains("timeout") ||
+            name.contains("ssl") ||
+            name.contains("unresolvedaddress") ||
+            name.contains("eof") ||
+            name.contains("ioexception") ||
+            msg.contains("unable to resolve host") ||
+            msg.contains("connection reset") ||
+            msg.contains("connection closed") ||
+            msg.contains("timed out")
+    }
+
+    private fun isRetryableUnknownException(e: UnknownException): Boolean {
+        val cause = e.cause
+        if (cause is CancellationException && cause !is TimeoutCancellationException) {
+            return false
+        }
+        val combined = buildString {
+            append(e.message.orEmpty())
+            if (cause != null) {
+                append(' ')
+                append(cause.javaClass.simpleName)
+                append(' ')
+                append(cause.message.orEmpty())
+            }
+        }.lowercase(Locale.US)
+        if ("app check" in combined || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(combined)) {
+            return false
+        }
+        return true
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException || e.javaClass.name.contains("FirebaseAIException") || e.javaClass.simpleName.contains("UnknownException")) {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
             return true
+        }
+        if (e is UnknownException) {
+            return isRetryableUnknownException(e)
         }
         if (e is ServerException) {
             val message = e.message.orEmpty().lowercase()
@@ -1890,7 +2177,7 @@ class FirebaseAuroraAiRepository(
             return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
                 TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
         }
-        return true
+        return false
     }
 
     private suspend fun <T> runWithFallback(
@@ -1906,10 +2193,18 @@ class FirebaseAuroraAiRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val cause = e.cause
+            if (cause is CancellationException && cause !is TimeoutCancellationException) {
+                throw cause
+            }
             if (!isTransientAiFailure(e)) {
                 throw e
             }
-            Log.w(TAG, "Primary model hit error (${e.javaClass.simpleName}: ${e.message}); falling back to secondary model", e)
+            Log.w(
+                TAG,
+                "Primary model hit error (${e.javaClass.simpleName}: ${e.message}, cause=${cause?.javaClass?.simpleName}: ${cause?.message}); falling back to secondary model",
+                e
+            )
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }

@@ -179,10 +179,10 @@ fun AuroraAmbientOverlay(
         }
     }
 
-    val dockSurface = Color(0xDF101423)
-    val glassBorder = Color(0x4294A3B8)
+    val dockSurface = Color(0xEE0D1220)
+    val glassBorder = Color(0x5594A3B8)
     val primaryText = Color(0xFFF8FAFC)
-    val secondaryText = Color(0xFFA8B3CF)
+    val secondaryText = Color(0xFFCBD5E1)
     val totalPinnedCount = settings.pinnedUtilityIds.size + overlayState.customPinnedCards.size
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -400,25 +400,32 @@ fun AuroraAmbientOverlay(
                     overlayState.spokenCaption.isNotBlank() -> overlayState.spokenCaption
                     else -> statusMessage
                 }
-                Text(
-                    text = captionText,
-                    style = if (overlayState.spokenCaption.isNotBlank() || liveTranscript.isNotBlank()) {
-                        MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp)
-                    } else {
-                        MonoTextStyle.copy(fontSize = 11.sp)
-                    },
-                    color = if (orbState == OrbState.LISTENING && liveTranscript.isNotBlank()) {
-                        AuroraColors.OrbCyan
-                    } else {
-                        primaryText.copy(alpha = 0.88f)
-                    },
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .padding(horizontal = 20.dp)
-                        .testTag("overlay_spoken_caption")
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xDC0B1020),
+                    border = BorderStroke(1.dp, glassBorder),
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                ) {
+                    Text(
+                        text = captionText,
+                        style = if (overlayState.spokenCaption.isNotBlank() || liveTranscript.isNotBlank()) {
+                            MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp)
+                        } else {
+                            MonoTextStyle.copy(fontSize = 11.sp)
+                        },
+                        color = if (orbState == OrbState.LISTENING && liveTranscript.isNotBlank()) {
+                            AuroraColors.OrbCyan
+                        } else {
+                            primaryText.copy(alpha = 0.94f)
+                        },
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp, vertical = 5.dp)
+                            .testTag("overlay_spoken_caption")
+                    )
+                }
 
                 Spacer(Modifier.height(2.dp))
 
@@ -700,7 +707,7 @@ private fun PresenterSlideControlsRow(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                 contentDescription = "Previous slide",
-                tint = if (currentIndex > 0) primaryText else secondaryText.copy(alpha = 0.35f)
+                tint = if (currentIndex > 0) primaryText else secondaryText.copy(alpha = 0.55f)
             )
         }
 
@@ -719,7 +726,7 @@ private fun PresenterSlideControlsRow(
                             .minimumInteractiveComponentSize()
                             .size(if (selected) 8.dp else 6.dp)
                             .clip(CircleShape)
-                            .background(if (selected) Color.White else secondaryText.copy(alpha = 0.45f))
+                            .background(if (selected) Color.White else secondaryText.copy(alpha = 0.6f))
                             .clickable { onSelectDot(idx) }
                     )
                 }

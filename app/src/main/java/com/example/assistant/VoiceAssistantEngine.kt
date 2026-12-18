@@ -16,6 +16,9 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.example.data.engines.AuroraKokoroVoiceEngine
+import com.example.data.engines.CartesiaVoiceEngine
+import com.example.data.engines.CloudTtsResult
+import com.example.data.engines.ElevenLabsVoiceEngine
 import com.example.domain.model.OrbState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +66,26 @@ class VoiceAssistantEngine(
     private val _wakeWordDetected = MutableSharedFlow<String>(extraBufferCapacity = 2)
     val wakeWordDetected: SharedFlow<String> = _wakeWordDetected.asSharedFlow()
 
+    private val _speechFinished = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val speechFinished: SharedFlow<Unit> = _speechFinished.asSharedFlow()
+
+    private data class QueuedSentence(
+        val text: String,
+        val speed: Float,
+        val voiceId: Int,
+        val voiceName: String
+    )
+
+    private val speechQueueLock = Any()
+    private val speechQueue = ArrayDeque<QueuedSentence>()
+    @Volatile private var isDrainingQueue = false
+    @Volatile private var streamSpeechOpen = false
+    @Volatile private var speechGeneration = 0L
+
+    // In-memory session exhaustion flags (reset automatically on next app session)
+    @Volatile private var tier1CartesiaExhausted = false
+    @Volatile private var tier2ElevenLabsExhausted = false
+
     private var speechRecognizer: SpeechRecognizer? = null
     private var wakeRecognizer: SpeechRecognizer? = null
     private var wakeRestartJob: Job? = null
@@ -79,6 +102,8 @@ class VoiceAssistantEngine(
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pulseJob: Job? = null
+    private val cartesiaVoice by lazy { CartesiaVoiceEngine.getInstance(appContext) }
+    private val elevenLabsVoice by lazy { ElevenLabsVoiceEngine.getInstance(appContext) }
     private val kokoroVoice by lazy { AuroraKokoroVoiceEngine.getInstance(appContext) }
     val kokoroStatus get() = kokoroVoice.status
     @Volatile var preferredVoiceName: String = "Nova"
@@ -103,23 +128,12 @@ class VoiceAssistantEngine(
                         }
 
                         override fun onDone(utteranceId: String?) {
-                            pulseJob?.cancel()
-                            _audioLevel.value = 0.15f
-                            if (_orbState.value == OrbState.SPEAKING) {
-                                _orbState.value = OrbState.IDLE
-                                _statusMessage.value = "AURORA Ambient · Idle (Tap orb or ask below)"
-                            }
-                            resumeLiveListening()
+                            onCurrentUtteranceFinished()
                         }
 
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
-                            pulseJob?.cancel()
-                            _audioLevel.value = 0.15f
-                            if (_orbState.value == OrbState.SPEAKING) {
-                                _orbState.value = OrbState.IDLE
-                            }
-                            resumeLiveListening()
+                            onCurrentUtteranceFinished()
                         }
                     })
                 }
@@ -480,6 +494,108 @@ class VoiceAssistantEngine(
         }
     }
 
+    fun beginStreamingSpeech() {
+        stopSpeaking()
+        streamSpeechOpen = true
+    }
+
+    fun enqueueSpeechSentence(
+        sentence: String,
+        speed: Float = 1.0f,
+        voiceName: String = preferredVoiceName
+    ) {
+        val clean = sanitizeForSpeech(sentence)
+        if (clean.isBlank()) return
+        val voiceId = AuroraKokoroVoiceEngine.resolveVoiceIdForPreference(voiceName)
+        val shouldStart = synchronized(speechQueueLock) {
+            speechQueue.addLast(QueuedSentence(clean, speed, voiceId, voiceName))
+            if (!isDrainingQueue) {
+                isDrainingQueue = true
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldStart) {
+            playNextQueuedSentence(speechGeneration)
+        }
+    }
+
+    fun markSpeechStreamComplete() {
+        streamSpeechOpen = false
+        val queueEmpty = synchronized(speechQueueLock) { speechQueue.isEmpty() && !isDrainingQueue }
+        if (queueEmpty) {
+            finishSpeakingCycle()
+        }
+    }
+
+    private fun playNextQueuedSentence(generation: Long) {
+        if (generation != speechGeneration) return
+        val next = synchronized(speechQueueLock) {
+            if (speechQueue.isEmpty()) {
+                isDrainingQueue = false
+                null
+            } else {
+                speechQueue.removeFirst()
+            }
+        }
+        if (next == null) {
+            if (!streamSpeechOpen) {
+                finishSpeakingCycle()
+            }
+            return
+        }
+
+        _orbState.value = OrbState.SPEAKING
+        startAmbientPulse(isSpeaking = true)
+        neuralSpeechJob?.cancel()
+        neuralSpeechJob = scope.launch {
+            val generated = withContext(Dispatchers.IO) {
+                generateWithVoiceFallbacks(next.text, next.voiceName, next.voiceId, next.speed)
+            }
+            if (generation != speechGeneration) return@launch
+            withContext(Dispatchers.Main) {
+                if (generation != speechGeneration) {
+                    generated?.delete()
+                    return@withContext
+                }
+                if (generated != null) {
+                    playNeuralAudio(generated, next.text, next.speed, resolveVoiceIndex(next.voiceName), generation)
+                } else {
+                    speakWithAndroid(next.text, next.speed, resolveVoiceIndex(next.voiceName), generation)
+                }
+            }
+        }
+    }
+
+    private fun onCurrentUtteranceFinished() {
+        val gen = speechGeneration
+        val hasMore = synchronized(speechQueueLock) { speechQueue.isNotEmpty() }
+        if (hasMore) {
+            playNextQueuedSentence(gen)
+        } else {
+            synchronized(speechQueueLock) { isDrainingQueue = false }
+            if (!streamSpeechOpen) {
+                finishSpeakingCycle()
+            }
+        }
+    }
+
+    private fun finishSpeakingCycle() {
+        pulseJob?.cancel()
+        _audioLevel.value = 0.15f
+        if (_orbState.value == OrbState.SPEAKING) {
+            _orbState.value = OrbState.IDLE
+            _statusMessage.value = if (liveConversationEnabled) {
+                "AURORA Live · Listening next..."
+            } else {
+                "AURORA Ambient · Idle (Tap orb or ask below)"
+            }
+        }
+        _speechFinished.tryEmit(Unit)
+        resumeLiveListening()
+    }
+
     fun speak(
         text: String,
         speed: Float = 1.0f,
@@ -496,59 +612,136 @@ class VoiceAssistantEngine(
             }
             return
         }
-        val clean = text.replace(Regex("[*_\\x60#>]"), " ").replace(Regex("\\s+"), " ").trim()
-        val voiceId = AuroraKokoroVoiceEngine.resolveVoiceIdForPreference(voiceName)
-        neuralSpeechJob?.cancel()
-        _orbState.value = OrbState.SPEAKING
-        _statusMessage.value = "AURORA Ambient · Preparing neural voice"
-        startAmbientPulse(isSpeaking = true)
-        neuralSpeechJob = scope.launch {
-            val generated = withContext(Dispatchers.IO) { generateWithVoiceFallbacks(clean, voiceId, speed) }
-            withContext(Dispatchers.Main) {
-                if (generated != null) {
-                    playNeuralAudio(generated.first, clean, speed, generated.second)
-                } else {
-                    speakWithAndroid(clean, speed)
-                }
-            }
-        }
+        stopSpeaking()
+        val clean = sanitizeForSpeech(text)
+        if (clean.isBlank()) return
+        streamSpeechOpen = false
+        enqueueSpeechSentence(clean, speed, voiceName)
+    }
+
+    private fun sanitizeForSpeech(raw: String): String {
+        return raw
+            .replace(Regex("```[\\s\\S]*?```"), " Code block omitted. ")
+            .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
+            .replace(Regex("https?://\\S+"), "")
+            .replace(Regex("^\\s*\\|.*\\|\\s*$", RegexOption.MULTILINE), " ")
+            .replace(Regex("^\\s*[-*•]+\\s+", RegexOption.MULTILINE), "")
+            .replace(Regex("[*_`#>]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    /**
+     * Unified 4-tier automatic TTS waterfall entry point using the selected front-end voice index (0..3).
+     * Tier 1: Cartesia (sonic-3) -> Tier 2: ElevenLabs (eleven_flash_v2_5) ->
+     * Tier 3: Existing offline neural voice -> Tier 4: Android TextToSpeech.
+     */
+    fun speakWithWaterfall(
+        text: String,
+        selectedVoiceIndex: Int,
+        speed: Float = 1.0f
+    ) {
+        val voiceName = resolveVoiceName(selectedVoiceIndex)
+        speak(text = text, speed = speed, autoRead = true, voiceName = voiceName)
+    }
+
+    private fun resolveVoiceIndex(voiceName: String): Int = when (voiceName.trim().lowercase(Locale.ROOT)) {
+        "orion" -> 1
+        "lyra" -> 2
+        "atlas" -> 3
+        else -> 0
+    }
+
+    private fun resolveVoiceName(selectedVoiceIndex: Int): String = when (selectedVoiceIndex.coerceIn(0, 3)) {
+        1 -> "Orion"
+        2 -> "Lyra"
+        3 -> "Atlas"
+        else -> "Nova"
     }
 
     private suspend fun generateWithVoiceFallbacks(
         text: String,
+        voiceName: String,
         voiceId: Int,
         speed: Float
-    ): Pair<File, String>? {
-        if (!kokoroVoice.isModelInstalled()) return null
-        val audio = runCatching {
-            kokoroVoice.synthesize(
-                text = text,
-                voiceId = voiceId,
-                style = AuroraKokoroVoiceEngine.Style.NATURAL,
-                speedMultiplier = speed
-            ).getOrThrow()
-        }.getOrNull()
-        return audio?.let { it to "Kokoro" }
+    ): File? {
+        val voiceIndex = resolveVoiceIndex(voiceName)
+
+        // Tier 1: Cartesia (sonic-3) — skipped immediately if unset or exhausted this session
+        if (!tier1CartesiaExhausted && cartesiaVoice.isConfigured()) {
+            when (val res = cartesiaVoice.synthesize(text = text, voiceIndex = voiceIndex)) {
+                is CloudTtsResult.Success -> return res.audioFile
+                is CloudTtsResult.Exhausted -> tier1CartesiaExhausted = true
+                is CloudTtsResult.Unavailable -> Unit
+            }
+        }
+
+        // Tier 2: ElevenLabs (eleven_flash_v2_5 stream) — skipped immediately if unset or exhausted
+        if (!tier2ElevenLabsExhausted && elevenLabsVoice.isConfigured()) {
+            when (val res = elevenLabsVoice.synthesizeStream(text = text, voiceIndex = voiceIndex)) {
+                is CloudTtsResult.Success -> return res.audioFile
+                is CloudTtsResult.Exhausted -> tier2ElevenLabsExhausted = true
+                is CloudTtsResult.Unavailable -> Unit
+            }
+        }
+
+        // Tier 3: Existing offline neural model voice (Kokoro / Sherpa-ONNX)
+        if (kokoroVoice.isModelInstalled()) {
+            val audio = runCatching {
+                kokoroVoice.synthesize(
+                    text = text,
+                    voiceId = voiceId,
+                    style = AuroraKokoroVoiceEngine.Style.NATURAL,
+                    speedMultiplier = speed
+                ).getOrThrow()
+            }.getOrNull()
+            if (audio != null) return audio
+        }
+
+        // Tier 4 fallback handled by caller via Android TextToSpeech
+        return null
     }
 
-    private fun speakWithAndroid(text: String, speed: Float) {
+    private fun speakWithAndroid(
+        text: String,
+        speed: Float,
+        voiceIndex: Int = 0,
+        generation: Long = speechGeneration
+    ) {
+        if (generation != speechGeneration) return
         if (ttsReady && tts != null) {
+            val pitch = when (voiceIndex.coerceIn(0, 3)) {
+                1 -> 0.90f
+                2 -> 1.08f
+                3 -> 0.96f
+                else -> 1.04f
+            }
+            tts?.setPitch(pitch)
             tts?.setSpeechRate(speed.coerceIn(0.6f, 2.0f))
             _orbState.value = OrbState.SPEAKING
-            _statusMessage.value = "AURORA Ambient · Speaking via Android TTS fallback"
+            _statusMessage.value = "AURORA · Speaking"
             tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
         } else {
-            setOrbStateManual(OrbState.SPEAKING)
             scope.launch {
-                delay(2200)
-                if (_orbState.value == OrbState.SPEAKING) {
-                    setOrbStateManual(OrbState.IDLE)
+                delay(1200)
+                if (generation == speechGeneration) {
+                    onCurrentUtteranceFinished()
                 }
             }
         }
     }
 
-    private fun playNeuralAudio(file: File, fallbackText: String, speed: Float, providerLabel: String = "Kokoro") {
+    private fun playNeuralAudio(
+        file: File,
+        fallbackText: String,
+        speed: Float,
+        voiceIndex: Int = 0,
+        generation: Long = speechGeneration
+    ) {
+        if (generation != speechGeneration) {
+            file.delete()
+            return
+        }
         runCatching {
             neuralPlayer?.release()
             neuralAudioFile?.delete()
@@ -562,28 +755,31 @@ class VoiceAssistantEngine(
             }
             player.setDataSource(file.absolutePath)
             player.setOnPreparedListener { media ->
-                _statusMessage.value = "AURORA Ambient · Speaking with $providerLabel neural voice"
+                if (generation != speechGeneration) {
+                    runCatching { media.release() }
+                    file.delete()
+                    return@setOnPreparedListener
+                }
+                _statusMessage.value = "AURORA · Speaking"
                 media.start()
             }
             player.setOnCompletionListener { media ->
                 runCatching { media.release() }
-                neuralPlayer = null
-                neuralAudioFile?.delete()
-                neuralAudioFile = null
-                pulseJob?.cancel()
-                _audioLevel.value = 0.15f
-                if (_orbState.value == OrbState.SPEAKING) {
-                    _orbState.value = OrbState.IDLE
-                    _statusMessage.value = "AURORA Ambient · Idle (Tap orb or ask below)"
+                if (neuralPlayer === media) neuralPlayer = null
+                file.delete()
+                if (neuralAudioFile === file) neuralAudioFile = null
+                if (generation == speechGeneration) {
+                    onCurrentUtteranceFinished()
                 }
-                resumeLiveListening()
             }
             player.setOnErrorListener { media, _, _ ->
                 runCatching { media.release() }
-                neuralPlayer = null
+                if (neuralPlayer === media) neuralPlayer = null
                 file.delete()
-                neuralAudioFile = null
-                speakWithAndroid(fallbackText, speed)
+                if (neuralAudioFile === file) neuralAudioFile = null
+                if (generation == speechGeneration) {
+                    speakWithAndroid(fallbackText, speed, voiceIndex, generation)
+                }
                 true
             }
             neuralPlayer = player
@@ -592,16 +788,26 @@ class VoiceAssistantEngine(
         }.onFailure {
             file.delete()
             neuralAudioFile = null
-            speakWithAndroid(fallbackText, speed)
+            if (generation == speechGeneration) {
+                speakWithAndroid(fallbackText, speed, voiceIndex, generation)
+            }
         }
     }
 
     fun stopSpeaking() {
+        speechGeneration += 1L
+        streamSpeechOpen = false
+        synchronized(speechQueueLock) {
+            speechQueue.clear()
+            isDrainingQueue = false
+        }
         neuralSpeechJob?.cancel()
         neuralSpeechJob = null
         neuralPlayer?.let { player ->
             runCatching {
                 player.setOnCompletionListener(null)
+                player.setOnPreparedListener(null)
+                player.setOnErrorListener(null)
                 player.release()
             }
         }
@@ -609,9 +815,11 @@ class VoiceAssistantEngine(
         neuralAudioFile?.delete()
         neuralAudioFile = null
         pulseJob?.cancel()
+        _audioLevel.value = 0.15f
         runCatching { tts?.stop() }
         if (_orbState.value == OrbState.SPEAKING) {
             _orbState.value = OrbState.IDLE
+            _statusMessage.value = "AURORA Ambient · Idle (Tap orb or ask below)"
         }
     }
 
@@ -644,7 +852,6 @@ class VoiceAssistantEngine(
         neuralPlayer = null
         neuralAudioFile?.delete()
         neuralAudioFile = null
-        kokoroVoice.release()
         wakeRestartJob?.cancel()
         pulseJob?.cancel()
         scope.launch(Dispatchers.Main) {

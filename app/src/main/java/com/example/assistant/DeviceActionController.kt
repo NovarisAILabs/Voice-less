@@ -12,6 +12,8 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.StatFs
 import android.provider.AlarmClock
 import android.provider.CalendarContract
@@ -73,7 +75,7 @@ class DeviceActionController(context: Context) {
 
     init {
         runCatching {
-            cameraManager?.registerTorchCallback(torchCallback, null)
+            cameraManager?.registerTorchCallback(torchCallback, Handler(Looper.getMainLooper()))
         }.onFailure { Log.w(TAG, "Torch telemetry callback unavailable", it) }
     }
 

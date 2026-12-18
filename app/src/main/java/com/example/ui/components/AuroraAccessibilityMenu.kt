@@ -107,10 +107,10 @@ fun AuroraAccessibilityMenu(
     val ext = LocalAuroraColors.current
     var tileFeedback by remember { mutableStateOf("") }
 
-    val cardColor = if (darkGlassStyle) Color(0xEC0F1322) else ext.surfaceContainer
-    val borderColor = if (darkGlassStyle) Color(0x4594A3B8) else MaterialTheme.colorScheme.outlineVariant
+    val cardColor = if (darkGlassStyle) Color(0xF20D1220) else ext.surfaceContainer
+    val borderColor = if (darkGlassStyle) Color(0x5594A3B8) else MaterialTheme.colorScheme.outlineVariant
     val primaryText = if (darkGlassStyle) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurface
-    val secondaryText = if (darkGlassStyle) Color(0xFFA8B3CF) else MaterialTheme.colorScheme.onSurfaceVariant
+    val secondaryText = if (darkGlassStyle) Color(0xFFCBD5E1) else MaterialTheme.colorScheme.onSurfaceVariant
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -183,7 +183,13 @@ fun AuroraAccessibilityMenu(
                 ) == PackageManager.PERMISSION_GRANTED
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = if (settings.wakeWordEnabled) AuroraColors.OrbCobalt.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                    color = if (settings.wakeWordEnabled) {
+                        AuroraColors.OrbCobalt.copy(alpha = 0.28f)
+                    } else if (darkGlassStyle) {
+                        Color(0xFF1A2236)
+                    } else {
+                        ext.surfaceHigh
+                    },
                     border = BorderStroke(
                         1.dp,
                         if (settings.wakeWordEnabled) AuroraColors.OrbCyan.copy(alpha = 0.7f) else borderColor
@@ -528,7 +534,7 @@ private fun AccessibleControlTile(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = if (highlighted) AuroraColors.OrbCyan.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
+        color = if (highlighted) AuroraColors.OrbCyan.copy(alpha = 0.26f) else Color(0xFF1A2236),
         border = BorderStroke(1.dp, if (highlighted) AuroraColors.OrbCyan else borderColor),
         modifier = modifier.heightIn(min = 54.dp)
     ) {

@@ -1,0 +1,548 @@
+package com.example.data.widgets
+
+import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+private const val TAG = "AuroraWidgetHydrator"
+
+data class ExtractedWidgetResult(
+    val displayMarkdown: String,
+    val isWidgetStreaming: Boolean,
+    val widgetTitle: String = "Visual Breakdown",
+    val widgetHtml: String? = null
+)
+
+private val OPEN_WIDGET_REGEX = Regex("""<aurora-widget\b([^>]*)>""", RegexOption.IGNORE_CASE)
+private val CLOSE_WIDGET_REGEX = Regex("""</aurora-widget\s*>""", RegexOption.IGNORE_CASE)
+private val TITLE_ATTR_REGEX = Regex("""title\s*=\s*["']([^"']{1,80})["']""", RegexOption.IGNORE_CASE)
+private val FULL_WIDGET_REGEX = Regex(
+    """<aurora-widget\b([^>]*)>([\s\S]*?)</aurora-widget\s*>""",
+    RegexOption.IGNORE_CASE
+)
+private val IMG_QUERY_TAG_REGEX = Regex(
+    """<img\b([^>]*?)\bdata-img-query\s*=\s*["']([^"']+)["']([^>]*?)>""",
+    RegexOption.IGNORE_CASE
+)
+private val EXISTING_SRC_REGEX = Regex("""\bsrc\s*=\s*["'][^"']*["']""", RegexOption.IGNORE_CASE)
+private val ALT_ATTR_REGEX = Regex("""\balt\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE)
+private val DANGEROUS_TAG_REGEX = Regex(
+    """<\s*(iframe|frame|object|embed|form|base|meta|link|applet)\b[^>]*>[\s\S]*?</\s*\1\s*>|<\s*(iframe|frame|object|embed|form|base|meta|link|applet)\b[^>]*?/?>""",
+    RegexOption.IGNORE_CASE
+)
+private val UNSAFE_URL_ATTR_REGEX = Regex(
+    """\b(href|src|action|xlink:href)\s*=\s*["']\s*(javascript:|data:(?!image/)|vbscript:|file:|content:)[^"']*["']""",
+    RegexOption.IGNORE_CASE
+)
+
+fun extractAuroraWidget(rawText: String): ExtractedWidgetResult {
+    val openMatch = OPEN_WIDGET_REGEX.find(rawText)
+        ?: return ExtractedWidgetResult(
+            displayMarkdown = rawText,
+            isWidgetStreaming = false
+        )
+
+    val before = rawText.substring(0, openMatch.range.first).trimEnd()
+    val attrs = openMatch.groupValues.getOrNull(1).orEmpty()
+    val title = TITLE_ATTR_REGEX.find(attrs)?.groupValues?.getOrNull(1)?.trim()
+        ?.takeIf { it.isNotBlank() }
+        ?: "Visual Guide"
+
+    val afterOpen = rawText.substring(openMatch.range.last + 1)
+    val closeMatch = CLOSE_WIDGET_REGEX.find(afterOpen)
+    if (closeMatch == null) {
+        return ExtractedWidgetResult(
+            displayMarkdown = before,
+            isWidgetStreaming = true,
+            widgetTitle = title,
+            widgetHtml = null
+        )
+    }
+
+    val rawInner = afterOpen.substring(0, closeMatch.range.first).trim()
+    val afterClose = afterOpen.substring(closeMatch.range.last + 1).trimStart()
+    val combinedMarkdown = when {
+        before.isNotBlank() && afterClose.isNotBlank() -> "$before\n\n$afterClose"
+        before.isNotBlank() -> before
+        else -> afterClose
+    }
+
+    return ExtractedWidgetResult(
+        displayMarkdown = combinedMarkdown,
+        isWidgetStreaming = false,
+        widgetTitle = title,
+        widgetHtml = rawInner.takeIf { it.isNotBlank() }
+    )
+}
+
+fun stripAuroraWidgets(text: String): String {
+    val stripped = FULL_WIDGET_REGEX.replace(text, "").trim()
+    val openMatch = OPEN_WIDGET_REGEX.find(stripped)
+    return if (openMatch != null) {
+        stripped.substring(0, openMatch.range.first).trim()
+    } else {
+        stripped
+    }
+}
+
+/**
+ * Resolves `<img data-img-query="..."/>` tags using ultra-specific Wikimedia Commons subject queries.
+ */
+class WikimediaPhotoHydrator(
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(7, TimeUnit.SECONDS)
+        .build()
+) {
+    private val cache = ConcurrentHashMap<String, String>()
+
+    suspend fun hydrateHtml(rawHtml: String): Pair<String, Int> = withContext(Dispatchers.IO) {
+        val sanitized = sanitizeWidgetFragment(rawHtml)
+        val matches = IMG_QUERY_TAG_REGEX.findAll(sanitized).toList()
+        if (matches.isEmpty()) return@withContext sanitized to 0
+
+        val uniqueQueries = matches
+            .map { it.groupValues[2].trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(10)
+
+        val resolvedMap = coroutineScope {
+            uniqueQueries.map { query ->
+                async {
+                    val url = withTimeoutOrNull(6_500L) { resolvePhotoUrl(query) }
+                    query to url
+                }
+            }.awaitAll().toMap()
+        }
+
+        var hydratedCount = 0
+        val out = StringBuilder(sanitized.length + 512)
+        var cursor = 0
+        for (match in matches) {
+            out.append(sanitized, cursor, match.range.first)
+            val beforeAttrs = match.groupValues[1]
+            val query = match.groupValues[2].trim()
+            val afterAttrs = match.groupValues[3]
+            val combinedAttrs = "$beforeAttrs $afterAttrs"
+                .let { EXISTING_SRC_REGEX.replace(it, "") }
+                .trim()
+            val altText = ALT_ATTR_REGEX.find(combinedAttrs)?.groupValues?.getOrNull(1)
+                ?.takeIf { it.isNotBlank() }
+                ?: query
+
+            val resolvedUrl = resolvedMap[query]
+            val fallbackDataUri = buildSvgGradientFallbackDataUri(altText)
+            val finalSrc = if (resolvedUrl != null && isSafeHttpsImageUrl(resolvedUrl)) {
+                hydratedCount++
+                escapeHtmlAttr(resolvedUrl)
+            } else {
+                fallbackDataUri
+            }
+            val cleanTrailing = combinedAttrs.removeSuffix("/").trim()
+            out.append("<img ")
+            if (cleanTrailing.isNotEmpty()) {
+                out.append(cleanTrailing).append(' ')
+            }
+            out.append("src=\"").append(finalSrc).append("\" ")
+            out.append("loading=\"lazy\" referrerpolicy=\"no-referrer\" ")
+            out.append("onclick=\"openLightbox(this.src, this.getAttribute('alt') || '')\" ")
+            out.append("onerror=\"this.onerror=null;this.src='").append(fallbackDataUri).append("';\" ")
+            out.append("/>")
+            cursor = match.range.last + 1
+        }
+        out.append(sanitized, cursor, sanitized.length)
+        out.toString() to hydratedCount
+    }
+
+    private fun resolvePhotoUrl(query: String): String? {
+        val cacheKey = query.lowercase(Locale.US).trim()
+        cache[cacheKey]?.let { cached ->
+            return cached.takeIf { it.isNotEmpty() }
+        }
+
+        val commonsUrl = fetchFromWikimediaCommons(query)
+            ?: fetchFromWikipediaPageImages(query)
+        cache[cacheKey] = commonsUrl.orEmpty()
+        return commonsUrl
+    }
+
+    private fun fetchFromWikimediaCommons(query: String): String? {
+        return runCatching {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val endpoint = "https://en.wikipedia.org/w/api.php" +
+                "?action=query&generator=search&gsrsearch=$encoded" +
+                "&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=900&format=json&origin=*"
+            val request = Request.Builder()
+                .url(endpoint)
+                .header("User-Agent", "AuroraAndroidAssistant/2.0 (ChatGPT-style visual layout)")
+                .build()
+            httpClient.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@runCatching null
+                val pages = JSONObject(body).optJSONObject("query")?.optJSONObject("pages")
+                    ?: return@runCatching null
+                val keys = pages.keys()
+                while (keys.hasNext()) {
+                    val page = pages.optJSONObject(keys.next()) ?: continue
+                    val title = page.optString("title").lowercase(Locale.US)
+                    if (title.contains("icon") || title.contains("logo") || title.contains("flag_of")) {
+                        continue
+                    }
+                    val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                    val mime = info.optString("mime").lowercase(Locale.US)
+                    if (mime != "image/jpeg" && mime != "image/png" && mime != "image/webp") {
+                        continue
+                    }
+                    val url = info.optString("thumburl").ifBlank { info.optString("url") }
+                    if (isSafeHttpsImageUrl(url)) return@runCatching url
+                }
+                null
+            }
+        }.onFailure {
+            Log.d(TAG, "Wikimedia Commons lookup failed for '$query': ${it.message}")
+        }.getOrNull()
+    }
+
+    private fun fetchFromWikipediaPageImages(query: String): String? {
+        return runCatching {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val endpoint = "https://en.wikipedia.org/w/api.php" +
+                "?action=query&generator=search&gsrsearch=$encoded" +
+                "&gsrlimit=5&prop=pageimages&piprop=thumbnail|original&pithumbsize=900&format=json&origin=*"
+            val request = Request.Builder()
+                .url(endpoint)
+                .header("User-Agent", "AuroraAndroidAssistant/2.0 (ChatGPT-style visual layout)")
+                .build()
+            httpClient.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return@runCatching null
+                val pages = JSONObject(body).optJSONObject("query")?.optJSONObject("pages")
+                    ?: return@runCatching null
+                val keys = pages.keys()
+                while (keys.hasNext()) {
+                    val page = pages.optJSONObject(keys.next()) ?: continue
+                    val thumb = page.optJSONObject("thumbnail")?.optString("source").orEmpty()
+                    val orig = page.optJSONObject("original")?.optString("source").orEmpty()
+                    val url = thumb.ifBlank { orig }
+                    if (isSafeHttpsImageUrl(url) && !url.endsWith(".svg", ignoreCase = true)) {
+                        return@runCatching url
+                    }
+                }
+                null
+            }
+        }.onFailure {
+            Log.d(TAG, "Wikipedia pageimage lookup failed for '$query': ${it.message}")
+        }.getOrNull()
+    }
+}
+
+private fun sanitizeWidgetFragment(rawHtml: String): String {
+    return rawHtml
+        .replace(DANGEROUS_TAG_REGEX, "")
+        .replace(UNSAFE_URL_ATTR_REGEX, "$1=\"#\"")
+        .replace(Regex("""\bwindow\.open\s*\(""", RegexOption.IGNORE_CASE), "void(")
+        .replace(Regex("""\btop\.location\b|\bparent\.location\b""", RegexOption.IGNORE_CASE), "void")
+        .trim()
+}
+
+private fun isSafeHttpsImageUrl(url: String): Boolean {
+    return url.startsWith("https://", ignoreCase = true) &&
+        !url.contains(" ") &&
+        !url.contains("\"") &&
+        !url.contains("'") &&
+        !url.contains("<") &&
+        !url.contains(">")
+}
+
+private fun escapeHtmlAttr(value: String): String {
+    return value
+        .replace("&", "&amp;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+}
+
+private fun buildSvgGradientFallbackDataUri(label: String): String {
+    val cleanLabel = label.trim().take(34)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "")
+        .replace("'", "")
+    val svg = """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 360'>""" +
+        """<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>""" +
+        """<stop offset='0%' stop-color='#1e293b'/><stop offset='55%' stop-color='#312e81'/>""" +
+        """<stop offset='100%' stop-color='#0e7490'/></linearGradient></defs>""" +
+        """<rect width='640' height='360' rx='18' fill='url(#g)'/>""" +
+        """<circle cx='520' cy='90' r='70' fill='#38bdf8' fill-opacity='0.18'/>""" +
+        """<circle cx='120' cy='280' r='90' fill='#a78bfa' fill-opacity='0.16'/>""" +
+        """<text x='50%' y='52%' dominant-baseline='middle' text-anchor='middle' """ +
+        """fill='#f8fafc' font-family='system-ui,sans-serif' font-size='26' font-weight='600'>$cleanLabel</text>""" +
+        """</svg>"""
+    return "data:image/svg+xml;charset=UTF-8," + URLEncoder.encode(svg, "UTF-8").replace("+", "%20")
+}
+
+/**
+ * Wraps hydrated widget HTML in a mobile-first CSP-hardened document featuring:
+ * - ChatGPT-style 2-column left-hero + 2-stacked-right photo collage (no wrapper box)
+ * - Structured editorial facts & Location lines
+ * - Dark mode mini-map card streaming Google Maps & Nominatim navigation
+ * - Full-screen lightbox gallery
+ */
+fun buildSandboxedWidgetDocument(hydratedFragment: String, isDark: Boolean): String {
+    val safeFragment = sanitizeWidgetFragment(hydratedFragment)
+    val bg = if (isDark) "#111625" else "#FFFFFF"
+    val textMain = if (isDark) "#F1F5F9" else "#0F172A"
+    val textMuted = if (isDark) "#94A3B8" else "#475569"
+    val borderCol = if (isDark) "rgba(148,163,184,0.22)" else "rgba(15,23,42,0.12)"
+    val accent = if (isDark) "#38BDF8" else "#2563EB"
+
+    return """
+<!DOCTYPE html>
+<html lang="en" class="${if (isDark) "dark" else ""}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com; connect-src https:; font-src https: data:;" />
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  try {
+    if (window.tailwind) {
+      tailwind.config = { darkMode: 'class' };
+    }
+  } catch (e) {}
+</script>
+<style>
+  :root {
+    --aurora-bg: $bg;
+    --aurora-text: $textMain;
+    --aurora-muted: $textMuted;
+    --aurora-border: $borderCol;
+    --aurora-accent: $accent;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+    background: transparent;
+    color: var(--aurora-text);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 14.5px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  #aurora-root {
+    padding: 2px 0;
+    width: 100%;
+    max-width: 100%;
+  }
+  img {
+    max-width: 100%;
+    display: block;
+    object-fit: cover;
+    cursor: pointer;
+    transition: transform 0.2s ease, filter 0.2s ease;
+  }
+  img:active {
+    transform: scale(0.99);
+  }
+  /* ChatGPT-style clean inline 3-photo collage layout */
+  .chatgpt-photo-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    border-radius: 16px;
+    overflow: hidden;
+    margin-bottom: 14px;
+    background: rgba(0,0,0,0.04);
+  }
+  .chatgpt-hero-img {
+    grid-row: span 2;
+    height: 236px;
+    width: 100%;
+    object-fit: cover;
+  }
+  .chatgpt-stack-img {
+    height: 115px;
+    width: 100%;
+    object-fit: cover;
+  }
+  .chatgpt-stack-badge-wrap {
+    position: relative;
+    height: 115px;
+    width: 100%;
+  }
+  .chatgpt-stack-badge-wrap img {
+    height: 115px;
+    width: 100%;
+    object-fit: cover;
+  }
+  .chatgpt-more-badge {
+    position: absolute;
+    inset: 0;
+    background: rgba(3, 7, 18, 0.55);
+    backdrop-filter: blur(2px);
+    color: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 600;
+    border-radius: 0 0 12px 0;
+    cursor: pointer;
+  }
+  /* Dark mode minimap card */
+  .aurora-minimap-card {
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid var(--aurora-border);
+    background: ${if (isDark) "#182036" else "#FFFFFF"};
+    margin-top: 14px;
+    margin-bottom: 8px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+  }
+  #aurora-map-container {
+    height: 170px;
+    width: 100%;
+    background: #0f172a;
+    z-index: 1;
+  }
+  /* Lightbox overlay */
+  #aurora-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(3, 7, 18, 0.92);
+    backdrop-filter: blur(8px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+  #aurora-lightbox.active {
+    display: flex;
+    opacity: 1;
+  }
+  #aurora-lightbox img {
+    max-width: 95vw;
+    max-height: 78vh;
+    border-radius: 16px;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+    cursor: default;
+  }
+  #aurora-lightbox-caption {
+    position: absolute;
+    bottom: 24px;
+    left: 20px;
+    right: 20px;
+    text-align: center;
+    color: #F8FAFC;
+    font-size: 15px;
+    font-weight: 500;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+  }
+  #aurora-lightbox-close {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    background: rgba(255,255,255,0.2);
+    border: none;
+    color: white;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    font-size: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div id="aurora-root">
+$safeFragment
+</div>
+
+<div id="aurora-lightbox" onclick="closeLightbox()">
+  <button id="aurora-lightbox-close" onclick="closeLightbox()">&times;</button>
+  <div>
+    <img id="aurora-lightbox-img" src="" alt="" onclick="event.stopPropagation()" />
+    <div id="aurora-lightbox-caption"></div>
+  </div>
+</div>
+
+<script>
+  function openLightbox(src, alt) {
+    var lb = document.getElementById('aurora-lightbox');
+    var img = document.getElementById('aurora-lightbox-img');
+    var cap = document.getElementById('aurora-lightbox-caption');
+    if (!lb || !img) return;
+    img.src = src;
+    cap.innerText = alt || '';
+    lb.classList.add('active');
+  }
+  function closeLightbox() {
+    var lb = document.getElementById('aurora-lightbox');
+    if (lb) lb.classList.remove('active');
+  }
+
+  // Initialize Leaflet map if container exists
+  document.addEventListener('DOMContentLoaded', function() {
+    document.querySelectorAll('img').forEach(function(img) {
+      if (!img.hasAttribute('onclick')) {
+        img.setAttribute('onclick', "openLightbox(this.src, this.getAttribute('alt') || '')");
+      }
+    });
+
+    var mapEl = document.getElementById('aurora-map-container');
+    if (mapEl && typeof L !== 'undefined') {
+      var lat = parseFloat(mapEl.getAttribute('data-lat')) || 6.3350;
+      var lng = parseFloat(mapEl.getAttribute('data-lng')) || 5.6037;
+      var placeName = mapEl.getAttribute('data-place') || 'Location';
+
+      var map = L.map(mapEl, {
+        zoomControl: false,
+        attributionControl: false
+      }).setView([lat, lng], 14);
+
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19
+      }).addTo(map);
+
+      L.marker([lat, lng]).addTo(map);
+
+      window.expandMap = function() {
+        var gmapsUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(placeName + ' (' + lat + ',' + lng + ')');
+        window.open(gmapsUrl, '_blank');
+      };
+    }
+  });
+</script>
+</body>
+</html>
+    """.trimIndent()
+}

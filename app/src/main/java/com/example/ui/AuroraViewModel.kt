@@ -17,7 +17,10 @@ import com.example.assistant.VoiceAssistantEngine
 import com.example.data.ai.AiStreamEvent
 import com.example.data.engines.AuroraEngineId
 import com.example.data.engines.AuroraKokoroVoiceEngine
+import com.example.data.engines.AuroraReminderReceiver
 import com.example.data.engines.KokoroVoiceStatus
+import com.example.data.mcp.McpServerRecord
+import com.example.data.mcp.McpToolSpec
 import com.example.data.preferences.UserSettings
 import com.example.data.remote.FirestoreMemory
 import com.example.di.AuroraAppContainer
@@ -51,9 +54,14 @@ import com.example.domain.model.UtilityCategory
 import com.example.domain.model.VoiceCallSession
 import com.example.domain.model.VoiceCallStatus
 import com.example.domain.model.VoiceCommandUiState
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import com.example.domain.model.RouteInfo
 import com.example.domain.model.WorkspaceView
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,6 +74,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -99,8 +110,10 @@ data class OverlayUiState(
 
 data class MainUiState(
     val activeView: WorkspaceView = WorkspaceView.CHAT,
+    val activeConversationId: String? = null,
     val messages: List<ChatMessage> = emptyList(),
     val isStreaming: Boolean = false,
+    val liveVoiceModeEnabled: Boolean = false,
     val composerText: String = "",
     val attachedFiles: List<String> = emptyList(),
     val showSlashMenu: Boolean = false,
@@ -127,6 +140,9 @@ class AuroraViewModel(
 ) : ViewModel() {
 
     private val applicationContext = appContext.applicationContext
+    private val chatHistoryFile by lazy { File(applicationContext.filesDir, "aurora_chat_history.json") }
+    private val savedThreadsByConvId = LinkedHashMap<String, List<ChatMessage>>()
+    @Volatile private var awaitingCallFollowupListen = false
     val voiceEngine = VoiceAssistantEngine(applicationContext, viewModelScope)
     @Volatile private var liveVoiceSession = false
     @Volatile private var liveScreenViewActive = false
@@ -135,6 +151,9 @@ class AuroraViewModel(
 
     /** Shared native engine gateway for voice, vision, documents, research and device capabilities. */
     val engineSuite = container.engineSuite
+
+    val mcpServers: StateFlow<List<McpServerRecord>> = container.mcpClient.servers
+    val builtInMcpTools: List<McpToolSpec> = container.mcpClient.getBuiltInTools()
 
     val kokoroVoiceStatus: StateFlow<KokoroVoiceStatus> =
         AuroraKokoroVoiceEngine.getInstance(applicationContext).status
@@ -243,6 +262,8 @@ class AuroraViewModel(
     private var liveCardRefreshJob: Job? = null
 
     init {
+        restorePersistedChatState()
+
         if (currentUserId != null) {
             viewModelScope.launch {
                 container.firestoreRepository.seedInitialDataIfNeeded(currentUserId)
@@ -258,6 +279,14 @@ class AuroraViewModel(
                     current.selectedVoice,
                     current.speechSpeed
                 )
+                val baseProviders = container.aiRepository.providers.filter { it.id != "auto" }
+                val rankMap = current.providerOrder.withIndex().associate { (idx, id) -> id to idx }
+                val syncedProviders = baseProviders
+                    .sortedBy { rankMap[it.id] ?: Int.MAX_VALUE }
+                    .map { spec -> spec.copy(enabled = spec.id !in current.disabledProviderIds) }
+                _uiState.update { state ->
+                    if (state.providerOrder == syncedProviders) state else state.copy(providerOrder = syncedProviders)
+                }
             }
         }
 
@@ -361,6 +390,26 @@ class AuroraViewModel(
                 }
             }
         }
+
+        // Auto-listen after incoming call reminder finishes speaking its greeting
+        viewModelScope.launch {
+            voiceEngine.speechFinished.collect {
+                if (awaitingCallFollowupListen) {
+                    awaitingCallFollowupListen = false
+                    val activeCall = _uiState.value.overlay.activeCallSession
+                    val hasMic = ContextCompat.checkSelfPermission(
+                        applicationContext,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (activeCall?.status == VoiceCallStatus.CONNECTED && hasMic) {
+                        delay(350)
+                        if (_uiState.value.overlay.activeCallSession?.status == VoiceCallStatus.CONNECTED) {
+                            voiceEngine.startListening(settings.value.language, settings.value.wakeHapticsEnabled)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Navigation & Shell
@@ -370,14 +419,36 @@ class AuroraViewModel(
 
     fun startNewChat() {
         streamJob?.cancel()
+        voiceEngine.stopSpeaking()
         _uiState.update {
             it.copy(
                 activeView = WorkspaceView.CHAT,
+                activeConversationId = null,
                 messages = emptyList(),
                 isStreaming = false,
                 activeArtifact = null,
                 isDrawerOpen = false
             )
+        }
+        persistChatStateAsync()
+    }
+
+    fun toggleLiveVoiceMode() {
+        val next = !_uiState.value.liveVoiceModeEnabled
+        _uiState.update { it.copy(liveVoiceModeEnabled = next) }
+        if (next) {
+            liveVoiceSession = true
+            voiceEngine.startLiveConversation(settings.value.language, settings.value.wakeHapticsEnabled)
+        } else {
+            liveVoiceSession = false
+            voiceEngine.stopLiveConversation()
+        }
+    }
+
+    fun interruptVoicePlayback() {
+        voiceEngine.stopSpeaking()
+        if (_uiState.value.liveVoiceModeEnabled && !_uiState.value.overlay.isVisible) {
+            voiceEngine.startListening(settings.value.language, settings.value.wakeHapticsEnabled)
         }
     }
 
@@ -413,12 +484,14 @@ class AuroraViewModel(
 
     fun stopStreaming() {
         streamJob?.cancel()
+        voiceEngine.stopSpeaking()
         _uiState.update { state ->
             val updated = state.messages.map { msg ->
                 if (msg.isStreaming) msg.copy(isStreaming = false, thinkingLabel = "") else msg
             }
             state.copy(isStreaming = false, messages = updated)
         }
+        persistChatStateAsync()
     }
 
     fun sendPrompt(overridePrompt: String? = null, recordInHistory: Boolean = true) {
@@ -428,6 +501,7 @@ class AuroraViewModel(
             stopStreaming()
             return
         }
+        voiceEngine.stopSpeaking()
 
         val currentAttachments = _uiState.value.attachedFiles
         val directPhoneAction = VoiceActionParser.parseNaturalLanguage(raw)
@@ -445,13 +519,21 @@ class AuroraViewModel(
             id = assistantId,
             isUser = false,
             text = "",
-            thinkingLabel = if (isDeepResearchRequest) "Planning deep research branches..." else "Routing via IntelligenceRouter...",
+            thinkingLabel = if (isDeepResearchRequest) "Planning deep research..." else "Aurora is thinking...",
             isStreaming = true
         )
+
+        val existingConvId = _uiState.value.activeConversationId
+        val assignedGuestConvId = if (recordInHistory && currentUserId == null && existingConvId == null) {
+            "guest_conv_${System.currentTimeMillis()}"
+        } else {
+            existingConvId
+        }
 
         _uiState.update {
             it.copy(
                 activeView = WorkspaceView.CHAT,
+                activeConversationId = assignedGuestConvId ?: it.activeConversationId,
                 composerText = if (overridePrompt == null) "" else it.composerText,
                 attachedFiles = if (overridePrompt == null) emptyList() else it.attachedFiles,
                 showSlashMenu = false,
@@ -462,31 +544,52 @@ class AuroraViewModel(
 
         if (recordInHistory) {
             if (currentUserId != null) {
-                viewModelScope.launch {
-                    container.firestoreRepository.recordConversation(currentUserId, raw)
+                if (existingConvId == null) {
+                    viewModelScope.launch {
+                        container.firestoreRepository.createConversationThread(currentUserId, raw)
+                            .onSuccess { docId ->
+                                _uiState.update { st ->
+                                    if (st.activeConversationId == null) st.copy(activeConversationId = docId) else st
+                                }
+                                persistChatStateAsync()
+                            }
+                    }
+                } else {
+                    viewModelScope.launch {
+                        container.firestoreRepository.touchConversation(currentUserId, existingConvId)
+                    }
                 }
             } else {
-                val lower = raw.lowercase()
-                val iconKey = when {
-                    lower.contains("navigate") || lower.contains("map") || lower.contains("lagos") -> "navigation"
-                    lower.contains("flashcard") || lower.contains("quiz") -> "layers"
-                    lower.contains("revenue") || lower.contains("chart") -> "bar_chart"
-                    lower.contains("slide") || lower.contains("pitch") -> "presentation"
-                    lower.contains("imagine") || lower.contains("visual") -> "image"
-                    else -> "chat"
+                val now = System.currentTimeMillis()
+                if (existingConvId == null && assignedGuestConvId != null) {
+                    val lower = raw.lowercase()
+                    val iconKey = when {
+                        lower.contains("navigate") || lower.contains("map") || lower.contains("lagos") -> "navigation"
+                        lower.contains("flashcard") || lower.contains("quiz") -> "layers"
+                        lower.contains("revenue") || lower.contains("chart") -> "bar_chart"
+                        lower.contains("slide") || lower.contains("pitch") -> "presentation"
+                        lower.contains("imagine") || lower.contains("visual") -> "image"
+                        else -> "chat"
+                    }
+                    val entry = ConversationSummary(
+                        id = assignedGuestConvId,
+                        title = raw.take(56).ifBlank { "Untitled Thread" },
+                        groupLabel = "Today",
+                        iconKey = iconKey,
+                        seedPrompt = raw.take(500),
+                        pinned = false,
+                        updatedAt = now
+                    )
+                    _guestConversations.update { listOf(entry) + it }
+                } else if (existingConvId != null) {
+                    _guestConversations.update { list ->
+                        list.map { if (it.id == existingConvId) it.copy(updatedAt = now) else it }
+                            .sortedWith(compareByDescending<ConversationSummary> { it.pinned }.thenByDescending { it.updatedAt })
+                    }
                 }
-                val entry = ConversationSummary(
-                    id = "guest_conv_${System.currentTimeMillis()}",
-                    title = raw.take(56).ifBlank { "Untitled Thread" },
-                    groupLabel = "Today",
-                    iconKey = iconKey,
-                    seedPrompt = raw.take(500),
-                    pinned = false,
-                    updatedAt = System.currentTimeMillis()
-                )
-                _guestConversations.update { listOf(entry) + it }
             }
         }
+        persistChatStateAsync()
 
         val selectedProvider = settings.value.selectedProviderId
         val responseStyle = settings.value.responseStyle
@@ -587,6 +690,13 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                 }
             }
 
+            val shouldStreamSpeech =
+                settings.value.autoReadResponses || liveVoiceSession || _uiState.value.liveVoiceModeEnabled
+            var spokenOffset = 0
+            if (shouldStreamSpeech) {
+                voiceEngine.beginStreamingSpeech()
+            }
+
             container.aiRepository.streamResponse(
                 prompt = providerPrompt,
                 selectedProviderId = selectedProvider,
@@ -602,7 +712,25 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                     }
                     is AiStreamEvent.Delta -> {
                         updateAssistantMessage(assistantId) {
-                            it.copy(text = event.accumulatedMarkdown, thinkingLabel = "")
+                            it.copy(
+                                text = event.accumulatedMarkdown,
+                                thinkingLabel = "",
+                                isWidgetStreaming = event.isWidgetStreaming
+                            )
+                        }
+                        if (shouldStreamSpeech) {
+                            val (readySentences, nextOffset) = extractCompleteSentences(
+                                text = event.accumulatedMarkdown,
+                                startIndex = spokenOffset
+                            )
+                            spokenOffset = nextOffset
+                            readySentences.forEach { sentence ->
+                                voiceEngine.enqueueSpeechSentence(
+                                    sentence = sentence,
+                                    speed = settings.value.speechSpeed,
+                                    voiceName = settings.value.selectedVoice
+                                )
+                            }
                         }
                     }
                     is AiStreamEvent.MapFlyTo -> {
@@ -632,6 +760,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                                         routeInfo = event.route,
                                         thinkingLabel = "",
                                         isStreaming = false,
+                                        isWidgetStreaming = false,
                                         isSampleNotice = event.isSampleNotice,
                                         sources = (event.sources + researchSources).distinctBy {
                                             it.url.ifBlank { it.title }.lowercase()
@@ -651,28 +780,39 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                                 isDrawerOpen = if (slidesArtifact != null) true else state.isDrawerOpen
                             )
                         }
-                        if (settings.value.autoReadResponses && event.fullMarkdown.isNotBlank()) {
-                            voiceEngine.speak(
-                                text = event.fullMarkdown,
-                                speed = settings.value.speechSpeed,
-                                autoRead = true,
-                                voiceName = settings.value.selectedVoice
-                            )
+                        persistChatStateAsync()
+                        if (shouldStreamSpeech) {
+                            val tail = if (spokenOffset < event.fullMarkdown.length) {
+                                event.fullMarkdown.substring(spokenOffset).trim()
+                            } else ""
+                            if (tail.isNotEmpty()) {
+                                voiceEngine.enqueueSpeechSentence(
+                                    sentence = tail,
+                                    speed = settings.value.speechSpeed,
+                                    voiceName = settings.value.selectedVoice
+                                )
+                            }
+                            voiceEngine.markSpeechStreamComplete()
                         }
                     }
                     is AiStreamEvent.Error -> {
+                        if (shouldStreamSpeech) {
+                            voiceEngine.stopSpeaking()
+                        }
                         _uiState.update { state ->
                             val updatedMessages = state.messages.map { msg ->
                                 if (msg.id == assistantId) {
                                     msg.copy(
                                         thinkingLabel = "",
                                         isStreaming = false,
+                                        isWidgetStreaming = false,
                                         errorMessage = event.message
                                     )
                                 } else msg
                             }
                             state.copy(messages = updatedMessages, isStreaming = false)
                         }
+                        persistChatStateAsync()
                     }
                 }
             }
@@ -739,15 +879,288 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
     }
 
     fun openConversation(summary: ConversationSummary) {
+        // NEVER re-trigger Gemini when opening an existing conversation or navigating back.
+        streamJob?.cancel()
+        voiceEngine.stopSpeaking()
+        val restoredMessages = synchronized(savedThreadsByConvId) {
+            savedThreadsByConvId[summary.id]
+        } ?: listOf(
+            ChatMessage(
+                id = "seed_${summary.id}",
+                isUser = true,
+                text = summary.seedPrompt,
+                createdAt = summary.updatedAt
+            )
+        )
         _uiState.update {
             it.copy(
                 activeView = WorkspaceView.CHAT,
-                messages = emptyList(),
+                activeConversationId = summary.id,
+                messages = restoredMessages,
+                isStreaming = false,
                 activeArtifact = null,
                 isDrawerOpen = false
             )
         }
-        sendPrompt(summary.seedPrompt, recordInHistory = false)
+        persistChatStateAsync()
+    }
+
+    private fun extractCompleteSentences(text: String, startIndex: Int): Pair<List<String>, Int> {
+        if (startIndex >= text.length) return emptyList<String>() to startIndex
+        val results = mutableListOf<String>()
+        var cursor = startIndex
+        var i = startIndex
+        while (i < text.length) {
+            val ch = text[i]
+            val isBreak = ch == '\n' ||
+                ((ch == '.' || ch == '!' || ch == '?') &&
+                    (i + 1 < text.length && text[i + 1].isWhitespace()))
+            if (isBreak) {
+                val candidate = text.substring(cursor, i + 1).trim()
+                val isDecimal = ch == '.' && i > 0 && text[i - 1].isDigit() &&
+                    i + 1 < text.length && text[i + 1].isDigit()
+                val isTinyAbbrev = ch == '.' && candidate.length <= 4
+                if (!isDecimal && !isTinyAbbrev && (ch == '\n' || candidate.length >= 14)) {
+                    if (candidate.isNotBlank()) results.add(candidate)
+                    cursor = i + 1
+                }
+            }
+            i++
+        }
+        return results to cursor
+    }
+
+    private fun persistChatStateAsync() {
+        val activeId = _uiState.value.activeConversationId
+        val activeMessages = _uiState.value.messages
+            .filter { !it.isStreaming && (it.text.isNotBlank() || it.errorMessage != null) }
+            .takeLast(60)
+        if (!activeId.isNullOrBlank() && activeMessages.isNotEmpty()) {
+            synchronized(savedThreadsByConvId) {
+                savedThreadsByConvId.remove(activeId)
+                savedThreadsByConvId[activeId] = activeMessages
+                while (savedThreadsByConvId.size > 30) {
+                    val oldestKey = savedThreadsByConvId.keys.firstOrNull() ?: break
+                    savedThreadsByConvId.remove(oldestKey)
+                }
+            }
+        }
+        val threadsSnapshot = synchronized(savedThreadsByConvId) {
+            savedThreadsByConvId.mapValues { it.value.toList() }
+        }
+        val guestSnapshot = _guestConversations.value
+        val fallbackActiveMessages = activeMessages.toList()
+
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val root = JSONObject()
+                root.put("activeConversationId", activeId ?: "")
+                val threadsJson = JSONObject()
+                threadsSnapshot.forEach { (convId, msgList) ->
+                    threadsJson.put(convId, encodeMessagesJson(msgList))
+                }
+                root.put("threads", threadsJson)
+                root.put("activeMessages", encodeMessagesJson(fallbackActiveMessages))
+                val guestArr = JSONArray()
+                guestSnapshot.take(40).forEach { c ->
+                    guestArr.put(
+                        JSONObject().apply {
+                            put("id", c.id)
+                            put("title", c.title)
+                            put("groupLabel", c.groupLabel)
+                            put("iconKey", c.iconKey)
+                            put("seedPrompt", c.seedPrompt)
+                            put("pinned", c.pinned)
+                            put("updatedAt", c.updatedAt)
+                        }
+                    )
+                }
+                root.put("guestConversations", guestArr)
+                val temp = File(chatHistoryFile.parentFile, "${chatHistoryFile.name}.tmp")
+                temp.writeText(root.toString())
+                if (!temp.renameTo(chatHistoryFile)) {
+                    chatHistoryFile.writeText(root.toString())
+                    temp.delete()
+                }
+            }
+        }
+    }
+
+    private fun restorePersistedChatState() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                if (!chatHistoryFile.exists()) return@runCatching
+                val root = JSONObject(chatHistoryFile.readText())
+                val activeId = root.optString("activeConversationId").takeIf { it.isNotBlank() }
+                val threadsObj = root.optJSONObject("threads")
+                val loadedThreads = LinkedHashMap<String, List<ChatMessage>>()
+                if (threadsObj != null) {
+                    val keys = threadsObj.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val arr = threadsObj.optJSONArray(key) ?: continue
+                        val decoded = decodeMessagesJson(arr)
+                        if (decoded.isNotEmpty()) loadedThreads[key] = decoded
+                    }
+                }
+                val loadedGuests = mutableListOf<ConversationSummary>()
+                val guestArr = root.optJSONArray("guestConversations")
+                if (guestArr != null) {
+                    for (i in 0 until guestArr.length()) {
+                        val obj = guestArr.optJSONObject(i) ?: continue
+                        val id = obj.optString("id")
+                        if (id.isBlank()) continue
+                        loadedGuests.add(
+                            ConversationSummary(
+                                id = id,
+                                title = obj.optString("title", "Untitled Thread"),
+                                groupLabel = obj.optString("groupLabel", "Today"),
+                                iconKey = obj.optString("iconKey", "chat"),
+                                seedPrompt = obj.optString("seedPrompt"),
+                                pinned = obj.optBoolean("pinned", false),
+                                updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+                            )
+                        )
+                    }
+                }
+                val activeMessages = (activeId?.let { loadedThreads[it] })
+                    ?: root.optJSONArray("activeMessages")?.let { decodeMessagesJson(it) }
+                    ?: emptyList()
+
+                synchronized(savedThreadsByConvId) {
+                    savedThreadsByConvId.clear()
+                    savedThreadsByConvId.putAll(loadedThreads)
+                }
+                withContext(Dispatchers.Main) {
+                    if (currentUserId == null && loadedGuests.isNotEmpty() && _guestConversations.value.isEmpty()) {
+                        _guestConversations.value = loadedGuests
+                    }
+                    _uiState.update { st ->
+                        if (st.messages.isEmpty() && activeMessages.isNotEmpty()) {
+                            st.copy(
+                                activeConversationId = activeId,
+                                messages = activeMessages
+                            )
+                        } else st
+                    }
+                }
+            }
+        }
+    }
+
+    private fun encodeMessagesJson(messages: List<ChatMessage>): JSONArray {
+        val arr = JSONArray()
+        messages.forEach { m ->
+            val obj = JSONObject().apply {
+                put("id", m.id)
+                put("isUser", m.isUser)
+                put("text", m.text)
+                put("createdAt", m.createdAt)
+                if (m.errorMessage != null) put("errorMessage", m.errorMessage)
+                put("attachments", JSONArray(m.attachments))
+                put("followups", JSONArray(m.followups))
+                m.routeInfo?.let { r ->
+                    put(
+                        "routeInfo",
+                        JSONObject().apply {
+                            put("providerId", r.providerId)
+                            put("label", r.label)
+                            put("modelName", r.modelName)
+                            put("routedVia", r.routedVia)
+                        }
+                    )
+                }
+                val srcArr = JSONArray()
+                m.sources.forEach { s ->
+                    srcArr.put(
+                        JSONObject().apply {
+                            put("domain", s.domain)
+                            put("title", s.title)
+                            put("snippet", s.snippet)
+                            put("url", s.url)
+                        }
+                    )
+                }
+                put("sources", srcArr)
+                (m.block as? GenerativeBlock.AutonomousWidget)?.let { widget ->
+                    put(
+                        "autonomousWidget",
+                        JSONObject().apply {
+                            put("id", widget.id)
+                            put("title", widget.title)
+                            put("html", widget.html)
+                            put("photoCount", widget.photoCount)
+                        }
+                    )
+                }
+            }
+            arr.put(obj)
+        }
+        return arr
+    }
+
+    private fun decodeMessagesJson(arr: JSONArray): List<ChatMessage> {
+        val out = mutableListOf<ChatMessage>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optString("id")
+            if (id.isBlank()) continue
+            val attachments = mutableListOf<String>()
+            obj.optJSONArray("attachments")?.let { a ->
+                for (j in 0 until a.length()) a.optString(j).takeIf { it.isNotBlank() }?.let(attachments::add)
+            }
+            val followups = mutableListOf<String>()
+            obj.optJSONArray("followups")?.let { f ->
+                for (j in 0 until f.length()) f.optString(j).takeIf { it.isNotBlank() }?.let(followups::add)
+            }
+            val sources = mutableListOf<SourceItem>()
+            obj.optJSONArray("sources")?.let { sArr ->
+                for (j in 0 until sArr.length()) {
+                    val sObj = sArr.optJSONObject(j) ?: continue
+                    sources.add(
+                        SourceItem(
+                            domain = sObj.optString("domain"),
+                            title = sObj.optString("title"),
+                            snippet = sObj.optString("snippet"),
+                            url = sObj.optString("url")
+                        )
+                    )
+                }
+            }
+            val routeObj = obj.optJSONObject("routeInfo")
+            val routeInfo = if (routeObj != null) {
+                RouteInfo(
+                    providerId = routeObj.optString("providerId"),
+                    label = routeObj.optString("label"),
+                    modelName = routeObj.optString("modelName"),
+                    routedVia = routeObj.optString("routedVia")
+                )
+            } else null
+            val widgetObj = obj.optJSONObject("autonomousWidget")
+            val restoredBlock = if (widgetObj != null && widgetObj.optString("html").isNotBlank()) {
+                GenerativeBlock.AutonomousWidget(
+                    id = widgetObj.optString("id").ifBlank { "widget_$id" },
+                    title = widgetObj.optString("title", "Visual Guide"),
+                    html = widgetObj.optString("html"),
+                    photoCount = widgetObj.optInt("photoCount", 0)
+                )
+            } else null
+            out.add(
+                ChatMessage(
+                    id = id,
+                    isUser = obj.optBoolean("isUser", false),
+                    text = obj.optString("text"),
+                    attachments = attachments,
+                    routeInfo = routeInfo,
+                    errorMessage = obj.optString("errorMessage").takeIf { it.isNotBlank() },
+                    sources = sources,
+                    block = restoredBlock,
+                    followups = followups,
+                    createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                )
+            )
+        }
+        return out
     }
 
     // Canvas Drawer
@@ -768,18 +1181,54 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         val clean = instruction.trim()
         if (clean.isEmpty()) return
         val nextNum = (current.slides.size + 1).toString().padStart(2, '0')
-        val updated = current.copy(
-            slides = current.slides + SlideItem(
-                num = nextNum,
-                title = clean,
-                subtitle = "Refined inline via AURORA Canvas",
-                bullets = listOf(
-                    "Synthesized directly into active presentation structure",
-                    "Ready for export or further iteration"
-                )
-            )
-        )
-        _uiState.update { it.copy(activeArtifact = updated) }
+        val existingSummary = current.slides.joinToString("\n") { "- ${it.num}: ${it.title}" }
+        val prompt = """
+            Add one concise new presentation slide to this deck based on the instruction: "$clean".
+            Existing slides:
+            $existingSummary
+            Reply ONLY in this exact plain-text format:
+            TITLE: <short slide title>
+            SUBTITLE: <one short subtitle>
+            - <bullet 1>
+            - <bullet 2>
+            - <bullet 3>
+        """.trimIndent()
+        viewModelScope.launch {
+            container.aiRepository.streamResponse(
+                prompt = prompt,
+                selectedProviderId = settings.value.selectedProviderId,
+                attachments = emptyList(),
+                responseStyle = "concise"
+            ).collect { event ->
+                when (event) {
+                    is AiStreamEvent.Completed -> {
+                        val lines = event.fullMarkdown.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                        val title = lines.firstOrNull { it.startsWith("TITLE:", ignoreCase = true) }
+                            ?.substringAfter(':')?.trim()?.ifBlank { clean } ?: clean
+                        val subtitle = lines.firstOrNull { it.startsWith("SUBTITLE:", ignoreCase = true) }
+                            ?.substringAfter(':')?.trim()?.ifBlank { "AI-generated slide" } ?: "AI-generated slide"
+                        val bullets = lines.filter { it.startsWith("-") || it.startsWith("•") }
+                            .map { it.removePrefix("-").removePrefix("•").trim() }
+                            .filter { it.isNotEmpty() }
+                            .take(4)
+                        val latest = _uiState.value.activeArtifact as? CanvasArtifact.SlidesArtifact ?: return@collect
+                        val updated = latest.copy(
+                            slides = latest.slides + SlideItem(
+                                num = nextNum,
+                                title = title,
+                                subtitle = subtitle,
+                                bullets = bullets.ifEmpty { listOf(event.fullMarkdown.trim().take(160)) }
+                            )
+                        )
+                        _uiState.update { it.copy(activeArtifact = updated) }
+                    }
+                    is AiStreamEvent.Error -> {
+                        _uiState.update { it.copy(syncErrorMessage = event.message) }
+                    }
+                    else -> Unit
+                }
+            }
+        }
     }
 
     // Memory & History & Plugins (Firestore)
@@ -865,29 +1314,48 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
     }
 
     fun addCustomMcp(name: String, url: String) {
-        val uid = currentUserId
-        if (uid == null) {
-            val cleanName = name.trim().take(100)
-            val cleanUrl = url.trim().take(300)
-            if (cleanName.isNotEmpty()) {
+        val cleanName = name.trim().take(100)
+        val cleanUrl = url.trim().take(300)
+        if (cleanName.isEmpty() || cleanUrl.isEmpty()) return
+        _uiState.update { it.copy(showMcpDialog = false) }
+        viewModelScope.launch {
+            val result = container.mcpClient.connectAndRegisterServer(cleanName, cleanUrl)
+            val uid = currentUserId
+            val summaryDesc = result.fold(
+                onSuccess = { rec -> "Connected (${rec.latencyMs}ms) · ${rec.tools.size} tool(s) ready" },
+                onFailure = { err -> err.message ?: "Saved; unable to verify endpoint yet" }
+            )
+            if (uid == null) {
                 val item = PluginItem(
-                    id = "guest_mcp_${System.currentTimeMillis()}",
+                    id = result.getOrNull()?.id ?: "guest_mcp_${System.currentTimeMillis()}",
                     name = cleanName,
                     category = "Developer",
                     iconKey = "plug",
-                    description = "Custom MCP server connected at ${cleanUrl.ifBlank { "endpoint" }}",
-                    enabled = true,
-                    endpointUrl = cleanUrl.ifBlank { null }
+                    description = summaryDesc,
+                    enabled = result.isSuccess,
+                    endpointUrl = cleanUrl
                 )
-                _guestPlugins.update { it + item }
+                _guestPlugins.update { list ->
+                    if (list.any { it.endpointUrl == cleanUrl }) list else list + item
+                }
+            } else if (result.isSuccess) {
+                container.firestoreRepository.addCustomMcpPlugin(uid, cleanName, cleanUrl)
             }
-            _uiState.update { it.copy(showMcpDialog = false) }
-            return
         }
+    }
+
+    fun testMcpServer(serverId: String) {
         viewModelScope.launch {
-            container.firestoreRepository.addCustomMcpPlugin(uid, name, url)
-            _uiState.update { it.copy(showMcpDialog = false) }
+            container.mcpClient.testExistingServer(serverId)
         }
+    }
+
+    fun toggleMcpServer(serverId: String, enabled: Boolean) {
+        container.mcpClient.setServerEnabled(serverId, enabled)
+    }
+
+    fun removeMcpServer(serverId: String) {
+        container.mcpClient.removeServer(serverId)
     }
 
     // Settings & Accessibility Preferences
@@ -931,17 +1399,30 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         viewModelScope.launch { container.preferencesRepository.setSpeechSpeed(speed) }
     }
 
+    private var kokoroPrepareJob: Job? = null
+
     fun prepareKokoroVoice() {
-        viewModelScope.launch {
-            engineSuite.prepareKokoroVoiceModel()
-            AuroraKokoroVoiceEngine.getInstance(applicationContext).refreshStatus()
+        if (kokoroPrepareJob?.isActive == true) return
+        kokoroPrepareJob = viewModelScope.launch {
+            runCatching {
+                engineSuite.prepareKokoroVoiceModel()
+                AuroraKokoroVoiceEngine.getInstance(applicationContext).refreshStatus()
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                _uiState.update {
+                    it.copy(syncErrorMessage = error.localizedMessage ?: "Voice model setup failed.")
+                }
+            }
         }
     }
 
     fun removeKokoroVoice() {
         viewModelScope.launch {
+            kokoroPrepareJob?.cancel()
             voiceEngine.stopSpeaking()
-            AuroraKokoroVoiceEngine.getInstance(applicationContext).removeModel()
+            runCatching {
+                AuroraKokoroVoiceEngine.getInstance(applicationContext).removeModel()
+            }
         }
     }
 
@@ -1032,23 +1513,34 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
     }
 
     fun toggleProviderEnabled(providerId: String) {
+        var disabledIds: Set<String> = emptySet()
         _uiState.update { state ->
-            state.copy(
-                providerOrder = state.providerOrder.map {
-                    if (it.id == providerId) it.copy(enabled = !it.enabled) else it
-                }
-            )
+            val updated = state.providerOrder.map {
+                if (it.id == providerId) it.copy(enabled = !it.enabled) else it
+            }
+            disabledIds = updated.filterNot { it.enabled }.map { it.id }.toSet()
+            state.copy(providerOrder = updated)
+        }
+        viewModelScope.launch {
+            container.preferencesRepository.setDisabledProviders(disabledIds)
         }
     }
 
     fun moveProvider(index: Int, delta: Int) {
+        var newOrder: List<String>? = null
         _uiState.update { state ->
             val target = index + delta
             if (target !in state.providerOrder.indices) return@update state
             val list = state.providerOrder.toMutableList()
             val item = list.removeAt(index)
             list.add(target, item)
+            newOrder = list.map { it.id }
             state.copy(providerOrder = list)
+        }
+        newOrder?.let { order ->
+            viewModelScope.launch {
+                container.preferencesRepository.setProviderOrder(order)
+            }
         }
     }
 
@@ -1344,6 +1836,30 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         val cleanMsg = message.ifBlank { "Scheduled reminder" }
         if (delaySeconds <= 0) {
             triggerCallReminderNow(cleanMsg)
+        } else if (delaySeconds >= 15) {
+            val triggerAt = System.currentTimeMillis() + delaySeconds * 1000L
+            val reminderId = (triggerAt and 0x7FFFFFFFL).toInt()
+            val scheduled = AuroraReminderReceiver.schedule(
+                context = applicationContext,
+                id = reminderId,
+                title = "AURORA Reminder",
+                message = cleanMsg,
+                atMillis = triggerAt
+            )
+            if (!scheduled) {
+                callJob = viewModelScope.launch {
+                    delay(delaySeconds * 1000L)
+                    triggerCallReminderNow(cleanMsg)
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        overlay = it.overlay.copy(
+                            lastPhoneActionStatus = "Reminder scheduled in ${delaySeconds}s"
+                        )
+                    )
+                }
+            }
         } else {
             callJob = viewModelScope.launch {
                 delay(delaySeconds * 1000L)
@@ -1380,7 +1896,8 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                 overlay = it.overlay.copy(activeCallSession = connectedSession)
             )
         }
-        val greeting = "Hello! This is AURORA calling with your reminder: ${connectedSession.reminderMessage}. I am ready to follow up or reschedule whenever you are."
+        val greeting = "Hey! This is Aurora calling with your reminder: ${connectedSession.reminderMessage}. Go ahead if you want to reply or snooze it."
+        awaitingCallFollowupListen = true
         voiceEngine.speak(
             text = greeting,
             speed = settings.value.speechSpeed,
@@ -2079,9 +2596,8 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
     )
 
     override fun onCleared() {
-        engineSuite.releaseKokoroVoice()
+        // Shared singletons (Kokoro voice runtime, DeviceActionController) outlive individual Activities/ViewModels.
         voiceEngine.release()
-        container.deviceActionController.release()
         super.onCleared()
     }
 

@@ -105,7 +105,8 @@ fun attemptAutoSignIn(
     }
     val clientId = try {
         context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w(TAG, "default_web_client_id missing for auto sign-in", e)
         onUnauthenticated()
         return
     }
@@ -130,7 +131,8 @@ fun attemptAutoSignIn(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "Auto sign-in unavailable: ${e.message}", e)
             onUnauthenticated()
         }
     }
@@ -150,7 +152,8 @@ fun onGoogleSignInClicked(
     }
     val clientId = try {
         context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w(TAG, "default_web_client_id missing for Google Sign-In", e)
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
         return
     }

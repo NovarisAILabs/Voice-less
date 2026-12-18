@@ -38,14 +38,18 @@ enum class OperationType(val value: String) {
     WRITE("write"),
 }
 
-fun handleFirestoreError(exception: Throwable, operationType: OperationType, path: String?): String {
+fun handleFirestoreError(
+    exception: Throwable,
+    operationType: OperationType,
+    path: String?,
+    auth: FirebaseAuth? = null
+): String {
     val causes = generateSequence(exception) { it.cause }
     val rootError = causes.firstOrNull { it is FirebaseFirestoreException }
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
 
-    val auth = FirebaseAuth.getInstance()
-    val currentUser = auth.currentUser
+    val currentUser = (auth ?: runCatching { FirebaseAuth.getInstance() }.getOrNull())?.currentUser
 
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
@@ -159,7 +163,7 @@ class FirestoreAuroraRepository(
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
                     if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path, auth)
                     }
                     throw error
                 }
@@ -196,7 +200,7 @@ class FirestoreAuroraRepository(
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
                     if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path, auth)
                     }
                     throw error
                 }
@@ -223,7 +227,7 @@ class FirestoreAuroraRepository(
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
                     if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path, auth)
                     }
                     throw error
                 }
@@ -368,18 +372,21 @@ class FirestoreAuroraRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
+            handleFirestoreError(e, OperationType.WRITE, path, auth)
             Result.failure(e)
         }
     }
 
-    suspend fun recordConversation(userId: String, prompt: String): Result<Unit> {
+    suspend fun recordConversation(userId: String, prompt: String): Result<Unit> =
+        createConversationThread(userId, prompt).map { Unit }
+
+    suspend fun createConversationThread(userId: String, prompt: String): Result<String> {
         val docId = "conv_${UUID.randomUUID().toString().replace("-", "").take(16)}"
         val path = "users/$userId/conversations/$docId"
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch." }
-            val cleanPrompt = prompt.trim().take(500).ifBlank { return Result.success(Unit) }
+            val cleanPrompt = prompt.trim().take(500).ifBlank { return Result.success(docId) }
             val cleanTitle = cleanPrompt.take(56).ifBlank { "Untitled Thread" }
             val lower = cleanPrompt.lowercase()
             val iconKey = when {
@@ -403,11 +410,29 @@ class FirestoreAuroraRepository(
             )
             db.collection("users").document(uid).collection("conversations").document(docId)
                 .set(payload).await()
+            Result.success(docId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path, auth)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun touchConversation(userId: String, conversationId: String): Result<Unit> {
+        val path = "users/$userId/conversations/$conversationId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            if (conversationId.isBlank()) return Result.success(Unit)
+            db.collection("users").document(uid).collection("conversations").document(conversationId)
+                .update(mapOf("updatedAt" to FieldValue.serverTimestamp()))
+                .await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
+            handleFirestoreError(e, OperationType.UPDATE, path, auth)
             Result.failure(e)
         }
     }
@@ -429,7 +454,7 @@ class FirestoreAuroraRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
+            handleFirestoreError(e, OperationType.UPDATE, path, auth)
             Result.failure(e)
         }
     }
@@ -446,7 +471,7 @@ class FirestoreAuroraRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
+            handleFirestoreError(e, OperationType.DELETE, path, auth)
             Result.failure(e)
         }
     }
@@ -457,14 +482,16 @@ class FirestoreAuroraRepository(
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch." }
             val snap = db.collection("users").document(uid).collection("conversations").get().await()
-            for (doc in snap.documents) {
-                doc.reference.delete().await()
+            snap.documents.chunked(450).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { doc -> batch.delete(doc.reference) }
+                batch.commit().await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
+            handleFirestoreError(e, OperationType.DELETE, path, auth)
             Result.failure(e)
         }
     }
@@ -486,7 +513,7 @@ class FirestoreAuroraRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
+            handleFirestoreError(e, OperationType.UPDATE, path, auth)
             Result.failure(e)
         }
     }
@@ -519,7 +546,7 @@ class FirestoreAuroraRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
+            handleFirestoreError(e, OperationType.CREATE, path, auth)
             Result.failure(e)
         }
     }

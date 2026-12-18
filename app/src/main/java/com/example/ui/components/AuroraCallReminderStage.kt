@@ -96,7 +96,7 @@ fun AuroraCallReminderStage(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xE60A0D17))
+            .background(Color(0xF2080B14))
             .testTag("aurora_call_reminder_stage")
     ) {
         // Siri / Apple Intelligence animated rainbow edge glow
@@ -139,7 +139,7 @@ fun AuroraCallReminderStage(
                         Text(
                             text = if (isRinging) "INCOMING REMINDER CALL" else "CALL ACTIVE",
                             style = MonoTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                            color = Color.White.copy(alpha = 0.88f)
+                            color = Color.White.copy(alpha = 0.94f)
                         )
                     }
                 }
@@ -194,7 +194,7 @@ fun AuroraCallReminderStage(
                 // Reminder Content Card
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = Color(0xCC111827),
+                    color = Color(0xEC111827),
                     border = BorderStroke(1.dp, Color(0x3338BDF8)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -291,7 +291,7 @@ fun AuroraCallReminderStage(
                         Text(
                             text = "Decline",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.85f)
+                            color = Color.White.copy(alpha = 0.94f)
                         )
                     }
 
@@ -365,7 +365,7 @@ fun AuroraCallReminderStage(
                         Text(
                             text = if (isMuted) "Muted" else "Mute",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.8f)
+                            color = Color.White.copy(alpha = 0.92f)
                         )
                     }
 
@@ -397,7 +397,7 @@ fun AuroraCallReminderStage(
                         Text(
                             text = "+5m Snooze",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.8f)
+                            color = Color.White.copy(alpha = 0.92f)
                         )
                     }
 

@@ -31,7 +31,9 @@ data class UserSettings(
     val highContrastEnabled: Boolean = false,
     val quickOverlayNotificationEnabled: Boolean = false,
     val wakeWordEnabled: Boolean = false,
-    val pinnedUtilityIds: Set<String> = DEFAULT_PINNED_UTILITY_IDS
+    val pinnedUtilityIds: Set<String> = DEFAULT_PINNED_UTILITY_IDS,
+    val providerOrder: List<String> = emptyList(),
+    val disabledProviderIds: Set<String> = emptySet()
 ) {
     companion object {
         val DEFAULT_PINNED_UTILITY_IDS = setOf(
@@ -62,6 +64,8 @@ class UserPreferencesRepository(private val context: Context) {
         val QUICK_OVERLAY_NOTIF = booleanPreferencesKey("quick_overlay_notif")
         val WAKE_WORD = booleanPreferencesKey("wake_word_enabled")
         val PINNED_UTILITIES = stringSetPreferencesKey("pinned_utility_ids")
+        val PROVIDER_ORDER = stringPreferencesKey("provider_order")
+        val DISABLED_PROVIDERS = stringSetPreferencesKey("disabled_providers")
     }
 
     val settings: Flow<UserSettings> = context.auroraDataStore.data.map { prefs ->
@@ -82,7 +86,13 @@ class UserPreferencesRepository(private val context: Context) {
             highContrastEnabled = prefs[Keys.HIGH_CONTRAST] ?: false,
             quickOverlayNotificationEnabled = prefs[Keys.QUICK_OVERLAY_NOTIF] ?: false,
             wakeWordEnabled = prefs[Keys.WAKE_WORD] ?: false,
-            pinnedUtilityIds = prefs[Keys.PINNED_UTILITIES] ?: UserSettings.DEFAULT_PINNED_UTILITY_IDS
+            pinnedUtilityIds = prefs[Keys.PINNED_UTILITIES] ?: UserSettings.DEFAULT_PINNED_UTILITY_IDS,
+            providerOrder = prefs[Keys.PROVIDER_ORDER]
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty(),
+            disabledProviderIds = prefs[Keys.DISABLED_PROVIDERS].orEmpty()
         )
     }
 
@@ -166,5 +176,13 @@ class UserPreferencesRepository(private val context: Context) {
             if (pinned) current.add(utilityId) else current.remove(utilityId)
             prefs[Keys.PINNED_UTILITIES] = current
         }
+    }
+
+    suspend fun setProviderOrder(order: List<String>) {
+        context.auroraDataStore.edit { it[Keys.PROVIDER_ORDER] = order.joinToString(",") }
+    }
+
+    suspend fun setDisabledProviders(disabledIds: Set<String>) {
+        context.auroraDataStore.edit { it[Keys.DISABLED_PROVIDERS] = disabledIds }
     }
 }
