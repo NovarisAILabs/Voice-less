@@ -82,3 +82,26 @@ pytest
 
 This package is deliberately separate from `app/src/main` and does not alter Firebase, authentication,
 Android dependencies, the current Sherpa-ONNX Kokoro runtime, or any production voice selection.
+
+## Cloud voice-blend experiment
+
+The repository includes an isolated GitHub Actions workflow at
+`.github/workflows/kokoro-voice-blend.yml`. It downloads only the two selected
+voice embedding files from the **unofficial** community repack, resolves the
+current Hugging Face repository revision and pins that revision for the run,
+checks each file is a valid SafeTensors voice tensor with shape
+`[510, 1, 256]`, blends the embeddings, and uploads the output plus SHA-256
+and provenance manifests as a 14-day workflow artifact. No model weights are
+committed to Git.
+
+To run it, open the repository's **Actions → Kokoro Voice Blend Experiment →
+Run workflow**. Defaults are `af_heart`, `af_bella`, and alpha `0.35`.
+Alpha is the contribution of voice B; try a few values in separate runs rather
+than assuming one blend is better. The workflow can also be started by the
+first push that adds or changes its workflow file on this feature branch.
+
+This is an embedding-only experiment. It does **not** synthesize audio or prove
+the blended voice sounds better. A separate compatible Kokoro inference setup
+and a controlled listening comparison are required before considering any
+runtime integration. The workflow artifact is experimental and must not
+replace the production voice.
