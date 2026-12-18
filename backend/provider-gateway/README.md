@@ -1,0 +1,58 @@
+# Voiceless provider gateway
+
+Cloudflare Worker gateway for **Voiceless main**. It keeps provider credentials off the Android APK and validates Firebase Authentication ID tokens before proxying requests.
+
+## Endpoints
+
+- `GET /health` — non-secret health and provider capability summary.
+- `POST /v1/chat` — tries Gemini, Groq, Cloudflare Workers AI, then OpenRouter. It records attempted providers in the response and returns the provider that answered.
+- `POST /v1/tts` — proxies the documented anonymous TTS.ai Kokoro streaming endpoint (500 characters/request). The existing on-device Kokoro engine remains the offline fallback.
+
+Chat request:
+
+```json
+{
+  "messages": [
+    { "role": "system", "content": "You are Voiceless." },
+    { "role": "user", "content": "Hello" }
+  ]
+}
+```
+
+Chat response:
+
+```json
+{ "content": "Hello!", "provider": "gemini", "fallback": false, "attempted": [] }
+```
+
+## Configure secrets (never commit these)
+
+Set these as Cloudflare Worker secrets, not in GitHub, Gradle files, or the Android app:
+
+- `GOOGLE_API_KEY` — Google AI Studio API key (free-tier model availability and quotas are account/model-specific).
+- `GROQ_API_KEY` — Groq API key (respect the account's free-plan rate limits).
+- `OPENROUTER_API_KEY` — optional; use only free model routes and do not enable paid credits/billing.
+
+Cloudflare Workers AI is bound through the `AI` binding. Set `FIREBASE_PROJECT_ID` in Worker variables to the Firebase project that issues the app's ID tokens.
+
+## Safety and cost behavior
+
+- No paid provider is called by default; configure only free-tier keys/routes.
+- The Worker never falls back by cycling multiple keys from the same provider.
+- A provider quota/rate-limit, outage, timeout, missing key, or auth/config error causes the next provider to be tried.
+- Provider/model quotas change. Do not hardcode assumed request counts.
+- Keep a hard $0 budget: do not attach a payment method or enable paid model routing for this gateway.
+- The TTS.ai anonymous free endpoint currently documents a 500-character request limit and daily stream cap. Treat it as an optional convenience, not guaranteed uptime. Local Kokoro remains the reliable offline fallback.
+
+## Deployment
+
+From this directory with Wrangler authenticated to the correct Cloudflare account:
+
+1. Set `FIREBASE_PROJECT_ID` in `wrangler.toml`.
+2. Add the three optional secrets with `wrangler secret put GOOGLE_API_KEY`, `wrangler secret put GROQ_API_KEY`, and `wrangler secret put OPENROUTER_API_KEY`.
+3. Run `wrangler deploy`.
+4. Test `GET /health`, then test authenticated chat and TTS from a development build.
+
+## Android integration status
+
+This gateway is deliberately isolated from the Android app until the client adapter is added and verified. The app currently calls Firebase AI directly and its Kokoro engine synthesizes locally with sherpa-onnx. Do not put a gateway secret in the APK. The next integration step must pass the signed-in user's Firebase ID token, parse the TTS.ai SSE/base64 WAV stream, and fall back to local Kokoro when the network/provider is unavailable.
