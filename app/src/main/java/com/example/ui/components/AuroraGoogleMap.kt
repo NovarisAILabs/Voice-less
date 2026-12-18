@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -11,6 +12,7 @@ import com.example.domain.model.MapPoint
 import com.example.domain.model.SpatialMapData
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
@@ -42,6 +44,9 @@ fun AuroraOpenMapViewport(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val latestMapData by rememberUpdatedState(mapData)
+    val latestCameraTarget by rememberUpdatedState(cameraTarget)
+    val latestTilted by rememberUpdatedState(tilted)
     remember { MapLibre.getInstance(context.applicationContext) }
     val mapRef = remember { arrayOfNulls<MapLibreMap>(1) }
     val mapView = remember {
@@ -66,18 +71,22 @@ fun AuroraOpenMapViewport(
                     mapRef[0] = map
                     map.uiSettings.isLogoEnabled = true
                     map.uiSettings.isAttributionEnabled = true
+                    map.uiSettings.isZoomControlsEnabled = true
+                    map.uiSettings.isCompassEnabled = true
                     map.setStyle(org.maplibre.android.maps.Style.Builder().fromUri(OPENFREEMAP_STYLE)) { style ->
-                        style.addSource(GeoJsonSource(ROUTE_SOURCE_ID, routeFeatures(mapData)))
-                        style.addSource(GeoJsonSource(POINTS_SOURCE_ID, pointFeatures(mapData)))
+                        // Read the latest Compose state when the asynchronous style finishes loading.
+                        style.addSource(GeoJsonSource(ROUTE_SOURCE_ID, routeFeatures(latestMapData)))
+                        style.addSource(GeoJsonSource(POINTS_SOURCE_ID, pointFeatures(latestMapData)))
                         style.addLayer(LineLayer("aurora-route-line", ROUTE_SOURCE_ID).withProperties(
                             lineColor("#477BFF"), lineWidth(4f)
                         ))
                         style.addLayer(CircleLayer("aurora-route-points", POINTS_SOURCE_ID).withProperties(
                             circleColor("#16D6C5"), circleRadius(7f)
                         ))
-                        cameraTarget?.let {
+                        latestCameraTarget?.let {
                             map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.lat, it.lon), 13.5))
-                        } ?: frameRoute(map, mapData)
+                        } ?: frameRoute(map, latestMapData)
+                        applyMapPitch(map, latestTilted)
                     }
                 }
             }
@@ -85,11 +94,12 @@ fun AuroraOpenMapViewport(
         update = {
             mapRef[0]?.let { map ->
                 map.style?.let { style ->
-                    (style.getSource(ROUTE_SOURCE_ID) as? GeoJsonSource)?.setGeoJson(routeFeatures(mapData))
-                    (style.getSource(POINTS_SOURCE_ID) as? GeoJsonSource)?.setGeoJson(pointFeatures(mapData))
-                    cameraTarget?.let {
+                    (style.getSource(ROUTE_SOURCE_ID) as? GeoJsonSource)?.setGeoJson(routeFeatures(latestMapData))
+                    (style.getSource(POINTS_SOURCE_ID) as? GeoJsonSource)?.setGeoJson(pointFeatures(latestMapData))
+                    latestCameraTarget?.let {
                         map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.lat, it.lon), 13.5))
                     }
+                    applyMapPitch(map, latestTilted)
                 }
             }
         }
@@ -113,6 +123,14 @@ private fun pointFeatures(data: SpatialMapData): FeatureCollection =
         Feature.fromGeometry(Point.fromLngLat(data.origin.lon, data.origin.lat)),
         Feature.fromGeometry(Point.fromLngLat(data.destination.lon, data.destination.lat))
     ))
+
+private fun applyMapPitch(map: MapLibreMap, tilted: Boolean) {
+    val current = map.cameraPosition
+    val target = CameraPosition.Builder(current)
+        .tilt(if (tilted) 48.0 else 0.0)
+        .build()
+    map.animateCamera(CameraUpdateFactory.newCameraPosition(target))
+}
 
 private fun frameRoute(map: MapLibreMap, data: SpatialMapData) {
     runCatching {
