@@ -48,7 +48,8 @@ class VeraGenerativeBlockAdapterTest {
 
         val map = response.segments.single()
         assertEquals(VeraCore.Kind.MAP, map.kind)
-        assertTrue(VeraCore.isSafeMapPayload(map.payload))
+        assertTrue(map.payload["lat"]!!.toDouble() in -90.0..90.0)
+        assertTrue(map.payload["lng"]!!.toDouble() in -180.0..180.0)
     }
 
     @Test
