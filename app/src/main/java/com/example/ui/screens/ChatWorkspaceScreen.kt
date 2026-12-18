@@ -1451,6 +1451,7 @@ fun CanvasArtifactDrawer(
                                     mapData = mapData,
                                     cameraTarget = cameraTarget,
                                     roadRoute = roadRoute?.geometry,
+                                    liveLocation = liveLocation,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
