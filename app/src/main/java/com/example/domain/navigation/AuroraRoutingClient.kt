@@ -34,7 +34,8 @@ data class AuroraRouteStep(
     val distanceMeters: Double,
     val durationSeconds: Double,
     val maneuverType: String,
-    val modifier: String?
+    val modifier: String?,
+    val maneuverLocation: RouteCoordinate? = null
 )
 
 /**
@@ -126,7 +127,10 @@ class AuroraRoutingClient(
                                     distanceMeters = step.optDouble("distance", 0.0),
                                     durationSeconds = step.optDouble("duration", 0.0),
                                     maneuverType = type,
-                                    modifier = modifier
+                                    modifier = modifier,
+                                    maneuverLocation = maneuver.optJSONArray("location")?.let { point ->
+                                        if (point.length() >= 2) RouteCoordinate(point.getDouble(1), point.getDouble(0)) else null
+                                    }
                                 )
                             )
                         }
