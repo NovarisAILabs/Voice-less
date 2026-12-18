@@ -174,14 +174,23 @@ fun AuroraGoogleMapViewport(
                 }
             }
         } else {
-            Aurora2DMapCanvas(
-                mapData = mapData,
-                activeStepId = activeStepId,
-                tilted = tilted,
-                simProgress = simProgress,
-                isSimulating = isSimulating,
-                modifier = Modifier.fillMaxSize()
-            )
+            Surface(
+                color = Color(0xFF071426),
+                shape = MaterialTheme.shapes.large,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                modifier = Modifier.align(Alignment.Center).padding(20.dp)
+            ) {
+                Text(
+                    text = if (!hasValidMapsKey) {
+                        "Google Maps needs a valid MAPS_API_KEY. Add it to the local .env / Secrets configuration, then rebuild. Your route is preserved."
+                    } else {
+                        "Google Play services are unavailable on this device. You can still open this route in Google Maps."
+                    },
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(18.dp)
+                )
+            }
         }
 
         Surface(
