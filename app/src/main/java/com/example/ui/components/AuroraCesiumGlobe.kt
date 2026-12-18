@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,11 +47,13 @@ fun AuroraCesiumGlobeView(
     mapData: SpatialMapData,
     cameraTarget: MapPoint? = null,
     roadRoute: List<RouteCoordinate>? = null,
+    liveLocation: RouteCoordinate? = null,
     modifier: Modifier = Modifier
 ) {
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val latestLiveLocation by rememberUpdatedState(liveLocation)
     val html = remember(mapData.origin, mapData.destination, mapData.routePolyline, cameraTarget, roadRoute) {
         buildCesiumGlobeHtml(mapData, cameraTarget, roadRoute, BuildConfig.CESIUM_ION_TOKEN)
     }
@@ -88,6 +91,10 @@ fun AuroraCesiumGlobeView(
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, url: String?) {
                             loading = false
+                            latestLiveLocation?.let { point ->
+                                val payload = JSONObject().apply { put("lat", point.latitude); put("lon", point.longitude) }
+                                view?.evaluateJavascript("window.auroraSetLivePosition(${payload})", null)
+                            }
                         }
 
                         override fun onReceivedError(
@@ -112,6 +119,10 @@ fun AuroraCesiumGlobeView(
                 }
             },
             update = { view ->
+                latestLiveLocation?.let { point ->
+                    val payload = JSONObject().apply { put("lat", point.latitude); put("lon", point.longitude) }
+                    view.evaluateJavascript("window.auroraSetLivePosition(${payload})", null)
+                }
                 if (view.tag != html) {
                     loading = true
                     failed = false
@@ -310,6 +321,21 @@ html,body,#cesiumContainer{width:100%;height:100%;margin:0;padding:0;overflow:hi
      setImagery(false);
    }
    viewer.entities.add({name:origin.name,position:Cesium.Cartesian3.fromDegrees(origin.lon,origin.lat),point:{pixelSize:11,color:Cesium.Color.fromCssColorString('#38bdf8'),outlineColor:Cesium.Color.WHITE,outlineWidth:2},label:{text:origin.name,font:'12px sans-serif',fillColor:Cesium.Color.WHITE,showBackground:true,backgroundColor:Cesium.Color.fromCssColorString('#071426').withAlpha(.8),pixelOffset:new Cesium.Cartesian2(0,-18)}});
+   let livePositionEntity=null;
+   window.auroraSetLivePosition=function(point){
+     if(!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon))return;
+     const position=Cesium.Cartesian3.fromDegrees(point.lon,point.lat);
+     if(!livePositionEntity){
+       livePositionEntity=viewer.entities.add({
+         name:'Your live location',
+         position:position,
+         point:{pixelSize:13,color:Cesium.Color.fromCssColorString('#fbbf24'),outlineColor:Cesium.Color.WHITE,outlineWidth:3},
+         label:{text:'YOU',font:'bold 11px sans-serif',fillColor:Cesium.Color.WHITE,showBackground:true,backgroundColor:Cesium.Color.fromCssColorString('#78350f').withAlpha(.9),pixelOffset:new Cesium.Cartesian2(0,-20)}
+       });
+     }else{
+       livePositionEntity.position=position;
+     }
+   };
    viewer.entities.add({name:destination.name,position:Cesium.Cartesian3.fromDegrees(destination.lon,destination.lat),point:{pixelSize:11,color:Cesium.Color.fromCssColorString('#34d399'),outlineColor:Cesium.Color.WHITE,outlineWidth:2},label:{text:destination.name,font:'12px sans-serif',fillColor:Cesium.Color.WHITE,showBackground:true,backgroundColor:Cesium.Color.fromCssColorString('#071426').withAlpha(.8),pixelOffset:new Cesium.Cartesian2(0,-18)}});
    const coordinates=[];
    for(let i=0;i<route.length;i+=2)coordinates.push(route[i],route[i+1]);
