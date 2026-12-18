@@ -72,9 +72,20 @@ internal object VeraCore {
 
     fun isSafeHttpUrl(raw: String): Boolean = try {
         val uri = URI(raw.trim())
+        val host = uri.host?.lowercase(Locale.US).orEmpty()
+        val privateHost = host == "localhost" || host.endsWith(".local") ||
+            host == "0.0.0.0" || host.startsWith("127.") || host.startsWith("10.") ||
+            host.startsWith("192.168.") || Regex("^172\\.(1[6-9]|2[0-9]|3[0-1])\\..+").matches(host)
         (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) &&
-            !uri.host.isNullOrBlank() && uri.userInfo == null
+            host.isNotBlank() && !privateHost && uri.userInfo == null
     } catch (_: Exception) { false }
+
+    private fun hasGroundedMapCoordinates(payload: Map<String, String>): Boolean {
+        val latitude = payload["lat"]?.toDoubleOrNull() ?: return false
+        val longitude = payload["lng"]?.toDoubleOrNull() ?: return false
+        return latitude.isFinite() && longitude.isFinite() &&
+            latitude in -90.0..90.0 && longitude in -180.0..180.0
+    }
 
     fun classify(request: String): Intent {
         val q = request.lowercase(Locale.US)
@@ -97,7 +108,10 @@ internal object VeraCore {
         val safe = validateSources(response)
         val intent = classify(request)
         val sourceIds = safe.sources.map { it.id }.toSet()
-        val candidates = safe.segments.filter { it.ready && registry.supports(it) }.mapNotNull { segment ->
+        val candidates = safe.segments.filter { segment ->
+            segment.ready && registry.supports(segment) &&
+                (segment.kind != Kind.MAP || hasGroundedMapCoordinates(segment.payload))
+        }.mapNotNull { segment ->
             val evidence = if (segment.sourceIds.any { it in sourceIds }) 1.0 else 0.0
             val data = if (segment.payload.isNotEmpty()) 1.0 else 0.0
             val relevance = when (intent) {
