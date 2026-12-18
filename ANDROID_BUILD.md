@@ -13,6 +13,10 @@ The `Android build` GitHub Actions workflow runs for pull requests targeting `ma
 
 The repository's Gradle wrapper scripts are present, but the wrapper JAR is not checked in; use an installed Gradle 9.3.1 distribution unless the wrapper is restored.
 
+## Google Sign-In configuration
+
+Google Sign-In uses the OAuth **Web application** client ID. Set `GOOGLE_WEB_CLIENT_ID` in the ignored root `.env` file; do not commit the value. The Android app reads it through the Secrets Gradle Plugin. If the project includes a valid `google-services.json`, the Firebase-generated `default_web_client_id` resource remains a fallback. Without either configuration, Google sign-in is disabled with a clear message while guest access remains available.
+
 ## Maps configuration
 
 - The 2D map uses MapLibre Native with the OpenFreeMap Liberty style, based on OpenStreetMap data. It does not require a Google Maps API key or Google Maps billing. The public style/tile service has its own fair-use policies and should be reviewed before high-volume production use.
