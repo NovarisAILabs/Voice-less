@@ -1,0 +1,68 @@
+package com.example
+
+import com.example.data.ai.VeraCore
+import com.example.data.ai.VeraStreamController
+import org.junit.Assert.*
+import org.junit.Test
+
+class VeraCoreTest {
+    private val registry = VeraCore.Registry(listOf(
+        renderer(VeraCore.Kind.TEXT), renderer(VeraCore.Kind.IMAGE), renderer(VeraCore.Kind.GALLERY),
+        renderer(VeraCore.Kind.TABLE), renderer(VeraCore.Kind.MAP), renderer(VeraCore.Kind.CITATION),
+        renderer(VeraCore.Kind.PLACE)
+    ))
+
+    private fun renderer(kind: VeraCore.Kind) = object : VeraCore.Renderer {
+        override val kind = kind
+        override fun supports(payload: Map<String, String>) = payload.isNotEmpty()
+    }
+
+    @Test fun scoringIsBoundedAndRejectsUnnormalizedValues() {
+        assertTrue(VeraCore.score(VeraCore.Features(1.0,1.0,1.0,1.0,1.0)) in 0.0..1.0)
+        try { VeraCore.score(VeraCore.Features(2.0,0.0,0.0,0.0,0.0)); fail("expected validation") }
+        catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun rejectsUnsafeAndMalformedSourceUrls() {
+        assertTrue(VeraCore.isSafeHttpUrl("https://example.com/source"))
+        assertFalse(VeraCore.isSafeHttpUrl("javascript:alert(1)"))
+        assertFalse(VeraCore.isSafeHttpUrl("file:///etc/passwd"))
+        assertFalse(VeraCore.isSafeHttpUrl("https://user:pass@example.com"))
+    }
+
+    @Test fun sourceValidationRemovesBrokenReferences() {
+        val response = VeraCore.Response("r", VeraCore.Status.COMPLETE, segments = listOf(
+            VeraCore.Segment("s",0,VeraCore.Kind.CITATION, mapOf("title" to "x"), listOf("good","missing"))
+        ), sources = listOf(VeraCore.Source("good","Good","https://example.com"), VeraCore.Source("bad","Bad","javascript:alert(1)")))
+        val safe = VeraCore.validateSources(response)
+        assertEquals(listOf("good"), safe.segments.single().sourceIds)
+        assertEquals(1, safe.sources.size)
+    }
+
+    @Test fun plannerKeepsSimpleAnswersTextFirst() {
+        val response = VeraCore.Response("r", VeraCore.Status.COMPLETE, segments = listOf(
+            VeraCore.Segment("t",0,VeraCore.Kind.TEXT,mapOf("markdown" to "Hello"))
+        ))
+        val plan = VeraCore.plan(response,"hello",VeraCore.Viewport(390,800,VeraCore.Device.MOBILE),registry)
+        assertEquals(VeraCore.Layout.TEXT, plan.layout)
+        assertTrue(plan.fallbackToText)
+    }
+
+    @Test fun plannerChoosesMapOnlyForValidatedMapSegment() {
+        val response = VeraCore.Response("r", VeraCore.Status.COMPLETE, segments = listOf(
+            VeraCore.Segment("m",0,VeraCore.Kind.MAP,mapOf("lat" to "6.3","lng" to "5.6"),importance=.9)
+        ))
+        val plan = VeraCore.plan(response,"directions to Benin City",VeraCore.Viewport(390,800,VeraCore.Device.MOBILE),registry)
+        assertEquals(VeraCore.Layout.MAP_WITH_DETAILS, plan.layout)
+    }
+
+    @Test fun streamReconcilerPreservesIdentityAndSortsOrder() {
+        val stream = VeraStreamController()
+        stream.add(VeraCore.Segment("b",2,VeraCore.Kind.TEXT,mapOf("markdown" to "B")))
+        stream.add(VeraCore.Segment("a",1,VeraCore.Kind.TEXT,mapOf("markdown" to "A")))
+        assertTrue(stream.update("a",VeraCore.Segment("a",99,VeraCore.Kind.TEXT,mapOf("more" to "data"))))
+        assertEquals(listOf("a","b"),stream.snapshot().map { it.id })
+        assertEquals(1,stream.snapshot().first().order)
+        assertFalse(stream.update("missing",VeraCore.Segment("missing",0,VeraCore.Kind.TEXT)))
+    }
+}
