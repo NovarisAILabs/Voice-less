@@ -1,4 +1,4 @@
-name: LibriTTS-R Candidate Speaker Coverage Audit
+name: LibriTTS-R Speaker Coverage Audit
 
 on:
   push:
@@ -8,9 +8,22 @@ on:
       - phase2_kokoro_adapt/trigger/coverage-request.json
   workflow_dispatch:
     inputs:
-      speaker_ids:
-        description: "Comma-separated candidate speaker IDs"
+      scan_all:
+        description: "Rank all speakers in the selected split (compute-intensive)"
         required: true
+        default: true
+        type: boolean
+      split:
+        description: "LibriTTS-R split to audit"
+        required: true
+        default: "train.clean.360"
+        type: choice
+        options:
+          - train.clean.360
+          - train.clean.100
+      speaker_ids:
+        description: "Used only when scan_all is false; comma-separated exact IDs"
+        required: false
         default: "6209,3922,8088,8699"
         type: string
 
@@ -18,7 +31,7 @@ permissions:
   contents: read
 
 jobs:
-  candidate-coverage:
+  speaker-coverage:
     if: github.ref == 'refs/heads/feat/kokoro-training-free-weight-lab'
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -35,34 +48,53 @@ jobs:
           sudo apt-get install -y ffmpeg
           python -m pip install -r phase2_kokoro_adapt/requirements-streaming.txt
           python -m pip install numpy
-      - name: Read candidate IDs
-        id: candidates
+      - name: Select audit mode
+        id: audit
         env:
-          INPUT_IDS: ${{ github.event.inputs.speaker_ids }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ALL: ${{ inputs.scan_all }}
+          INPUT_SPLIT: ${{ inputs.split }}
+          INPUT_IDS: ${{ inputs.speaker_ids }}
         run: |
-          if [ -n "$INPUT_IDS" ]; then
-            echo "ids=$INPUT_IDS" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            SPLIT="$INPUT_SPLIT"
+            if [ "$INPUT_ALL" = "true" ]; then
+              echo "mode=all" >> "$GITHUB_OUTPUT"
+            else
+              if [ -z "$INPUT_IDS" ]; then
+                echo "speaker_ids are required when scan_all is false" >&2
+                exit 1
+              fi
+              echo "mode=selected" >> "$GITHUB_OUTPUT"
+              echo "ids=$INPUT_IDS" >> "$GITHUB_OUTPUT"
+            fi
           else
+            SPLIT="train.clean.360"
             IDS=$(python -c "import json; print(','.join(json.load(open('phase2_kokoro_adapt/trigger/coverage-request.json'))['speaker_ids']))")
+            echo "mode=selected" >> "$GITHUB_OUTPUT"
             echo "ids=$IDS" >> "$GITHUB_OUTPUT"
           fi
-      - name: Audit candidates in train.clean.100
+          echo "split=$SPLIT" >> "$GITHUB_OUTPUT"
+      - name: Audit complete speaker coverage
         run: |
-          python phase2_kokoro_adapt/scripts/08_audit_hf_speaker_candidates.py \
-            --dataset mythicinfinity/libritts_r --config clean \
-            --split train.clean.100 --speaker-ids "${{ steps.candidates.outputs.ids }}" \
-            --output phase2_kokoro_adapt/processed/qc/candidates_train_clean_100.json
-      - name: Audit candidates in train.clean.360
-        run: |
-          python phase2_kokoro_adapt/scripts/08_audit_hf_speaker_candidates.py \
-            --dataset mythicinfinity/libritts_r --config clean \
-            --split train.clean.360 --speaker-ids "${{ steps.candidates.outputs.ids }}" \
-            --output phase2_kokoro_adapt/processed/qc/candidates_train_clean_360.json
-      - name: Upload coverage reports
+          if [ "${{ steps.audit.outputs.mode }}" = "all" ]; then
+            python phase2_kokoro_adapt/scripts/08_audit_hf_speaker_candidates.py \
+              --dataset mythicinfinity/libritts_r --config clean \
+              --split "${{ steps.audit.outputs.split }}" --all-speakers \
+              --top-n 100 --minimum-minutes 60 \
+              --output phase2_kokoro_adapt/processed/qc/all_speakers_${{ steps.audit.outputs.split }}.json
+          else
+            python phase2_kokoro_adapt/scripts/08_audit_hf_speaker_candidates.py \
+              --dataset mythicinfinity/libritts_r --config clean \
+              --split "${{ steps.audit.outputs.split }}" --speaker-ids "${{ steps.audit.outputs.ids }}" \
+              --minimum-minutes 60 \
+              --output phase2_kokoro_adapt/processed/qc/candidates_${{ steps.audit.outputs.split }}.json
+          fi
+      - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: libritts-r-candidate-speaker-duration-audit
-          path: phase2_kokoro_adapt/processed/qc/candidates_train_clean_*.json
+          name: libritts-r-speaker-duration-audit
+          path: phase2_kokoro_adapt/processed/qc/*.json
           if-no-files-found: warn
           retention-days: 7
