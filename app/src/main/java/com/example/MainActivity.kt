@@ -10,8 +10,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -58,72 +70,129 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_HANDOFF_PROMPT = "extra_handoff_prompt"
+        val globalErrorState = mutableStateOf<Throwable?>(null)
     }
 
     private var pendingHandoffPrompt by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            globalErrorState.value = throwable
+            try {
+                Thread.sleep(1200)
+            } catch (e: Exception) {}
+            defaultHandler?.uncaughtException(thread, throwable)
+        }
+
         configureAppCheck(this, intent)
         enableEdgeToEdge()
         extractHandoffPrompt(intent)
 
         setContent {
-            val appCtx = applicationContext
-            val container = remember(appCtx) { AuroraAppContainer(appCtx) }
-            val currentUser by remember { Firebase.auth.authStateFlow() }
-                .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
-
-            val themeSettings by container.preferencesRepository.settings
-                .collectAsStateWithLifecycle(initialValue = com.example.data.preferences.UserSettings())
-
-            var isGuestMode by rememberSaveable { mutableStateOf(false) }
-
-            val user = currentUser
-            LaunchedEffect(user?.uid) {
-                if (user != null && isGuestMode) {
-                    isGuestMode = false
-                }
-            }
-
-            if (user == null && !isGuestMode) {
-                AuroraTheme(
-                    themeMode = themeSettings.themeMode,
-                    largeTextEnabled = themeSettings.largeTextEnabled,
-                    highContrastEnabled = themeSettings.highContrastEnabled
+            val fatalError by globalErrorState
+            if (fatalError != null) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
                 ) {
-                    AuroraAuthScreen(
-                        onAuthSuccess = { isGuestMode = false },
-                        onContinueAsGuest = { isGuestMode = true }
-                    )
-                }
-            } else {
-                val activeUid = user?.uid
-                val vmKey = activeUid ?: "guest_workspace"
-                key(vmKey) {
-                    val viewModel: AuroraViewModel = viewModel(
-                        key = vmKey,
-                        factory = AuroraViewModel.factory(appCtx, container, activeUid)
-                    )
-                    val prompt = pendingHandoffPrompt
-                    LaunchedEffect(vmKey, prompt) {
-                        if (!prompt.isNullOrBlank()) {
-                            pendingHandoffPrompt = null
-                            viewModel.sendPrompt(prompt)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "App Encountered an Error",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = fatalError?.localizedMessage ?: fatalError.toString(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(24.dp))
+                        Button(
+                            onClick = {
+                                globalErrorState.value = null
+                                recreate()
+                            },
+                            modifier = Modifier.testTag("error_fallback_restart")
+                        ) {
+                            Text("Restart App")
                         }
                     }
-                    AuroraApp(
-                        viewModel = viewModel,
-                        userDisplayName = if (user != null) {
-                            user.displayName ?: user.email ?: "Personal Workspace"
-                        } else {
-                            "Guest Session"
-                        },
-                        userEmail = user?.email.orEmpty(),
-                        isGuest = user == null,
-                        onSignOutComplete = { isGuestMode = false },
-                        onGuestSignIn = { isGuestMode = false }
-                    )
+                }
+            } else {
+                val appCtx = applicationContext
+                val container = remember(appCtx) { AuroraAppContainer(appCtx) }
+                val currentUser by remember { Firebase.auth.authStateFlow() }
+                    .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
+                val themeSettings by container.preferencesRepository.settings
+                    .collectAsStateWithLifecycle(initialValue = com.example.data.preferences.UserSettings())
+
+                var isGuestMode by rememberSaveable { mutableStateOf(false) }
+
+                val user = currentUser
+                LaunchedEffect(user?.uid) {
+                    if (user != null && isGuestMode) {
+                        isGuestMode = false
+                    }
+                }
+
+                if (user == null && !isGuestMode) {
+                    AuroraTheme(
+                        themeMode = themeSettings.themeMode,
+                        largeTextEnabled = themeSettings.largeTextEnabled,
+                        highContrastEnabled = themeSettings.highContrastEnabled
+                    ) {
+                        AuroraAuthScreen(
+                            onAuthSuccess = { isGuestMode = false },
+                            onContinueAsGuest = { isGuestMode = true }
+                        )
+                    }
+                } else {
+                    val activeUid = user?.uid
+                    val vmKey = activeUid ?: "guest_workspace"
+                    key(vmKey) {
+                        val viewModel: AuroraViewModel = viewModel(
+                            key = vmKey,
+                            factory = AuroraViewModel.factory(appCtx, container, activeUid)
+                        )
+                        val prompt = pendingHandoffPrompt
+                        LaunchedEffect(vmKey, prompt) {
+                            if (!prompt.isNullOrBlank()) {
+                                pendingHandoffPrompt = null
+                                viewModel.sendPrompt(prompt)
+                            }
+                        }
+                        AuroraApp(
+                            viewModel = viewModel,
+                            userDisplayName = if (user != null) {
+                                user.displayName ?: user.email ?: "Personal Workspace"
+                            } else {
+                                "Guest Session"
+                            },
+                            userEmail = user?.email.orEmpty(),
+                            isGuest = user == null,
+                            onSignOutComplete = { isGuestMode = false },
+                            onGuestSignIn = { isGuestMode = false }
+                        )
+                    }
                 }
             }
         }

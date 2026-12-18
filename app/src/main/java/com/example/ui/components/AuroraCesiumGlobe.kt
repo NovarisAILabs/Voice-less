@@ -269,7 +269,7 @@ private fun AuroraCesiumCoreView(
                         setBackgroundColor(AndroidColor.rgb(3, 8, 20))
                         isVerticalScrollBarEnabled = false
                         isHorizontalScrollBarEnabled = false
-                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                        setLayerType(View.LAYER_TYPE_NONE, null)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
                         }
@@ -378,6 +378,7 @@ private fun AuroraCesiumCoreView(
                 onRelease = { view ->
                     webViewRef = null
                     runCatching {
+                        (view.parent as? ViewGroup)?.removeView(view)
                         view.stopLoading()
                         view.onPause()
                         view.clearHistory()

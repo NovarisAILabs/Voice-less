@@ -86,26 +86,15 @@ fun AuroraOpenMapViewport(
 
     remember { MapLibre.getInstance(context.applicationContext) }
     val mapRef = remember { arrayOfNulls<MapLibreMap>(1) }
-    val mapView = remember {
-        MapView(context).apply { onCreate(null) }
-    }
-
-    DisposableEffect(mapView) {
-        mapView.onStart()
-        mapView.onResume()
-        onDispose {
-            mapRef[0] = null
-            mapView.onPause()
-            mapView.onStop()
-            mapView.onDestroy()
-        }
-    }
 
     Box(modifier = modifier) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
-            factory = {
-                mapView.apply {
+            factory = { ctx ->
+                MapView(ctx).apply {
+                    onCreate(null)
+                    onStart()
+                    onResume()
                     addOnDidFailLoadingMapListener { errorMsg ->
                         mapError = errorMsg.ifBlank { "Map tiles unavailable" }
                     }
@@ -153,6 +142,14 @@ fun AuroraOpenMapViewport(
                         }
                         applyMapPitch(map, latestTilted)
                     }
+                }
+            },
+            onRelease = { view ->
+                mapRef[0] = null
+                runCatching {
+                    view.onPause()
+                    view.onStop()
+                    view.onDestroy()
                 }
             }
         )

@@ -446,22 +446,16 @@ class AuroraKokoroVoiceEngine(context: Context) {
     }
 
     private fun releaseRuntimeInternal() {
-        runtime?.release()
+        runCatching {
+            runtime?.release()
+        }
         runtime = null
     }
 
     fun release() {
-        if (synthesisMutex.tryLock()) {
-            try {
+        releaseScope.launch {
+            synthesisMutex.withLock {
                 releaseRuntimeInternal()
-            } finally {
-                synthesisMutex.unlock()
-            }
-        } else {
-            releaseScope.launch {
-                synthesisMutex.withLock {
-                    releaseRuntimeInternal()
-                }
             }
         }
     }
