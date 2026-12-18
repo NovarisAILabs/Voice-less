@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.example.BuildConfig
 import com.example.domain.model.MapPoint
 import com.example.ui.theme.MonoTextStyle
 import org.json.JSONArray
@@ -56,11 +55,8 @@ fun AuroraMapLibreGlobeView(
     val initLonDeg = remember(initialLonRad) { (initialLonRad * 180.0 / PI).coerceIn(-180.0, 180.0) }
     val initLatDeg = remember(initialLatRad) { (initialLatRad * 180.0 / PI).coerceIn(-85.0, 85.0) }
 
-    val resolvedMapApiKey = remember {
-        BuildConfig.MAP_API_KEY.takeIf { it.isNotBlank() && !it.startsWith("MY_") }
-            ?: BuildConfig.MAPS_API_KEY.takeIf { it.isNotBlank() && !it.startsWith("MY_") }
-            ?: ""
-    }
+    // The globe uses the public OpenFreeMap fallback; no Google/MapTiler key or billing is required.
+    val resolvedMapApiKey = remember { "" }
 
     val isEmulator = remember { isAndroidEmulator() }
     var webViewFailed by remember { mutableStateOf(isEmulator) }

@@ -2,8 +2,13 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.Intent
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationListener
+import java.util.Locale
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -60,6 +65,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
@@ -76,10 +82,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -99,13 +107,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import android.location.LocationManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.example.domain.navigation.AuroraRoadRoute
+import com.example.domain.navigation.AuroraRoutingClient
+import com.example.domain.navigation.RouteCoordinate
 import com.example.domain.model.CanvasArtifact
+import com.example.domain.model.MapPoint
 import com.example.domain.model.ChatMessage
 import com.example.domain.model.OrbState
+import com.example.ui.components.AuroraOpenMapViewport
+import com.example.ui.components.AuroraCesiumGlobeView
 import com.example.ui.components.Aurora3DGlobeCanvas
-import com.example.ui.components.AuroraGoogleMapViewport
-import com.example.ui.components.GenerativeBlockView
 import com.example.ui.components.GlobeCityPin
+import com.example.ui.components.GenerativeBlockView
 import com.example.ui.components.MarkdownRichText
 import com.example.ui.theme.AuroraColors
 import com.example.ui.theme.LocalAuroraColors
@@ -1130,6 +1147,102 @@ fun CanvasArtifactDrawer(
                         val mapData = artifact.data
                         var mode by remember { mutableStateOf(mapData.initialMode) }
                         var stepId by remember { mutableIntStateOf(1) }
+                        var mapSearchQuery by remember { mutableStateOf("") }
+                        var mapSearchMessage by remember { mutableStateOf("") }
+                        var cameraTarget by remember(mapData) { mutableStateOf<MapPoint?>(null) }
+                        var roadRoute by remember(mapData) { mutableStateOf<AuroraRoadRoute?>(null) }
+                        var isNavigating by remember(mapData) { mutableStateOf(false) }
+                        var liveLocation by remember(mapData) { mutableStateOf<RouteCoordinate?>(null) }
+                        var currentRouteStepIndex by remember(mapData) { mutableIntStateOf(0) }
+                        var lastRerouteAt by remember(mapData) { mutableStateOf(0L) }
+                        var routeLoading by remember(mapData) { mutableStateOf(false) }
+                        var routeMessage by remember(mapData) { mutableStateOf("") }
+                        val routingClient = remember { AuroraRoutingClient() }
+                        val mapContext = LocalContext.current
+                        val mapScope = rememberCoroutineScope()
+                        val locationPermissionLauncher = rememberLauncherForActivityResult(
+                            ActivityResultContracts.RequestMultiplePermissions()
+                        ) { permissions ->
+                            val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                                permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+                            if (granted) {
+                                runCatching {
+                                    val location = lastKnownDeviceLocation(mapContext)
+                                    if (location != null) {
+                                        liveLocation = RouteCoordinate(location.latitude, location.longitude)
+                                        cameraTarget = MapPoint("Your location", location.latitude, location.longitude)
+                                        mapSearchMessage = "Location permission granted. Tap Start navigation again."
+                                    } else {
+                                        mapSearchMessage = "Permission granted. Waiting for a GPS fix…"
+                                    }
+                                }.onFailure { mapSearchMessage = "Location services are unavailable" }
+                            } else {
+                                mapSearchMessage = "Location permission was not granted"
+                            }
+                        }
+                        DisposableEffect(isNavigating, roadRoute, mode) {
+                            if (!isNavigating) {
+                                onDispose { }
+                            } else {
+                                val manager = mapContext.getSystemService(android.content.Context.LOCATION_SERVICE) as? LocationManager
+                                val listener = LocationListener { location ->
+                                    val current = RouteCoordinate(location.latitude, location.longitude)
+                                    liveLocation = current
+                                    if (mode != "3d") {
+                                        cameraTarget = MapPoint("Live location", location.latitude, location.longitude)
+                                    }
+                                    val activeRoute = roadRoute
+                                    if (activeRoute != null) {
+                                        val offRouteMeters = distanceToRouteMeters(current, activeRoute.geometry)
+                                        if (offRouteMeters > 80.0 && location.accuracy <= 60f) {
+                                            val now = System.currentTimeMillis()
+                                            if (now - lastRerouteAt > 20_000L) {
+                                                lastRerouteAt = now
+                                                routeMessage = "You left the planned route. Recalculating…"
+                                                mapScope.launch {
+                                                    routingClient.getDrivingRoute(
+                                                        current,
+                                                        RouteCoordinate(mapData.destination.lat, mapData.destination.lon)
+                                                    ).fold(
+                                                        onSuccess = {
+                                                            roadRoute = it
+                                                            currentRouteStepIndex = 0
+                                                            routeMessage = "Route updated from your current location"
+                                                        },
+                                                        onFailure = {
+                                                            routeMessage = "Rerouting failed: ${it.message ?: "check your connection"}"
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        val steps = activeRoute.steps
+                                        var nextIndex = currentRouteStepIndex
+                                        while (nextIndex < steps.lastIndex) {
+                                            val maneuver = steps[nextIndex].maneuverLocation ?: break
+                                            if (distanceBetweenMeters(current, maneuver) <= 35.0) nextIndex++ else break
+                                        }
+                                        if (nextIndex != currentRouteStepIndex) currentRouteStepIndex = nextIndex
+                                    }
+                                }
+                                val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                                var registered = false
+                                providers.forEach { provider ->
+                                    runCatching {
+                                        if (manager?.isProviderEnabled(provider) == true) {
+                                            manager.requestLocationUpdates(provider, 3_000L, 8f, listener, Looper.getMainLooper())
+                                            registered = true
+                                        }
+                                    }
+                                }
+                                if (!registered) {
+                                    routeMessage = "Waiting for location. Turn on device location services."
+                                }
+                                onDispose {
+                                    runCatching { manager?.removeUpdates(listener) }
+                                }
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("3d" to "3D Globe", "2d" to "2D Map", "tilted" to "3D Tilted").forEach { (k, lbl) ->
                                 Surface(
@@ -1146,6 +1259,190 @@ fun CanvasArtifactDrawer(
                                 }
                             }
                         }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedTextField(
+                                    value = mapSearchQuery,
+                                    onValueChange = { mapSearchQuery = it },
+                                    singleLine = true,
+                                    placeholder = { Text("Search a place or address", style = MaterialTheme.typography.bodySmall) },
+                                    textStyle = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                    shape = CircleShape
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val query = mapSearchQuery.trim()
+                                        if (query.isNotEmpty()) {
+                                            mapScope.launch {
+                                                mapSearchMessage = "Searching…"
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        @Suppress("DEPRECATION")
+                                                        Geocoder(mapContext, Locale.getDefault()).getFromLocationName(query, 1)
+                                                            ?.firstOrNull()
+                                                    }.getOrNull()
+                                                }
+                                                if (result != null) {
+                                                    cameraTarget = MapPoint(query, result.latitude, result.longitude)
+                                                    mapSearchMessage = "Showing ${query}"
+                                                } else {
+                                                    mapSearchMessage = "No matching place found. Try a fuller address."
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = mapSearchQuery.isNotBlank()
+                                ) {
+                                    Icon(Icons.Default.Navigation, contentDescription = "Search map")
+                                }
+                                IconButton(onClick = {
+                                    val fine = ContextCompat.checkSelfPermission(mapContext, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                    val coarse = ContextCompat.checkSelfPermission(mapContext, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                    if (fine || coarse) {
+                                        runCatching {
+                                            lastKnownDeviceLocation(mapContext)?.let { location ->
+                                                cameraTarget = MapPoint("Your location", location.latitude, location.longitude)
+                                                mapSearchMessage = "Showing your last known location"
+                                            } ?: run { mapSearchMessage = "Location unavailable right now." }
+                                        }.onFailure { mapSearchMessage = "Location services are unavailable" }
+                                    } else {
+                                        locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                    }
+                                }) {
+                                    Icon(Icons.Default.MyLocation, contentDescription = "Use current location")
+                                }
+                            }
+                            if (mapSearchMessage.isNotBlank()) {
+                                Text(mapSearchMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                mapScope.launch {
+                                    routeLoading = true
+                                    routeMessage = "Calculating the driving route…"
+                                    roadRoute = null
+                                    val result = routingClient.getDrivingRoute(
+                                        RouteCoordinate(mapData.origin.lat, mapData.origin.lon),
+                                        RouteCoordinate(mapData.destination.lat, mapData.destination.lon)
+                                    )
+                                    result.fold(
+                                        onSuccess = {
+                                            roadRoute = it
+                                            routeMessage = "Driving route ready"
+                                        },
+                                        onFailure = {
+                                            routeMessage = it.message ?: "Could not calculate a route. Try again."
+                                        }
+                                    )
+                                    routeLoading = false
+                                }
+                            },
+                            enabled = !routeLoading,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = CircleShape
+                        ) {
+                            Text(if (routeLoading) "Calculating route…" else "Get real driving route")
+                        }
+                        if (routeMessage.isNotBlank()) {
+                            Text(routeMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (roadRoute != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    onClick = {
+                                        val fine = ContextCompat.checkSelfPermission(mapContext, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                        val coarse = ContextCompat.checkSelfPermission(mapContext, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                        if (!fine && !coarse) {
+                                            locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                            routeMessage = "Allow location access, then start navigation."
+                                        } else {
+                                            val location = runCatching { lastKnownDeviceLocation(mapContext) }.getOrNull()
+                                            if (location != null) {
+                                                val current = RouteCoordinate(location.latitude, location.longitude)
+                                                liveLocation = current
+                                                cameraTarget = MapPoint("Live location", location.latitude, location.longitude)
+                                                routeLoading = true
+                                                routeMessage = "Preparing navigation from your current location…"
+                                                mapScope.launch {
+                                                    routingClient.getDrivingRoute(current, RouteCoordinate(mapData.destination.lat, mapData.destination.lon)).fold(
+                                                        onSuccess = {
+                                                            roadRoute = it
+                                                            currentRouteStepIndex = 0
+                                                            isNavigating = true
+                                                            routeMessage = "Live navigation active"
+                                                        },
+                                                        onFailure = {
+                                                            routeMessage = "Could not start navigation: ${it.message ?: "routing unavailable"}"
+                                                        }
+                                                    )
+                                                    routeLoading = false
+                                                }
+                                            } else {
+                                                isNavigating = true
+                                                routeMessage = "Waiting for a GPS fix to start live navigation…"
+                                            }
+                                        }
+                                    },
+                                    enabled = !routeLoading && !isNavigating,
+                                    modifier = Modifier.weight(1f),
+                                    shape = CircleShape
+                                ) {
+                                    Text(if (routeLoading) "Preparing…" else "Start live navigation")
+                                }
+                                if (isNavigating) {
+                                    TextButton(onClick = {
+                                        isNavigating = false
+                                        routeMessage = "Navigation stopped"
+                                    }) { Text("Stop") }
+                                }
+                            }
+                            if (isNavigating) {
+                                val nextStep = roadRoute!!.steps.getOrNull(currentRouteStepIndex)
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = MaterialTheme.shapes.large,
+                                    color = ext.surfaceContainer
+                                ) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("LIVE NAVIGATION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                        Text(nextStep?.instruction ?: "Continue to your destination", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            liveLocation?.let { "GPS active · ${"%.5f".format(it.latitude)}, ${"%.5f".format(it.longitude)}" } ?: "Waiting for GPS location…",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text("Route monitoring is active. A new route is requested if you move more than 80 m away.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.large,
+                                color = ext.surfaceContainer
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        "${roadRoute!!.distanceLabel} · ${roadRoute!!.durationLabel}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        "Driving estimate · route supplied by OSRM-compatible routing",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    roadRoute!!.steps.forEachIndexed { index, routeStep ->
+                                        val distance = if (routeStep.distanceMeters >= 1000) "%.1f km".format(routeStep.distanceMeters / 1000.0) else "${routeStep.distanceMeters.toInt()} m"
+                                        Text("${index + 1}. ${routeStep.instruction} · $distance", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1153,16 +1450,15 @@ fun CanvasArtifactDrawer(
                                 .clip(MaterialTheme.shapes.large)
                         ) {
                             if (mode == "3d") {
-                                Aurora3DGlobeCanvas(
-                                    modifier = Modifier.fillMaxSize(),
-                                    cities = listOf(
-                                        GlobeCityPin(mapData.origin.name, mapData.origin.lat, mapData.origin.lon, AuroraColors.OrbCyan),
-                                        GlobeCityPin(mapData.destination.name, mapData.destination.lat, mapData.destination.lon, AuroraColors.OrbEmerald)
-                                    ),
-                                    routeArc = mapData.origin to mapData.destination
+                                AuroraCesiumGlobeView(
+                                    mapData = mapData,
+                                    cameraTarget = cameraTarget,
+                                    roadRoute = roadRoute?.geometry,
+                                    liveLocation = liveLocation,
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             } else {
-                                AuroraGoogleMapViewport(mapData = mapData, activeStepId = stepId, tilted = mode == "tilted", modifier = Modifier.fillMaxSize())
+                                AuroraOpenMapViewport(mapData = mapData, activeStepId = stepId, tilted = mode == "tilted", cameraTarget = cameraTarget, roadRoute = roadRoute?.geometry, liveLocation = liveLocation, modifier = Modifier.fillMaxSize())
                             }
                         }
                         mapData.steps.forEach { step ->
@@ -1211,5 +1507,26 @@ fun CanvasArtifactDrawer(
                 }
             }
         }
+    }
+}
+
+
+ 
+private fun distanceBetweenMeters(first: RouteCoordinate, second: RouteCoordinate): Double {
+    val results = FloatArray(1)
+    Location.distanceBetween(first.latitude, first.longitude, second.latitude, second.longitude, results)
+    return results[0].toDouble()
+}
+
+private fun distanceToRouteMeters(point: RouteCoordinate, route: List<RouteCoordinate>): Double {
+    if (route.isEmpty()) return Double.MAX_VALUE
+    return route.minOf { distanceBetweenMeters(point, it) }
+}
+
+private fun lastKnownDeviceLocation(context: android.content.Context): android.location.Location? {
+    val manager = context.getSystemService(android.content.Context.LOCATION_SERVICE) as? LocationManager ?: return null
+    val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+    return providers.firstNotNullOfOrNull { provider ->
+        runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
     }
 }
