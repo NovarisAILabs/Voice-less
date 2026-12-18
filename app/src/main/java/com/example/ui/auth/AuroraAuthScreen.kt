@@ -51,6 +51,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.example.BuildConfig
 import com.example.R
 import com.example.ui.theme.LocalAuroraColors
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -73,6 +74,26 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 private const val TAG = "Auth"
+
+/**
+ * Google Sign-In needs the OAuth Web client ID (not the Android client ID).
+ * Prefer the Secrets Gradle Plugin BuildConfig value; retain Firebase-generated
+ * resources as a backwards-compatible fallback for projects with google-services.json.
+ */
+private fun googleWebClientId(context: Context): String? {
+    val configured = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
+    if (configured.isNotEmpty()) return configured
+
+    val resourceId = context.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        context.packageName
+    )
+    return resourceId.takeIf { it != 0 }
+        ?.let(context::getString)
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+}
 
 internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -103,9 +124,7 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = googleWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -148,10 +167,8 @@ fun onGoogleSignInClicked(
         onAuthError("Unable to launch Google Sign-In without an Activity context")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+    val clientId = googleWebClientId(context) ?: run {
+        onAuthError("Google Sign-In is not configured. Add GOOGLE_WEB_CLIENT_ID to the root .env file.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
