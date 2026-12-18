@@ -57,7 +57,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y espeak-ng
-          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.2"
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.9.1+cpu"
           python -m pip install "safetensors>=0.4.3" "numpy>=1.26"
           python -m pip install --no-deps -e tools/kokoro-weight-lab
           python -m pip install "kokoro>=0.9.4" soundfile
