@@ -16,7 +16,7 @@ dependencies = [
 test = ["pytest>=8.0", "numpy>=1.26"]
 
 [project.scripts]
-kokoro-weight-lab = "kokoro_weight_lab.cli:main"
+kokoro-weight-lab = "kokoro_weight_lab.cli:main"\nkokoro-voice-sweep = "kokoro_weight_lab.embedding_sweep:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
