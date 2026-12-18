@@ -1,0 +1,2 @@
+# Optional dependency for the streaming corpus importer; install only in a cloud runner.
+datasets[audio]>=3.3
