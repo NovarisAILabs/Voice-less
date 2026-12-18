@@ -30,7 +30,7 @@ def extract_waveform_and_sr(audio_obj):
         except (TypeError, ValueError):
             sr = 0
         if sr <= 0:
-            raise ValueError("Decoded audio is missing a valid positive sampling_rate")
+            raise ValueError("Decoded audio is missing a valid positive sample_rate")
         return audio_obj["array"], sr
     raise TypeError(f"Unsupported audio payload type: {type(audio_obj).__name__}")
 
