@@ -159,7 +159,7 @@ class WikimediaPhotoHydrator(
             out.append("src=\"").append(finalSrc).append("\" ")
             out.append("loading=\"lazy\" referrerpolicy=\"no-referrer\" ")
             out.append("onclick=\"openLightbox(this.src, this.getAttribute('alt') || '')\" ")
-            out.append("onerror=\"this.onerror=null;this.src='").append(fallbackDataUri).append("';\" ")
+            out.append("onerror=\"this.onerror=null;var tile=this.closest(\'[data-photo-tile],figure,.chatgpt-stack-badge-wrap\');if(tile){tile.remove();}else{this.remove();}\" ")
             out.append("/>")
             cursor = match.range.last + 1
         }
