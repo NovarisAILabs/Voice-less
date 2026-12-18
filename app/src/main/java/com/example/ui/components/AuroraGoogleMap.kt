@@ -43,12 +43,14 @@ fun AuroraOpenMapViewport(
     isSimulating: Boolean = false,
     cameraTarget: MapPoint? = null,
     roadRoute: List<RouteCoordinate>? = null,
+    liveLocation: RouteCoordinate? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val latestMapData by rememberUpdatedState(mapData)
     val latestCameraTarget by rememberUpdatedState(cameraTarget)
     val latestRoadRoute by rememberUpdatedState(roadRoute)
+    val latestLiveLocation by rememberUpdatedState(liveLocation)
     val latestTilted by rememberUpdatedState(tilted)
     remember { MapLibre.getInstance(context.applicationContext) }
     val mapRef = remember { arrayOfNulls<MapLibreMap>(1) }
@@ -79,7 +81,7 @@ fun AuroraOpenMapViewport(
                     map.setStyle(org.maplibre.android.maps.Style.Builder().fromUri(OPENFREEMAP_STYLE)) { style ->
                         // Read the latest Compose state when the asynchronous style finishes loading.
                         style.addSource(GeoJsonSource(ROUTE_SOURCE_ID, routeFeatures(latestMapData, latestRoadRoute)))
-                        style.addSource(GeoJsonSource(POINTS_SOURCE_ID, pointFeatures(latestMapData)))
+                        style.addSource(GeoJsonSource(POINTS_SOURCE_ID, pointFeatures(latestMapData, latestLiveLocation)))
                         style.addLayer(LineLayer("aurora-route-line", ROUTE_SOURCE_ID).withProperties(
                             lineColor("#477BFF"), lineWidth(4f)
                         ))
@@ -123,11 +125,12 @@ private fun routeFeatures(data: SpatialMapData, roadRoute: List<RouteCoordinate>
     return FeatureCollection.fromFeatures(arrayOf(Feature.fromGeometry(LineString.fromLngLats(coords))))
 }
 
-private fun pointFeatures(data: SpatialMapData): FeatureCollection =
-    FeatureCollection.fromFeatures(arrayOf(
-        Feature.fromGeometry(Point.fromLngLat(data.origin.lon, data.origin.lat)),
-        Feature.fromGeometry(Point.fromLngLat(data.destination.lon, data.destination.lat))
-    ))
+private fun pointFeatures(data: SpatialMapData, liveLocation: RouteCoordinate?): FeatureCollection =
+    FeatureCollection.fromFeatures(buildList {
+        add(Feature.fromGeometry(Point.fromLngLat(data.origin.lon, data.origin.lat)))
+        add(Feature.fromGeometry(Point.fromLngLat(data.destination.lon, data.destination.lat)))
+        liveLocation?.let { add(Feature.fromGeometry(Point.fromLngLat(it.longitude, it.latitude))) }
+    }.toTypedArray())
 
 private fun applyMapPitch(map: MapLibreMap, tilted: Boolean) {
     val current = map.cameraPosition
