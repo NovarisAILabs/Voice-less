@@ -1866,7 +1866,7 @@ class FirebaseAuroraAiRepository(
         } catch (firebaseFailure: Exception) {
             Log.w(TAG, "Firebase Gemini routes unavailable; trying authenticated provider gateway.", firebaseFailure)
             val remoteText = com.example.data.gateway.VoicelessGatewayClient.generateText(
-                CHAT_SYSTEM_INSTRUCTION,
+                CHAT_SYSTEM_INSTRUCTION + "\n\nThis is a text-only provider failover. Do not claim you invoked Android tools, scheduled reminders, changed settings, searched live websites, or performed any action. Direct user-requested phone actions are handled separately by the app.",
                 prompt
             )
             onAccumulated(remoteText)
