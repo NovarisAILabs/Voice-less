@@ -218,7 +218,7 @@ html,body,#cesiumContainer{width:100%;height:100%;margin:0;padding:0;overflow:hi
  const destination=$destination;
  const target=$target;
  const route=$route;
- const ionToken=$ionToken;
+ const ionToken=${ionTokenJson};
  const error=document.getElementById('error');
  const status=document.getElementById('dataStatus');
  const satelliteButton=document.getElementById('satellite');
@@ -243,7 +243,6 @@ html,body,#cesiumContainer{width:100%;height:100%;margin:0;padding:0;overflow:hi
    }));
    let satelliteLayer=null;
    let buildings=null;
-   let satelliteAvailable=false;
    let buildingsAvailable=false;
    const setImagery=(useSatellite)=>{
      const showSatellite=!!(useSatellite && satelliteLayer);
@@ -276,7 +275,6 @@ html,body,#cesiumContainer{width:100%;height:100%;margin:0;padding:0;overflow:hi
      try{
        const provider=await Cesium.IonImageryProvider.fromAssetId(3954);
        satelliteLayer=viewer.imageryLayers.addImageryProvider(provider);
-       satelliteAvailable=true;
        setImagery(true);
      }catch(imageryError){
        console.warn('Sentinel-2 imagery unavailable; retaining OSM map',imageryError);
