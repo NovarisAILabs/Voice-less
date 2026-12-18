@@ -1097,7 +1097,12 @@ class FirebaseAuroraAiRepository(
                 )
             }
 
-            val finalExtracted = extractAuroraWidget(outcome.text)
+            val normalizedResponse = VeraCore.fromMarkdown(outcome.text, selectedProviderId)
+            val canonicalMarkdown = normalizedResponse.segments
+                .firstOrNull { it.kind == VeraCore.Kind.TEXT }
+                ?.payload?.get("markdown")
+                .orEmpty()
+            val finalExtracted = extractAuroraWidget(canonicalMarkdown)
             val cleanFinalMarkdown = finalExtracted.displayMarkdown.ifBlank {
                 if (finalExtracted.widgetHtml != null) "Here is an interactive visual breakdown:" else outcome.text
             }
