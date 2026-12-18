@@ -81,6 +81,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import com.example.data.ai.VeraGenerativeBlockAdapter
 import com.example.domain.model.CanvasArtifact
 import com.example.domain.model.FlashcardItem
 import com.example.domain.model.FlowCardItem
@@ -100,34 +103,56 @@ fun GenerativeBlockView(
     onExecuteDeviceAction: (String, String) -> Unit = { _, _ -> },
     onRefreshLiveCards: () -> Unit = {}
 ) {
-    when (block) {
-        is GenerativeBlock.SpatialMap -> SpatialMapCard(block, onOpenArtifact)
-        is GenerativeBlock.FlowCardsAndTable -> FlowCardsAndTableCard(block, onOpenArtifact, onFollowUpPrompt)
-        is GenerativeBlock.Flashcards -> FlashcardsDeckCard(block, onSpeakText)
-        is GenerativeBlock.ChartAndTable -> ChartAndTableCard(block)
-        is GenerativeBlock.SlidesPreview -> SlidesPreviewCard(block, onOpenArtifact)
-        is GenerativeBlock.VisualConcepts -> VisualConceptsCard(block, onOpenArtifact)
-        is GenerativeBlock.LiveCards -> {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = block.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                block.cards.forEach { card ->
-                    DynamicLiveCardItem(
-                        card = card,
-                        telemetry = telemetry,
-                        focusSecondsRemaining = card.timerSeconds,
-                        onExecuteAction = onExecuteDeviceAction,
-                        onRefresh = onRefreshLiveCards,
-                        onHandoff = onFollowUpPrompt,
-                        darkGlassStyle = false
-                    )
-                }
+    // VERA now receives the same structured block that the native Compose renderer displays.
+    // This keeps the provider-neutral response model and the accessibility tree in sync.
+    val veraResponse = remember(block) { VeraGenerativeBlockAdapter.toResponse(block) }
+    val veraDescription = remember(veraResponse) {
+        veraResponse.segments.joinToString("; ") { segment ->
+            when (segment.kind) {
+                com.example.data.ai.VeraCore.Kind.MAP -> "interactive map"
+                com.example.data.ai.VeraCore.Kind.CHART -> "data chart"
+                com.example.data.ai.VeraCore.Kind.TABLE -> "data table"
+                com.example.data.ai.VeraCore.Kind.GALLERY -> "visual concepts gallery"
+                com.example.data.ai.VeraCore.Kind.DOCUMENT -> "slide document"
+                com.example.data.ai.VeraCore.Kind.INTERACTIVE -> segment.payload["type"]?.replace('-', ' ') ?: "interactive content"
+                else -> "visual content"
             }
         }
-        is GenerativeBlock.AutonomousWidget -> AuroraWidgetSandboxCard(block)
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "AURORA visual response: $veraDescription" }
+    ) {
+        when (block) {
+            is GenerativeBlock.SpatialMap -> SpatialMapCard(block, onOpenArtifact)
+            is GenerativeBlock.FlowCardsAndTable -> FlowCardsAndTableCard(block, onOpenArtifact, onFollowUpPrompt)
+            is GenerativeBlock.Flashcards -> FlashcardsDeckCard(block, onSpeakText)
+            is GenerativeBlock.ChartAndTable -> ChartAndTableCard(block)
+            is GenerativeBlock.SlidesPreview -> SlidesPreviewCard(block, onOpenArtifact)
+            is GenerativeBlock.VisualConcepts -> VisualConceptsCard(block, onOpenArtifact)
+            is GenerativeBlock.LiveCards -> {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = block.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    block.cards.forEach { card ->
+                        DynamicLiveCardItem(
+                            card = card,
+                            telemetry = telemetry,
+                            focusSecondsRemaining = card.timerSeconds,
+                            onExecuteAction = onExecuteDeviceAction,
+                            onRefresh = onRefreshLiveCards,
+                            onHandoff = onFollowUpPrompt,
+                            darkGlassStyle = false
+                        )
+                    }
+                }
+            }
+            is GenerativeBlock.AutonomousWidget -> AuroraWidgetSandboxCard(block)
+        }
     }
 }
 
