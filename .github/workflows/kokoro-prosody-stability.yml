@@ -18,6 +18,7 @@ on:
       - feat/kokoro-training-free-weight-lab
     paths:
       - ".github/workflows/kokoro-prosody-stability.yml"
+      - "tools/kokoro-weight-lab/src/kokoro_weight_lab/listening_refinement.py"
 
 permissions:
   contents: read
