@@ -87,6 +87,13 @@ internal object VisualResponsePolicy {
             $imageRule
             $mapRule
             $verbosity
+            Visual design system:
+            - Use a restrained, theme-aware palette: readable foreground, muted secondary text, one accent for links and meaningful emphasis. Respect the app's light/dark theme; never hardcode a light-only or dark-only surface.
+            - Establish typography hierarchy with a clear subject title, smaller section headings, readable body copy, and compact metadata. Keep line lengths comfortable and avoid oversized all-caps labels.
+            - Use spacing and weight before adding borders or background panels. Keep ordinary prose unboxed; reserve surfaces for genuinely interactive or grouped content.
+            - Make controls visibly tappable with clear labels, adequate touch targets, keyboard focus states where applicable, and a clear pressed/expanded state.
+            - Use real interactions only: gallery navigation, map expansion, source links, copy controls, and follow-up actions. Never imply a control works unless the app provides its handler.
+            - Keep animations subtle and short; respect reduced-motion preferences. Preserve responsive layouts on narrow phone screens.
             Quality gates:
             - Answer the actual question first; visuals support the answer and never replace essential explanation.
             - Do not repeat the prompt, pad the reply, or force a visual component.
