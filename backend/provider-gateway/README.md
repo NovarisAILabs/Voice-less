@@ -6,7 +6,7 @@ Cloudflare Worker gateway for **Voiceless main**. It keeps provider credentials 
 
 - `GET /health` — non-secret health and provider capability summary.
 - `POST /v1/chat` — tries Gemini, Groq, Cloudflare Workers AI, then OpenRouter. It records attempted providers in the response and returns the provider that answered.
-- `POST /v1/tts` — proxies the documented anonymous TTS.ai Kokoro streaming endpoint (500 characters/request). The existing on-device Kokoro engine remains the offline fallback.
+- `POST /v1/tts` — proxies TTS.ai's anonymous Kokoro MP3 endpoint (up to 500 characters/request, within its daily free allowance). The existing on-device Kokoro engine remains the preferred voice path; cloud is a short-utterance fallback.
 
 Chat request:
 
@@ -42,7 +42,7 @@ Cloudflare Workers AI is bound through the `AI` binding. Set `FIREBASE_PROJECT_I
 - A provider quota/rate-limit, outage, timeout, missing key, or auth/config error causes the next provider to be tried.
 - Provider/model quotas change. Do not hardcode assumed request counts.
 - Keep a hard $0 budget: do not attach a payment method or enable paid model routing for this gateway.
-- The TTS.ai anonymous free endpoint currently documents a 500-character request limit and daily stream cap. Treat it as an optional convenience, not guaranteed uptime. Local Kokoro remains the reliable offline fallback.
+- TTS.ai's anonymous free endpoint documents up to 5,000 characters/day and 500 characters/request. Its free output is for personal, non-commercial use; treat it as optional and quota-limited. Local Kokoro remains the preferred offline voice.
 
 ## Deployment
 
