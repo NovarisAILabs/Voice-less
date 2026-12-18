@@ -400,16 +400,19 @@ fun buildSandboxedWidgetDocument(hydratedFragment: String, isDark: Boolean): Str
   }
   .chatgpt-more-badge {
     position: absolute;
-    inset: 0;
-    background: rgba(3, 7, 18, 0.55);
-    backdrop-filter: blur(2px);
+    right: 8px;
+    bottom: 8px;
+    background: rgba(3, 7, 18, 0.72);
+    backdrop-filter: blur(8px);
     color: #FFFFFF;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 15px;
-    font-weight: 600;
-    border-radius: 0 0 12px 0;
+    padding: 7px 11px;
+    font-size: 13px;
+    font-weight: 650;
+    border: 1px solid rgba(255,255,255,.18);
+    border-radius: 999px;
     cursor: pointer;
   }
   /* Dark mode minimap card */
@@ -428,6 +431,13 @@ fun buildSandboxedWidgetDocument(hydratedFragment: String, isDark: Boolean): Str
     background: #0f172a;
     z-index: 1;
   }
+  .aurora-minimap-card.expanded { position:fixed; inset:0; z-index:10000; margin:0; border-radius:0; background:#0b1220; }
+  .aurora-minimap-card.expanded #aurora-map-container { height:100dvh; min-height:100vh; }
+  .aurora-map-close { position:absolute; z-index:10002; top:max(14px,env(safe-area-inset-top)); right:14px; border:0; border-radius:999px; padding:10px 14px; color:#fff; background:rgba(15,23,42,.88); font-weight:650; }
+  #aurora-lightbox-prev,#aurora-lightbox-next { position:absolute; top:50%; transform:translateY(-50%); z-index:10001; width:42px; height:42px; border:0; border-radius:50%; color:white; background:rgba(255,255,255,.18); font-size:28px; }
+  #aurora-lightbox-prev { left:10px; }
+  #aurora-lightbox-next { right:10px; }
+  #aurora-lightbox-count { color:#cbd5e1; text-align:center; margin-top:8px; font-size:12px; }
   /* Mobile-first horizontal card rails and ranked bento photo layouts. */
   .aurora-card-rail { display:flex; gap:12px; overflow-x:auto; overscroll-behavior-x:contain; scroll-snap-type:x mandatory; padding:2px 16px 10px 0; margin-right:-16px; scrollbar-width:thin; -webkit-overflow-scrolling:touch; }
   .aurora-card-rail > * { flex:0 0 min(82vw,320px); min-width:240px; scroll-snap-align:start; }
@@ -552,8 +562,24 @@ $safeFragment
       L.marker([lat, lng]).addTo(map);
 
       window.expandMap = function() {
-        var gmapsUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(placeName + ' (' + lat + ',' + lng + ')');
-        window.open(gmapsUrl, '_blank');
+        var card = mapEl.closest('.aurora-minimap-card');
+        if (!card) return;
+        card.classList.add('expanded');
+        var close = card.querySelector('.aurora-map-close');
+        if (!close) {
+          close = document.createElement('button');
+          close.className = 'aurora-map-close';
+          close.type = 'button';
+          close.textContent = 'Close map';
+          close.setAttribute('aria-label', 'Close full-screen map');
+          close.onclick = function() {
+            card.classList.remove('expanded');
+            close.remove();
+            setTimeout(function(){ map.invalidateSize(); }, 120);
+          };
+          card.appendChild(close);
+        }
+        setTimeout(function(){ map.invalidateSize(); }, 180);
       };
     }
   });
