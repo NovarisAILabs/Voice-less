@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.BuildConfig
 import com.example.domain.model.MapPoint
 import com.example.domain.model.SpatialMapData
 import com.example.ui.theme.MonoTextStyle
@@ -34,8 +35,9 @@ import org.json.JSONObject
 
 /**
  * CesiumJS globe hosted in the existing native Maps workspace.
- * The imagery layer is OpenStreetMap raster cartography (not satellite imagery);
- * attribution is permanently visible in the globe UI.
+ * Uses Cesium ion's satellite imagery, world terrain and OSM 3D buildings when
+ * a public, read-only ion token is configured. Keeps OSM cartography as a
+ * no-token fallback; provider attribution remains visible in Cesium's credits.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -48,7 +50,7 @@ fun AuroraCesiumGlobeView(
     var failed by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val html = remember(mapData.origin, mapData.destination, mapData.routePolyline, cameraTarget) {
-        buildCesiumGlobeHtml(mapData, cameraTarget)
+        buildCesiumGlobeHtml(mapData, cameraTarget, BuildConfig.CESIUM_ION_TOKEN)
     }
 
     DisposableEffect(webViewRef) {
@@ -134,7 +136,7 @@ fun AuroraCesiumGlobeView(
             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
         ) {
             Text(
-                text = if (failed) "Cesium unavailable · check connection" else "CESIUM 3D · © OpenStreetMap contributors",
+                text = if (failed) "Cesium unavailable · check connection" else "CESIUM 3D · imagery and data credits in globe",
                 color = Color.White,
                 style = MonoTextStyle.copy(fontSize = 9.sp),
                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
@@ -143,7 +145,11 @@ fun AuroraCesiumGlobeView(
     }
 }
 
-private fun buildCesiumGlobeHtml(mapData: SpatialMapData, cameraTarget: MapPoint?): String {
+private fun buildCesiumGlobeHtml(
+    mapData: SpatialMapData,
+    cameraTarget: MapPoint?,
+    ionToken: String
+): String {
     val origin = JSONObject().apply {
         put("name", mapData.origin.name)
         put("lat", mapData.origin.lat)
@@ -159,6 +165,7 @@ private fun buildCesiumGlobeHtml(mapData: SpatialMapData, cameraTarget: MapPoint
         put("lat", point.lat)
         put("lon", point.lon)
     } } ?: JSONObject.NULL
+    val ionTokenJson = JSONObject.quote(ionToken.trim())
     val route = JSONArray().apply {
         val points = mapData.routePolyline
         if (points.size >= 2) {
@@ -185,14 +192,20 @@ html,body,#cesiumContainer{width:100%;height:100%;margin:0;padding:0;overflow:hi
 .cesium-viewer-bottom{bottom:5px!important;left:8px!important}
 .cesium-widget-credits{background:rgba(2,6,23,.72)!important;color:#e2e8f0!important;font:10px sans-serif!important}
 .cesium-viewer-toolbar,.cesium-viewer-animationContainer,.cesium-viewer-timelineContainer,.cesium-viewer-fullscreenContainer{display:none!important}
-#controls{position:absolute;z-index:5;right:12px;top:12px;display:flex;flex-direction:column;gap:7px}
-#controls button{border:1px solid #ffffff44;background:#08152ddd;color:#fff;border-radius:22px;width:38px;height:38px;font-size:19px}
+#controls{position:absolute;z-index:5;right:10px;top:10px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+#controls button{border:1px solid #ffffff44;background:#08152ddd;color:#fff;border-radius:18px;min-width:38px;min-height:36px;padding:0 10px;font-size:11px;font-weight:600}
+#controls button.active{background:#0e7490ee;border-color:#67e8f9}
+#dataStatus{position:absolute;z-index:5;left:10px;top:10px;max-width:65%;border:1px solid #ffffff33;background:#08152ddd;color:#e2e8f0;border-radius:12px;padding:7px 9px;font:10px sans-serif}
 #error{display:none;position:absolute;inset:0;z-index:8;background:#030814;color:#fff;font:14px sans-serif;align-items:center;justify-content:center;text-align:center;padding:24px}
 </style>
 </head>
 <body>
 <div id="cesiumContainer"></div>
+<div id="dataStatus">OPEN MAP · ELLIPSOID</div>
 <div id="controls">
+<button id="satellite" aria-label="Toggle satellite imagery">SATELLITE</button>
+<button id="cartography" aria-label="Toggle map cartography" class="active">MAP</button>
+<button id="buildings" aria-label="Toggle 3D buildings">BUILDINGS</button>
 <button id="zoomIn" aria-label="Zoom in">+</button>
 <button id="zoomOut" aria-label="Zoom out">−</button>
 <button id="home" aria-label="Frame route">⌖</button>
@@ -200,14 +213,20 @@ html,body,#cesiumContainer{width:100%;height:100%;margin:0;padding:0;overflow:hi
 <div id="error">The 3D globe could not load. Check your internet connection and try again.</div>
 <script src="https://cesium.com/downloads/cesiumjs/releases/1.127/Build/Cesium/Cesium.js"></script>
 <script>
-(function(){
+(async function(){
  const origin=$origin;
  const destination=$destination;
  const target=$target;
  const route=$route;
+ const ionToken=$ionToken;
  const error=document.getElementById('error');
+ const status=document.getElementById('dataStatus');
+ const satelliteButton=document.getElementById('satellite');
+ const mapButton=document.getElementById('cartography');
+ const buildingsButton=document.getElementById('buildings');
  if(!window.Cesium){error.style.display='flex';return;}
  try{
+   if(ionToken){Cesium.Ion.defaultAccessToken=ionToken;}
    const viewer=new Cesium.Viewer('cesiumContainer',{
      animation:false,timeline:false,geocoder:false,homeButton:false,
      sceneModePicker:false,baseLayerPicker:false,navigationHelpButton:false,
@@ -217,11 +236,74 @@ html,body,#cesiumContainer{width:100%;height:100%;margin:0;padding:0;overflow:hi
    viewer.scene.globe.enableLighting=true;
    viewer.scene.globe.showGroundAtmosphere=true;
    viewer.scene.globe.baseColor=Cesium.Color.fromCssColorString('#101d35');
-   viewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({
+   const mapLayer=viewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({
      url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
      maximumLevel:19,
      credit:'© OpenStreetMap contributors'
    }));
+   let satelliteLayer=null;
+   let buildings=null;
+   let satelliteAvailable=false;
+   let buildingsAvailable=false;
+   const setImagery=(useSatellite)=>{
+     const showSatellite=!!(useSatellite && satelliteLayer);
+     mapLayer.show=!showSatellite;
+     if(satelliteLayer)satelliteLayer.show=showSatellite;
+     satelliteButton.classList.toggle('active',showSatellite);
+     mapButton.classList.toggle('active',!showSatellite);
+     status.textContent=(showSatellite?'SENTINEL-2 SATELLITE':'OPENSTREETMAP CARTOGRAPHY')+
+       (buildingsAvailable && buildings.show?' · 3D BUILDINGS':'')+
+       (ionToken?' · CESIUM ION':' · ELLIPSOID');
+   };
+   const setBuildings=(show)=>{
+     if(buildings)buildings.show=!!show;
+     buildingsButton.classList.toggle('active',!!(buildings && buildings.show));
+     setImagery(!!(satelliteLayer && satelliteLayer.show));
+   };
+   satelliteButton.onclick=()=>setImagery(true);
+   mapButton.onclick=()=>setImagery(false);
+   buildingsButton.onclick=()=>setBuildings(!(buildings && buildings.show));
+   if(ionToken){
+     try{
+       viewer.terrainProvider=await Cesium.createWorldTerrainAsync({
+         requestWaterMask:true,
+         requestVertexNormals:true
+       });
+       status.textContent='WORLD TERRAIN LOADED · LOADING IMAGERY';
+     }catch(terrainError){
+       console.warn('Cesium World Terrain unavailable; retaining ellipsoid',terrainError);
+     }
+     try{
+       const provider=await Cesium.IonImageryProvider.fromAssetId(3954);
+       satelliteLayer=viewer.imageryLayers.addImageryProvider(provider);
+       satelliteAvailable=true;
+       setImagery(true);
+     }catch(imageryError){
+       console.warn('Sentinel-2 imagery unavailable; retaining OSM map',imageryError);
+       satelliteButton.disabled=true;
+       satelliteButton.title='Satellite imagery requires Sentinel-2 access in the configured Cesium ion account';
+       setImagery(false);
+     }
+     try{
+       buildings=await Cesium.createOsmBuildingsAsync({
+         maximumScreenSpaceError:16
+       });
+       viewer.scene.primitives.add(buildings);
+       buildingsAvailable=true;
+       buildingsButton.disabled=false;
+       setBuildings(true);
+     }catch(buildingError){
+       console.warn('OSM 3D buildings unavailable',buildingError);
+       buildingsButton.disabled=true;
+       buildingsButton.title='3D buildings are unavailable for this ion token or connection';
+     }
+   }else{
+     satelliteButton.disabled=true;
+     buildingsButton.disabled=true;
+     satelliteButton.title='Configure CESIUM_ION_TOKEN to enable satellite imagery';
+     buildingsButton.title='Configure CESIUM_ION_TOKEN to enable 3D buildings';
+     setImagery(false);
+   }
    viewer.entities.add({name:origin.name,position:Cesium.Cartesian3.fromDegrees(origin.lon,origin.lat),point:{pixelSize:11,color:Cesium.Color.fromCssColorString('#38bdf8'),outlineColor:Cesium.Color.WHITE,outlineWidth:2},label:{text:origin.name,font:'12px sans-serif',fillColor:Cesium.Color.WHITE,showBackground:true,backgroundColor:Cesium.Color.fromCssColorString('#071426').withAlpha(.8),pixelOffset:new Cesium.Cartesian2(0,-18)}});
    viewer.entities.add({name:destination.name,position:Cesium.Cartesian3.fromDegrees(destination.lon,destination.lat),point:{pixelSize:11,color:Cesium.Color.fromCssColorString('#34d399'),outlineColor:Cesium.Color.WHITE,outlineWidth:2},label:{text:destination.name,font:'12px sans-serif',fillColor:Cesium.Color.WHITE,showBackground:true,backgroundColor:Cesium.Color.fromCssColorString('#071426').withAlpha(.8),pixelOffset:new Cesium.Cartesian2(0,-18)}});
    const coordinates=[];
