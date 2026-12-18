@@ -43,9 +43,9 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.automirrored.filled.ViewSidebar
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.UnfoldMore
-import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -235,7 +235,7 @@ fun AuroraTopHeader(
                             onClick = onToggleCanvas,
                             modifier = Modifier.testTag("toggle_canvas_button")
                         ) {
-                            Icon(Icons.Default.ViewSidebar, contentDescription = "Toggle Canvas Drawer", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.AutoMirrored.Filled.ViewSidebar, contentDescription = "Toggle Canvas Drawer", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
 

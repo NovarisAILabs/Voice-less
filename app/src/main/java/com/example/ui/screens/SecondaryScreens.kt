@@ -15,6 +15,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,11 +32,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -53,6 +61,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -63,6 +72,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.testTag
+import com.example.data.engines.KokoroInstallPhase
+import com.example.data.engines.KokoroVoiceStatus
+import java.util.Locale
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +102,7 @@ import com.example.ui.components.AuroraAccessibilityMenu
 import com.example.ui.theme.LocalAuroraColors
 import com.example.ui.theme.MonoTextStyle
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExploreScreen(
     templates: List<ExploreTemplate>,
@@ -110,6 +124,11 @@ fun ExploreScreen(
         }
     }
 
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -119,7 +138,7 @@ fun ExploreScreen(
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Explore AURORA", style = MaterialTheme.typography.headlineLarge)
+            Text("Explore AURORA", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
             Text(
                 "Launch multi-model workflows, interactive study decks, financial charts, and split-screen canvas templates in one tap.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -166,6 +185,7 @@ fun ExploreScreen(
             Surface(
                 shape = MaterialTheme.shapes.large,
                 color = ext.surfaceHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -184,7 +204,7 @@ fun ExploreScreen(
                     ) {
                         Icon(Icons.Default.Public, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                         Column {
-                            Text("Search Live Web for \"${searchQuery.trim()}\"", style = MaterialTheme.typography.titleMedium)
+                            Text("Search Live Web for \"${searchQuery.trim()}\"", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text("Run DuckDuckGo & Wikipedia lookup grounded by Gemini 4", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -193,13 +213,14 @@ fun ExploreScreen(
             }
         }
 
-        Text("Featured smart templates", style = MaterialTheme.typography.headlineMedium)
+        Text("Featured smart templates", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
 
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             filtered.forEach { template ->
                 Surface(
                     shape = MaterialTheme.shapes.large,
                     color = ext.surfaceContainer,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
@@ -238,12 +259,13 @@ fun ExploreScreen(
             }
         }
 
-        Text("Trending workflows", style = MaterialTheme.typography.headlineMedium)
+        Text("Trending workflows", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             trending.forEach { wf ->
                 Surface(
                     shape = MaterialTheme.shapes.medium,
                     color = ext.surfaceLow,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -256,7 +278,7 @@ fun ExploreScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(wf.title, style = MaterialTheme.typography.bodyMedium)
+                            Text(wf.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text(wf.tag, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
                         Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
@@ -265,8 +287,10 @@ fun ExploreScreen(
             }
         }
     }
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PluginsScreen(
     plugins: List<PluginItem>,
@@ -297,6 +321,11 @@ fun PluginsScreen(
         }
     }
 
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -310,9 +339,12 @@ fun PluginsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Plugins & Tools", style = MaterialTheme.typography.headlineLarge)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("Plugins & Tools", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
                     Surface(shape = CircleShape, color = ext.successContainer) {
                         Text(
                             text = "$enabledCount Active",
@@ -376,6 +408,7 @@ fun PluginsScreen(
                 Surface(
                     shape = MaterialTheme.shapes.large,
                     color = ext.surfaceContainer,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
@@ -424,13 +457,17 @@ fun PluginsScreen(
             }
         }
     }
+    }
 
     if (showMcpDialog) {
         var name by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = onCloseMcpDialog,
-            title = { Text("Add Custom MCP / API", style = MaterialTheme.typography.headlineMedium) },
+            containerColor = ext.surfaceHigh,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
+            title = { Text("Add Custom MCP / API", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
@@ -466,6 +503,7 @@ fun PluginsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: UserSettings,
@@ -497,7 +535,11 @@ fun SettingsScreen(
     userEmail: String = "",
     isGuest: Boolean = false,
     onSignOut: () -> Unit = {},
-    onGuestSignIn: () -> Unit = {}
+    onGuestSignIn: () -> Unit = {},
+    kokoroStatus: KokoroVoiceStatus = KokoroVoiceStatus(),
+    onDownloadKokoroVoice: () -> Unit = {},
+    onRemoveKokoroVoice: () -> Unit = {},
+    onTestNeuralVoice: () -> Unit = {}
 ) {
     val ext = LocalAuroraColors.current
     val clipboard = LocalClipboardManager.current
@@ -527,6 +569,11 @@ fun SettingsScreen(
             .getOrNull() ?: "Device default alarm"
     }
 
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -535,7 +582,7 @@ fun SettingsScreen(
             .padding(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineLarge)
+        Text("Settings", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
         Text(
             "Configure appearance, Intelligence Router providers, Android Assistant overlay, Accessibility controls, and workspace data.",
             style = MaterialTheme.typography.bodyMedium,
@@ -575,6 +622,7 @@ fun SettingsScreen(
         Surface(
             shape = MaterialTheme.shapes.large,
             color = ext.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Column(
@@ -583,8 +631,8 @@ fun SettingsScreen(
             ) {
                 when (activeTab) {
                     "general" -> {
-                        Text("General & Appearance", style = MaterialTheme.typography.headlineMedium)
-                        Text("Theme Mode", style = MaterialTheme.typography.labelLarge)
+                        Text("General & Appearance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Theme Mode", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -605,13 +653,20 @@ fun SettingsScreen(
                                         .padding(vertical = 8.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(label, style = MaterialTheme.typography.labelLarge)
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
 
-                        Text("Default Response Style", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Default Response Style", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             listOf("concise" to "Concise", "balanced" to "Balanced", "detailed" to "Detailed").forEach { (key, label) ->
                                 val selected = settings.responseStyle == key
                                 Surface(
@@ -652,8 +707,11 @@ fun SettingsScreen(
                     }
 
                     "router" -> {
-                        Text("Intelligence Router & Providers", style = MaterialTheme.typography.headlineMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        Text("Intelligence Router & Providers", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             listOf("smart" to "Auto-Route Smart", "latency" to "Fastest Latency", "reasoning" to "Deep Reasoning").forEach { (key, label) ->
                                 val selected = settings.routingStrategy == key
                                 Surface(
@@ -679,6 +737,7 @@ fun SettingsScreen(
                             Surface(
                                 shape = MaterialTheme.shapes.medium,
                                 color = ext.surfaceLow,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Row(
@@ -689,7 +748,7 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(provider.label, style = MaterialTheme.typography.titleMedium)
+                                        Text(provider.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                                         Text(provider.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -707,27 +766,247 @@ fun SettingsScreen(
                     }
 
                     "voice" -> {
-                        Text("Voice & Android Assistant Mode", style = MaterialTheme.typography.headlineMedium)
-                        Row(
+                        Text("Voice & Android Assistant Mode", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            listOf("Nova" to "Warm", "Orion" to "Deep", "Lyra" to "Bright", "Atlas" to "Neutral").forEach { (voice, tone) ->
-                                val selected = settings.selectedVoice == voice
-                                Surface(
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceLow,
-                                    border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(MaterialTheme.shapes.medium)
-                                        .clickable { onSetVoice(voice) }
-                                ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Text(voice, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                                        Text(tone, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            listOf("Nova" to "Warm · Bella", "Orion" to "Deep · Adam", "Lyra" to "Bright · Sky", "Atlas" to "Crisp · George")
+                                .chunked(2)
+                                .forEach { rowVoices ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        rowVoices.forEach { (voice, tone) ->
+                                            val selected = settings.selectedVoice == voice
+                                            Surface(
+                                                shape = MaterialTheme.shapes.medium,
+                                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceLow,
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                                border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(MaterialTheme.shapes.medium)
+                                                    .clickable { onSetVoice(voice) }
+                                                    .testTag("voice_chip_${voice.lowercase(Locale.ROOT)}")
+                                            ) {
+                                                Column(modifier = Modifier.padding(10.dp)) {
+                                                    Text(voice, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                                                    Text(tone, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
+                        }
+
+                        // Kokoro / Sherpa-ONNX Neural Voice Setup Card
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = ext.surfaceLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (kokoroStatus.isInstalled) ext.success.copy(alpha = 0.45f)
+                                else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("kokoro_voice_setup_card")
+                        ) {
+                            val formatMb: (Long) -> String = { bytes ->
+                                String.format(Locale.US, "%.0f MB", bytes / (1024.0 * 1024.0))
+                            }
+                            val statusLabel = when (kokoroStatus.phase) {
+                                KokoroInstallPhase.INSTALLED -> "Installed"
+                                KokoroInstallPhase.DOWNLOADING_ARCHIVE -> "Downloading"
+                                KokoroInstallPhase.EXTRACTING_MODEL -> "Extracting"
+                                KokoroInstallPhase.DOWNLOADING_LEXICON -> "Lexicon"
+                                KokoroInstallPhase.ERROR -> "Error"
+                                KokoroInstallPhase.NOT_INSTALLED -> "Not Installed"
+                            }
+                            val badgeColor = when (kokoroStatus.phase) {
+                                KokoroInstallPhase.INSTALLED -> ext.success
+                                KokoroInstallPhase.ERROR -> MaterialTheme.colorScheme.error
+                                KokoroInstallPhase.DOWNLOADING_ARCHIVE,
+                                KokoroInstallPhase.EXTRACTING_MODEL,
+                                KokoroInstallPhase.DOWNLOADING_LEXICON -> MaterialTheme.colorScheme.primary
+                                KokoroInstallPhase.NOT_INSTALLED -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.GraphicEq,
+                                            contentDescription = "Kokoro neural voice",
+                                            tint = badgeColor
+                                        )
+                                        Text(
+                                            text = "Neural Voice (Kokoro · Sherpa-ONNX)",
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = badgeColor.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.35f))
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = when {
+                                                    kokoroStatus.isInstalled -> Icons.Default.CheckCircle
+                                                    kokoroStatus.phase == KokoroInstallPhase.ERROR -> Icons.Default.ErrorOutline
+                                                    else -> Icons.Default.CloudDownload
+                                                },
+                                                contentDescription = null,
+                                                tint = badgeColor,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = statusLabel,
+                                                style = MonoTextStyle,
+                                                color = badgeColor
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = kokoroStatus.statusMessage,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+
+                                Text(
+                                    text = buildString {
+                                        append("Download: ~${formatMb(kokoroStatus.estimatedDownloadBytes)}")
+                                        append(" · Required free space: ~${formatMb(kokoroStatus.requiredFreeBytes)}")
+                                        if (kokoroStatus.availableFreeBytes > 0L) {
+                                            append(" · Available: ${formatMb(kokoroStatus.availableFreeBytes)}")
+                                        }
+                                        if (kokoroStatus.isInstalled && kokoroStatus.installedSizeBytes > 0L) {
+                                            append(" · On disk: ${formatMb(kokoroStatus.installedSizeBytes)}")
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                if (kokoroStatus.isBusy) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        LinearProgressIndicator(
+                                            progress = { kokoroStatus.progress.coerceIn(0f, 1f) },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("kokoro_progress_bar")
+                                        )
+                                        val pct = (kokoroStatus.progress * 100f).toInt().coerceIn(0, 100)
+                                        val detail = if (kokoroStatus.phase == KokoroInstallPhase.DOWNLOADING_ARCHIVE) {
+                                            "$pct% · ${formatMb(kokoroStatus.downloadedBytes)} / ${formatMb(kokoroStatus.totalBytes)}"
+                                        } else {
+                                            "$pct% · Finalizing offline voice files..."
+                                        }
+                                        Text(
+                                            text = detail,
+                                            style = MonoTextStyle,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+
+                                kokoroStatus.errorMessage?.let { err ->
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (!kokoroStatus.isInstalled) {
+                                        Button(
+                                            onClick = onDownloadKokoroVoice,
+                                            enabled = !kokoroStatus.isBusy,
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("kokoro_download_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.CloudDownload,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = when {
+                                                    kokoroStatus.isBusy -> "Setting up Neural Voice..."
+                                                    kokoroStatus.phase == KokoroInstallPhase.ERROR -> "Retry Download (~330 MB)"
+                                                    else -> "Download Neural Voice (~330 MB)"
+                                                },
+                                                style = MaterialTheme.typography.labelLarge
+                                            )
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = onTestNeuralVoice,
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("kokoro_test_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Test Voice", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                        OutlinedButton(
+                                            onClick = onRemoveKokoroVoice,
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("kokoro_remove_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.DeleteOutline,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Remove Model", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = "Kokoro runs offline for chat responses, Ambient Voice, and scheduled reminder calls. Android TextToSpeech is used strictly as a fallback when neural voice is unavailable.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
 
@@ -738,7 +1017,10 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 OutlinedButton(onClick = {
                                     val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
                                         putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
@@ -789,14 +1071,18 @@ fun SettingsScreen(
                         Surface(
                             shape = MaterialTheme.shapes.medium,
                             color = ext.surfaceLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Icon(Icons.Default.Smartphone, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Text("Android Default Assistant", style = MaterialTheme.typography.titleMedium)
+                                    Text("Android Default Assistant", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     Button(onClick = onLaunchOverlayTest, shape = CircleShape) {
                                         Text("Launch System Overlay", style = MaterialTheme.typography.labelSmall)
                                     }
@@ -833,7 +1119,10 @@ fun SettingsScreen(
                             Switch(checked = settings.savedMemoriesEnabled, onCheckedChange = onSetSavedMemories)
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             OutlinedButton(
                                 onClick = {
                                     val json = conversations.joinToString(",\n") { """{"id":"${it.id}","title":"${it.title}"}""" }
@@ -901,6 +1190,7 @@ fun SettingsScreen(
                 }
             }
         }
+    }
     }
 }
 

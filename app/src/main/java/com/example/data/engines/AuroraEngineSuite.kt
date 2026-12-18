@@ -107,7 +107,7 @@ class AuroraEngineSuite(
     private val device: DeviceActionController
 ) {
     private val appContext = context.applicationContext
-    private val kokoroVoice by lazy { AuroraKokoroVoiceEngine(appContext) }
+    private val kokoroVoice by lazy { AuroraKokoroVoiceEngine.getInstance(appContext) }
     private companion object {
         const val MAX_TEXT_DOCUMENT_BYTES = 4 * 1024 * 1024
         const val MAX_GENERATED_IMAGE_BYTES = 12 * 1024 * 1024

@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -116,7 +117,7 @@ import com.example.domain.model.ResearchInfo
 import com.example.domain.navigation.AuroraRoadRoute
 import com.example.domain.navigation.AuroraRoutingClient
 import com.example.domain.navigation.RouteCoordinate
-import com.example.ui.components.Aurora3DGlobeCanvas
+import com.example.ui.components.AuroraCesiumEarthView
 import com.example.ui.components.AuroraCesiumGlobeView
 import com.example.ui.components.AuroraOpenMapViewport
 import com.example.ui.components.GenerativeBlockView
@@ -177,7 +178,7 @@ fun ChatWorkspaceScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .background(if (ext.isDark) MaterialTheme.colorScheme.surface else Color.White)
+                .background(MaterialTheme.colorScheme.background)
         ) {
             Box(
                 modifier = Modifier
@@ -246,7 +247,8 @@ fun ChatWorkspaceScreen(
     if (isDrawerOpen && activeArtifact != null && !isWideScreen) {
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = ext.surfaceLow
+            color = ext.surfaceLow,
+            contentColor = MaterialTheme.colorScheme.onSurface
         ) {
             CanvasArtifactDrawer(
                 artifact = activeArtifact,
@@ -294,7 +296,11 @@ private fun WelcomeScreenContent(
             }
 
             Spacer(Modifier.height(14.dp))
-            Text("AURORA", style = MaterialTheme.typography.displayLarge)
+            Text(
+                text = "AURORA",
+                style = MaterialTheme.typography.displayLarge,
+                color = MaterialTheme.colorScheme.onBackground
+            )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "One intelligence platform. Multiple models. Connected tools.",
@@ -305,41 +311,46 @@ private fun WelcomeScreenContent(
             Spacer(Modifier.height(28.dp))
 
             val starters = listOf(
-                Triple("Call me now to remind me about the roadmap sync", "Simulate incoming voice reminder call", Icons.Default.Call to AuroraColors.OrbCyan),
+                Triple("Call me now to remind me about the roadmap sync", "Simulate incoming voice reminder call", Icons.Default.Call to MaterialTheme.colorScheme.tertiary),
                 Triple("Explore Earth in 3D & check local weather", "Launch Siri-style Orb Overlay", Icons.Default.Public to ext.success),
                 Triple("Navigate from Benin City to Lagos", "2D/3D Map Preview & AI directions", Icons.Default.Navigation to MaterialTheme.colorScheme.primary),
                 Triple("Create 5 flashcards on Human Anatomy", "Interactive 3D flip-card deck", Icons.Default.Layers to MaterialTheme.colorScheme.secondary)
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                starters.chunked(2).forEach { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        pair.forEach { (title, subtitle, iconPair) ->
-                            val isOverlayTrigger = title.startsWith("Explore Earth")
-                            Surface(
-                                shape = MaterialTheme.shapes.large,
-                                color = ext.surfaceLow,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag(if (isOverlayTrigger) "starter_overlay_earth" else "starter_card")
-                                    .clip(MaterialTheme.shapes.large)
-                                    .clickable {
-                                        if (isOverlayTrigger) onLaunchEarthOverlay() else onStarterPrompt(title)
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.Top
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val cols = if (maxWidth < 400.dp) 1 else 2
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    starters.chunked(cols).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            pair.forEach { (title, subtitle, iconPair) ->
+                                val isOverlayTrigger = title.startsWith("Explore Earth")
+                                Surface(
+                                    shape = MaterialTheme.shapes.large,
+                                    color = ext.surfaceLow,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag(if (isOverlayTrigger) "starter_overlay_earth" else "starter_card")
+                                        .clip(MaterialTheme.shapes.large)
+                                        .clickable {
+                                            if (isOverlayTrigger) onLaunchEarthOverlay() else onStarterPrompt(title)
+                                        }
                                 ) {
-                                    Icon(iconPair.first, contentDescription = null, tint = iconPair.second, modifier = Modifier.size(18.dp).padding(top = 2.dp))
-                                    Column {
-                                        Text(title, style = MaterialTheme.typography.bodyMedium)
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Icon(iconPair.first, contentDescription = null, tint = iconPair.second, modifier = Modifier.size(18.dp).padding(top = 2.dp))
+                                        Column {
+                                            Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                     }
                                 }
                             }
@@ -400,7 +411,8 @@ private fun MessageStreamList(
                                 bottomStart = 20.dp,
                                 bottomEnd = 6.dp
                             ),
-                            color = if (ext.isDark) Color(0xFF2B2E38) else ext.surfaceHigh,
+                            color = ext.surfaceHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.widthIn(max = 520.dp)
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {
@@ -418,7 +430,7 @@ private fun MessageStreamList(
                                         fontSize = 15.5.sp,
                                         lineHeight = 22.sp
                                     ),
-                                    color = if (ext.isDark) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -491,7 +503,7 @@ private fun MessageStreamList(
                             )
                         }
 
-                        // Hidden Function Call 3D Earth flyTo viewport (animates live while text streams!)
+                        // Hidden Function Call 3D Earth flyTo viewport (CesiumJS live flyTo while text streams!)
                         msg.flyTarget?.let { target ->
                             Box(
                                 modifier = Modifier
@@ -500,7 +512,7 @@ private fun MessageStreamList(
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(Color(0xFF040814))
                             ) {
-                                Aurora3DGlobeCanvas(
+                                AuroraCesiumEarthView(
                                     modifier = Modifier.fillMaxSize(),
                                     initialLonRad = (target.lng * Math.PI / 180.0).toFloat(),
                                     initialLatRad = (target.lat * Math.PI / 180.0).toFloat(),
@@ -513,13 +525,14 @@ private fun MessageStreamList(
                                             color = AuroraColors.OrbCyan
                                         )
                                     ),
-                                    autoRotate = target.zoom < 3.0
+                                    autoRotate = target.zoom < 3.0,
+                                    compactControls = true
                                 )
                                 Surface(
                                     shape = CircleShape,
                                     color = Color(0xCC020617),
                                     modifier = Modifier
-                                        .align(Alignment.TopStart)
+                                        .align(Alignment.BottomEnd)
                                         .padding(10.dp)
                                 ) {
                                     Row(
@@ -610,6 +623,8 @@ private fun MessageStreamList(
                                     Surface(
                                         shape = CircleShape,
                                         color = ext.surfaceContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
                                             .clip(CircleShape)
@@ -631,6 +646,7 @@ private fun MessageStreamList(
                                             Text(
                                                 text = "${src.domain}: ${src.title}",
                                                 style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -649,6 +665,8 @@ private fun MessageStreamList(
                                     Surface(
                                         shape = CircleShape,
                                         color = ext.surfaceLow,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
                                             .clip(CircleShape)
@@ -660,7 +678,7 @@ private fun MessageStreamList(
                                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
                                             Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
-                                            Text(q, style = MaterialTheme.typography.labelSmall)
+                                            Text(q, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
                                         }
                                     }
                                 }
@@ -802,6 +820,7 @@ private fun AnchoredComposerDock(
 
     Surface(
         color = ext.surfaceLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
@@ -823,6 +842,7 @@ private fun AnchoredComposerDock(
                         Surface(
                             shape = MaterialTheme.shapes.large,
                             color = ext.surfaceHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             shadowElevation = 8.dp,
                             modifier = Modifier.widthIn(max = 280.dp)
@@ -852,7 +872,7 @@ private fun AnchoredComposerDock(
                                     ) {
                                         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                         Column {
-                                            Text(cmd.trim(), style = MonoTextStyle)
+                                            Text(cmd.trim(), style = MonoTextStyle, color = MaterialTheme.colorScheme.onSurface)
                                             Text(desc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
@@ -865,6 +885,7 @@ private fun AnchoredComposerDock(
                     Surface(
                         shape = MaterialTheme.shapes.large,
                         color = ext.surfaceLowest,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -874,14 +895,23 @@ private fun AnchoredComposerDock(
                                     modifier = Modifier.padding(bottom = 6.dp)
                                 ) {
                                     attachedFiles.forEachIndexed { idx, file ->
-                                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                        ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 modifier = Modifier.padding(start = 10.dp, end = 2.dp)
                                             ) {
                                                 Text(file, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                                                 IconButton(onClick = { onRemoveAttachment(idx) }) {
-                                                    Icon(Icons.Default.Close, contentDescription = "Remove $file", modifier = Modifier.size(14.dp))
+                                                    Icon(
+                                                        Icons.Default.Close,
+                                                        contentDescription = "Remove $file",
+                                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
                                                 }
                                             }
                                         }
@@ -988,6 +1018,7 @@ private fun AnchoredComposerDock(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CanvasArtifactDrawer(
     artifact: CanvasArtifact,
@@ -1015,10 +1046,14 @@ fun CanvasArtifactDrawer(
             artifact.data.steps.joinToString("\n") { "${it.id}. ${it.title} (${it.distance})" }
     }
 
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = ext.surfaceLow,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ext.surfaceLow)
             .navigationBarsPadding()
     ) {
         Row(
@@ -1035,7 +1070,7 @@ fun CanvasArtifactDrawer(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.Default.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                Text(headerTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(headerTitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1054,7 +1089,11 @@ fun CanvasArtifactDrawer(
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Preview", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            "Preview",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (!showCodeTab) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     Box(
                         modifier = Modifier
@@ -1065,14 +1104,18 @@ fun CanvasArtifactDrawer(
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Code", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            "Code",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (showCodeTab) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
                 IconButton(onClick = { clipboard.setText(AnnotatedString(codeString)) }) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy artifact", modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy artifact", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
                 IconButton(onClick = onClose) {
-                    Icon(Icons.Default.Close, contentDescription = "Close canvas drawer", modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Close, contentDescription = "Close canvas drawer", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -1089,11 +1132,13 @@ fun CanvasArtifactDrawer(
             if (showCodeTab) {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
-                    color = ext.surfaceLowest
+                    color = ext.surfaceLowest,
+                    contentColor = MaterialTheme.colorScheme.onSurface
                 ) {
                     Text(
                         text = codeString,
                         style = MonoTextStyle,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(16.dp)
                     )
                 }
@@ -1103,14 +1148,15 @@ fun CanvasArtifactDrawer(
                         artifact.slides.forEach { slide ->
                             Surface(
                                 shape = MaterialTheme.shapes.large,
-                                color = ext.surfaceLowest
+                                color = ext.surfaceLowest,
+                                contentColor = MaterialTheme.colorScheme.onSurface
                             ) {
                                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text("SLIDE ${slide.num}", style = MonoTextStyle.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.primary)
-                                    Text(slide.title, style = MaterialTheme.typography.headlineMedium)
+                                    Text(slide.title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                                     Text(slide.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     slide.bullets.forEach { bullet ->
-                                        Text("• $bullet", style = MaterialTheme.typography.bodyMedium)
+                                        Text("• $bullet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                                     }
                                 }
                             }
@@ -1118,27 +1164,28 @@ fun CanvasArtifactDrawer(
                     }
                     is CanvasArtifact.FlowCardDetail -> {
                         val item = artifact.item
-                        Text(item.title, style = MaterialTheme.typography.headlineMedium)
+                        Text(item.title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Surface(shape = CircleShape, color = ext.surfaceHigh) {
-                                Text(item.source, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                            Surface(shape = CircleShape, color = ext.surfaceHigh, contentColor = MaterialTheme.colorScheme.onSurface) {
+                                Text(item.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                             }
                             if (item.price.isNotEmpty()) {
                                 Text(item.price, style = MonoTextStyle, color = MaterialTheme.colorScheme.primary)
                             }
                             Text(item.rating, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(item.snippet, style = MaterialTheme.typography.bodyLarge)
+                        Text(item.snippet, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                         Surface(
                             shape = MaterialTheme.shapes.large,
-                            color = ext.surfaceContainer
+                            color = ext.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurface
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("KEY SPECIFICATIONS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 item.specs.forEach { spec ->
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ext.success, modifier = Modifier.size(16.dp))
-                                        Text(spec, style = MaterialTheme.typography.bodyMedium)
+                                        Text(spec, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                                     }
                                 }
                             }
@@ -1259,7 +1306,10 @@ fun CanvasArtifactDrawer(
                                 }
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             listOf("3d" to "3D Globe", "2d" to "2D Map", "tilted" to "3D Tilted").forEach { (k, lbl) ->
                                 Surface(
                                     shape = CircleShape,
@@ -1423,11 +1473,12 @@ fun CanvasArtifactDrawer(
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = MaterialTheme.shapes.large,
-                                    color = ext.surfaceContainer
+                                    color = ext.surfaceContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
                                 ) {
                                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text("LIVE NAVIGATION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                        Text(nextStep?.instruction ?: "Continue to your destination", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        Text(nextStep?.instruction ?: "Continue to your destination", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                                         Text(
                                             liveLocation?.let { "GPS active · ${"%.5f".format(it.latitude)}, ${"%.5f".format(it.longitude)}" } ?: "Waiting for GPS location…",
                                             style = MaterialTheme.typography.labelSmall,
@@ -1440,7 +1491,8 @@ fun CanvasArtifactDrawer(
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = MaterialTheme.shapes.large,
-                                color = ext.surfaceContainer
+                                color = ext.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
                             ) {
                                 Column(
                                     modifier = Modifier.padding(12.dp),
@@ -1449,7 +1501,8 @@ fun CanvasArtifactDrawer(
                                     Text(
                                         "${roadRoute!!.distanceLabel} · ${roadRoute!!.durationLabel}",
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         "Driving estimate · route supplied by OSRM-compatible routing",
@@ -1458,7 +1511,7 @@ fun CanvasArtifactDrawer(
                                     )
                                     roadRoute!!.steps.forEachIndexed { index, routeStep ->
                                         val distance = if (routeStep.distanceMeters >= 1000) "%.1f km".format(routeStep.distanceMeters / 1000.0) else "${routeStep.distanceMeters.toInt()} m"
-                                        Text("${index + 1}. ${routeStep.instruction} · $distance", style = MaterialTheme.typography.bodySmall)
+                                        Text("${index + 1}. ${routeStep.instruction} · $distance", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
                                     }
                                 }
                             }
@@ -1493,10 +1546,11 @@ fun CanvasArtifactDrawer(
                             Surface(
                                 shape = MaterialTheme.shapes.medium,
                                 color = if (stepId == step.id) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { stepId = step.id }
                             ) {
                                 Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("${step.id}. ${step.title}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                    Text("${step.id}. ${step.title}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                                     Text(step.distance, style = MonoTextStyle.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -1536,6 +1590,7 @@ fun CanvasArtifactDrawer(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -1546,7 +1601,9 @@ private fun ResearchTrailCard(info: ResearchInfo) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .clickable { expanded = !expanded },
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
         shape = RoundedCornerShape(14.dp)
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -1564,11 +1621,13 @@ private fun ResearchTrailCard(info: ResearchInfo) {
                     text = "Research trail · " + info.branchCount + " branches · " + info.subBranchCount + " follow-ups · " + info.sourceCount + " sources",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 Icon(
-                    if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = if (expanded) "Collapse research details" else "Expand research details"
+                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Collapse research details" else "Expand research details",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             AnimatedVisibility(visible = expanded) {

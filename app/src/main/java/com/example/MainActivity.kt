@@ -166,6 +166,7 @@ fun AuroraApp(
 
     val orbState by viewModel.voiceEngine.orbState.collectAsStateWithLifecycle()
     val liveTranscript by viewModel.voiceEngine.liveTranscript.collectAsStateWithLifecycle()
+    val kokoroStatus by viewModel.kokoroVoiceStatus.collectAsStateWithLifecycle()
 
     val allProviders = listOf(
         com.example.domain.model.AiProviderSpec("auto", "Auto-Route", "Adaptive Router", "Smart routing across Google Gemini, live cards & device tools", true)
@@ -291,7 +292,12 @@ fun AuroraApp(
                                     onRefineSlides = viewModel::refineSlidesArtifact,
                                     onRegenerate = viewModel::regenerateMessage,
                                     onSpeakText = { text ->
-                                        viewModel.voiceEngine.speak(text, settings.speechSpeed, autoRead = true)
+                                        viewModel.voiceEngine.speak(
+                                            text = text,
+                                            speed = settings.speechSpeed,
+                                            autoRead = true,
+                                            voiceName = settings.selectedVoice
+                                        )
                                     },
                                     onExecuteDeviceAction = { cmd, param ->
                                         viewModel.executeDeviceCommand(cmd, param, speakResult = true)
@@ -368,7 +374,11 @@ fun AuroraApp(
                                     onSignOut = {
                                         signOut(credentialManager, scope, onSignOutComplete)
                                     },
-                                    onGuestSignIn = onGuestSignIn
+                                    onGuestSignIn = onGuestSignIn,
+                                    kokoroStatus = kokoroStatus,
+                                    onDownloadKokoroVoice = viewModel::prepareKokoroVoice,
+                                    onRemoveKokoroVoice = viewModel::removeKokoroVoice,
+                                    onTestNeuralVoice = viewModel::testKokoroVoice
                                 )
                             }
                         }

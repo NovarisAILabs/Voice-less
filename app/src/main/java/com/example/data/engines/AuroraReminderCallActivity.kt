@@ -3,6 +3,7 @@ package com.example.data.engines
 import android.app.Activity
 import android.app.NotificationManager
 import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
@@ -13,18 +14,32 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 
 /**
  * Native answer screen for an AURORA reminder alarm.
  * Speech starts only after the user taps Answer; this is not a phone/VoIP call.
+ * Uses Kokoro offline neural voice whenever installed and falls back strictly to
+ * Android TextToSpeech if neural synthesis is unavailable or fails.
  */
 class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var ringtone: Ringtone? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private var neuralAudioFile: File? = null
+    private var activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var statusView: TextView? = null
     private var shouldSpeak = false
+    private var isDismissed = false
     private var spokenText = ""
     private var reminderId = 0
+    private var preferredSpeed = 1.0f
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +73,10 @@ class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
             play()
         }
 
+        val kokoro = AuroraKokoroVoiceEngine.getInstance(applicationContext)
+        val (voiceId, speechSpeed) = AuroraKokoroVoiceEngine.loadVoicePreferences(applicationContext)
+        preferredSpeed = speechSpeed
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -69,11 +88,15 @@ class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER
         }
         val subtitle = TextView(this).apply {
-            text = "Reminder is due"
-            textSize = 18f
+            text = if (kokoro.isModelInstalled()) {
+                "Reminder is due · Kokoro neural voice ready"
+            } else {
+                "Reminder is due · Device voice fallback ready"
+            }
+            textSize = 15f
             gravity = Gravity.CENTER
-            setPadding(0, 24, 0, 12)
-        }
+            setPadding(0, 20, 0, 12)
+        }.also { statusView = it }
         val reminder = TextView(this).apply {
             text = title
             textSize = 23f
@@ -86,17 +109,17 @@ class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener {
                 ringtone?.stop()
                 shouldSpeak = true
-                tts = TextToSpeech(this@AuroraReminderCallActivity, this@AuroraReminderCallActivity)
                 getSystemService(NotificationManager::class.java)?.cancel(reminderId)
                 it.isEnabled = false
+                speakReminder(kokoro, voiceId, speechSpeed)
             }
         }
         val dismiss = Button(this).apply {
             text = "Dismiss"
             isAllCaps = false
             setOnClickListener {
-                ringtone?.stop()
-                tts?.stop()
+                isDismissed = true
+                cleanupAudio()
                 getSystemService(NotificationManager::class.java)?.cancel(reminderId)
                 finish()
             }
@@ -109,8 +132,93 @@ class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
         setContentView(root)
     }
 
+    private fun speakReminder(
+        kokoro: AuroraKokoroVoiceEngine,
+        voiceId: Int,
+        speechSpeed: Float
+    ) {
+        val narration = "AURORA reminder. $spokenText"
+        if (!kokoro.isModelInstalled()) {
+            startAndroidTtsFallback()
+            return
+        }
+        statusView?.text = "Generating Kokoro neural reminder voice..."
+        activityScope.launch {
+            val result = kokoro.synthesize(
+                text = narration,
+                voiceId = voiceId,
+                style = AuroraKokoroVoiceEngine.Style.CALM,
+                speedMultiplier = speechSpeed
+            )
+            if (isDismissed || isFinishing || isDestroyed) {
+                result.getOrNull()?.delete()
+                return@launch
+            }
+            result.fold(
+                onSuccess = { wavFile -> playKokoroAudio(wavFile) },
+                onFailure = { startAndroidTtsFallback() }
+            )
+        }
+    }
+
+    private fun playKokoroAudio(wavFile: File) {
+        runCatching {
+            mediaPlayer?.release()
+            neuralAudioFile?.delete()
+            val player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setDataSource(wavFile.absolutePath)
+                setOnPreparedListener { media ->
+                    if (isDismissed || isFinishing || isDestroyed) {
+                        runCatching { media.release() }
+                        wavFile.delete()
+                        return@setOnPreparedListener
+                    }
+                    statusView?.text = "Speaking via Kokoro offline neural voice"
+                    media.start()
+                }
+                setOnCompletionListener { media ->
+                    runCatching { media.release() }
+                    if (mediaPlayer === media) mediaPlayer = null
+                    wavFile.delete()
+                    if (neuralAudioFile === wavFile) neuralAudioFile = null
+                    statusView?.text = "Reminder spoken via Kokoro neural voice"
+                }
+                setOnErrorListener { media, _, _ ->
+                    runCatching { media.release() }
+                    if (mediaPlayer === media) mediaPlayer = null
+                    wavFile.delete()
+                    if (neuralAudioFile === wavFile) neuralAudioFile = null
+                    startAndroidTtsFallback()
+                    true
+                }
+            }
+            mediaPlayer = player
+            neuralAudioFile = wavFile
+            player.prepareAsync()
+        }.onFailure {
+            wavFile.delete()
+            startAndroidTtsFallback()
+        }
+    }
+
+    private fun startAndroidTtsFallback() {
+        if (!shouldSpeak || isDismissed || isFinishing || isDestroyed) return
+        statusView?.text = "Speaking via device TextToSpeech fallback"
+        runCatching {
+            tts?.stop()
+            tts?.shutdown()
+            tts = TextToSpeech(this, this)
+        }
+    }
+
     override fun onInit(status: Int) {
-        if (!shouldSpeak || status != TextToSpeech.SUCCESS) return
+        if (!shouldSpeak || isDismissed || status != TextToSpeech.SUCCESS) return
         val engine = tts ?: return
         val language = engine.setLanguage(Locale.getDefault())
         if (language == TextToSpeech.LANG_MISSING_DATA ||
@@ -118,15 +226,32 @@ class AuroraReminderCallActivity : Activity(), TextToSpeech.OnInitListener {
         ) {
             engine.setLanguage(Locale.US)
         }
+        engine.setSpeechRate(preferredSpeed.coerceIn(0.6f, 2.0f))
         engine.speak("AURORA reminder. $spokenText", TextToSpeech.QUEUE_FLUSH, null, "aurora-reminder-$reminderId")
     }
 
-    override fun onDestroy() {
+    private fun cleanupAudio() {
+        activityScope.cancel()
         ringtone?.stop()
         ringtone = null
+        mediaPlayer?.let { player ->
+            runCatching {
+                player.setOnCompletionListener(null)
+                player.setOnErrorListener(null)
+                player.release()
+            }
+        }
+        mediaPlayer = null
+        neuralAudioFile?.delete()
+        neuralAudioFile = null
         tts?.stop()
         tts?.shutdown()
         tts = null
+    }
+
+    override fun onDestroy() {
+        isDismissed = true
+        cleanupAudio()
         super.onDestroy()
     }
 }

@@ -2,6 +2,7 @@ package com.example.assistant
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
@@ -78,7 +79,9 @@ class VoiceAssistantEngine(
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pulseJob: Job? = null
-    private val kokoroVoice by lazy { AuroraKokoroVoiceEngine(appContext) }
+    private val kokoroVoice by lazy { AuroraKokoroVoiceEngine.getInstance(appContext) }
+    val kokoroStatus get() = kokoroVoice.status
+    @Volatile var preferredVoiceName: String = "Nova"
     private var neuralSpeechJob: Job? = null
     private var neuralPlayer: MediaPlayer? = null
     private var neuralAudioFile: File? = null
@@ -477,7 +480,12 @@ class VoiceAssistantEngine(
         }
     }
 
-    fun speak(text: String, speed: Float = 1.0f, autoRead: Boolean = true) {
+    fun speak(
+        text: String,
+        speed: Float = 1.0f,
+        autoRead: Boolean = true,
+        voiceName: String = preferredVoiceName
+    ) {
         if (!autoRead || text.isBlank()) {
             setOrbStateManual(OrbState.SPEAKING)
             scope.launch {
@@ -488,13 +496,14 @@ class VoiceAssistantEngine(
             }
             return
         }
-        val clean = text.replace(Regex("[*_\\x60#>]"), "").trim()
+        val clean = text.replace(Regex("[*_\\x60#>]"), " ").replace(Regex("\\s+"), " ").trim()
+        val voiceId = AuroraKokoroVoiceEngine.resolveVoiceIdForPreference(voiceName)
         neuralSpeechJob?.cancel()
         _orbState.value = OrbState.SPEAKING
-        _statusMessage.value = "AURORA Ambient · Preparing voice"
+        _statusMessage.value = "AURORA Ambient · Preparing neural voice"
         startAmbientPulse(isSpeaking = true)
         neuralSpeechJob = scope.launch {
-            val generated = withContext(Dispatchers.IO) { generateWithVoiceFallbacks(clean) }
+            val generated = withContext(Dispatchers.IO) { generateWithVoiceFallbacks(clean, voiceId, speed) }
             withContext(Dispatchers.Main) {
                 if (generated != null) {
                     playNeuralAudio(generated.first, clean, speed, generated.second)
@@ -505,9 +514,20 @@ class VoiceAssistantEngine(
         }
     }
 
-    private suspend fun generateWithVoiceFallbacks(text: String): Pair<File, String>? {
+    private suspend fun generateWithVoiceFallbacks(
+        text: String,
+        voiceId: Int,
+        speed: Float
+    ): Pair<File, String>? {
         if (!kokoroVoice.isModelInstalled()) return null
-        val audio = runCatching { kokoroVoice.synthesize(text).getOrThrow() }.getOrNull()
+        val audio = runCatching {
+            kokoroVoice.synthesize(
+                text = text,
+                voiceId = voiceId,
+                style = AuroraKokoroVoiceEngine.Style.NATURAL,
+                speedMultiplier = speed
+            ).getOrThrow()
+        }.getOrNull()
         return audio?.let { it to "Kokoro" }
     }
 
@@ -515,7 +535,7 @@ class VoiceAssistantEngine(
         if (ttsReady && tts != null) {
             tts?.setSpeechRate(speed.coerceIn(0.6f, 2.0f))
             _orbState.value = OrbState.SPEAKING
-            _statusMessage.value = "AURORA Ambient · Speaking response"
+            _statusMessage.value = "AURORA Ambient · Speaking via Android TTS fallback"
             tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
         } else {
             setOrbStateManual(OrbState.SPEAKING)
@@ -532,7 +552,14 @@ class VoiceAssistantEngine(
         runCatching {
             neuralPlayer?.release()
             neuralAudioFile?.delete()
-            val player = MediaPlayer()
+            val player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+            }
             player.setDataSource(file.absolutePath)
             player.setOnPreparedListener { media ->
                 _statusMessage.value = "AURORA Ambient · Speaking with $providerLabel neural voice"

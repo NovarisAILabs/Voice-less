@@ -3,20 +3,17 @@ package com.example.ui.components
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,11 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -46,7 +39,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -58,11 +50,7 @@ import com.example.domain.model.OrbState
 import com.example.domain.model.SpatialMapData
 import com.example.ui.theme.AuroraColors
 import com.example.ui.theme.LocalAuroraColors
-import kotlinx.coroutines.delay
 import kotlin.math.PI
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -83,373 +71,24 @@ fun Aurora3DGlobeCanvas(
     routeArc: Pair<MapPoint, MapPoint>? = null,
     autoRotate: Boolean = true
 ) {
-    AuroraMapLibreGlobeView(
-        modifier = modifier,
+    AuroraCesiumEarthView(
         initialLonRad = initialLonRad,
         initialLatRad = initialLatRad,
         flyZoom = flyZoom,
         cities = cities,
         routeArc = routeArc,
-        autoRotate = autoRotate
-    )
-}
-
-@Composable
-fun Aurora3DFallbackCanvas(
-    modifier: Modifier = Modifier,
-    initialLonRad: Float = 0.08f,
-    initialLatRad: Float = 0.15f,
-    flyZoom: Float = 1.65f,
-    cities: List<GlobeCityPin> = defaultGlobeCities,
-    routeArc: Pair<MapPoint, MapPoint>? = null,
-    autoRotate: Boolean = true
-) {
-    val animBaseLon by animateFloatAsState(
-        targetValue = initialLonRad,
-        animationSpec = tween(950),
-        label = "globe_base_lon"
-    )
-    val animBaseLat by animateFloatAsState(
-        targetValue = initialLatRad,
-        animationSpec = tween(950),
-        label = "globe_base_lat"
-    )
-    val targetZoomScale = remember(flyZoom) {
-        (1.0f + ((flyZoom - 1.65f).coerceIn(0f, 8f) * 0.055f)).coerceIn(1.0f, 1.38f)
-    }
-    val zoomScale by animateFloatAsState(
-        targetValue = targetZoomScale,
-        animationSpec = tween(950),
-        label = "globe_zoom"
-    )
-
-    var dragLonOffset by remember { mutableFloatStateOf(0f) }
-    var dragLatOffset by remember { mutableFloatStateOf(0f) }
-    var autoSpinOffset by remember { mutableFloatStateOf(0f) }
-    var isDragging by remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(initialLonRad, initialLatRad) {
-        dragLonOffset = 0f
-        dragLatOffset = 0f
-        autoSpinOffset = 0f
-    }
-
-    LaunchedEffect(autoRotate) {
-        while (autoRotate) {
-            if (isDragging == 0f) {
-                autoSpinOffset += 0.006f
-            }
-            delay(20)
-        }
-    }
-
-    val rotLon = animBaseLon + dragLonOffset + autoSpinOffset
-    val rotLat = (animBaseLat + dragLatOffset).coerceIn(-1.1f, 1.1f)
-
-    Canvas(
+        autoRotate = autoRotate,
+        compactControls = true,
         modifier = modifier
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFF0A1633), Color(0xFF040814), Color(0xFF02040A))
-                )
-            )
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { isDragging = 1f },
-                    onDragEnd = { isDragging = 0f },
-                    onDragCancel = { isDragging = 0f }
-                ) { change, dragAmount ->
-                    change.consume()
-                    dragLonOffset -= dragAmount.x * 0.007f
-                    dragLatOffset = (dragLatOffset + dragAmount.y * 0.007f).coerceIn(-1.0f, 1.0f)
-                }
-            }
-    ) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val r = min(size.width, size.height) * 0.43f * zoomScale
-
-        // Subtle deep-space starfield
-        globeStars.forEach { (sx, sy, sr, alpha) ->
-            drawCircle(
-                color = Color.White.copy(alpha = alpha),
-                radius = sr,
-                center = Offset(size.width * sx, size.height * sy)
-            )
-        }
-
-        // Rayleigh atmospheric outer halo
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x6638BDF8), Color(0x222563EB), Color.Transparent),
-                center = Offset(cx, cy),
-                radius = r * 1.28f
-            ),
-            radius = r * 1.28f,
-            center = Offset(cx, cy)
-        )
-
-        // Sunlit 3D Ocean sphere with atmospheric limb darkening
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFF38BDF8).copy(alpha = 0.28f),
-                    Color(0xFF1D4ED8),
-                    Color(0xFF0F2D6B),
-                    Color(0xFF061539)
-                ),
-                center = Offset(cx - r * 0.30f, cy - r * 0.28f),
-                radius = r * 1.25f
-            ),
-            radius = r,
-            center = Offset(cx, cy)
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xFF2563EB), Color(0xFF0D2862), Color(0xFF050F2B)),
-                center = Offset(cx - r * 0.25f, cy - r * 0.22f),
-                radius = r * 1.08f
-            ),
-            radius = r,
-            center = Offset(cx, cy)
-        )
-
-        fun project(latDeg: Double, lonDeg: Double): Triple<Float, Float, Float> {
-            val lat = latDeg * PI / 180.0
-            val lon = lonDeg * PI / 180.0 - rotLon.toDouble()
-            val cosLat = cos(lat)
-            val x = cosLat * sin(lon)
-            val y = sin(lat) * cos(rotLat.toDouble()) - cosLat * cos(lon) * sin(rotLat.toDouble())
-            val z = sin(lat) * sin(rotLat.toDouble()) + cosLat * cos(lon) * cos(rotLat.toDouble())
-            return Triple((cx + x * r).toFloat(), (cy - y * r).toFloat(), z.toFloat())
-        }
-
-        fun projectClamped(latDeg: Double, lonDeg: Double): Pair<Offset, Float> {
-            val (px, py, pz) = project(latDeg, lonDeg)
-            return if (pz >= 0f) {
-                Offset(px, py) to pz
-            } else {
-                val dx = px - cx
-                val dy = py - cy
-                val d = hypot(dx, dy).coerceAtLeast(0.001f)
-                Offset(cx + (dx / d) * r * 0.995f, cy + (dy / d) * r * 0.995f) to pz
-            }
-        }
-
-        // Latitude parallels & longitude meridians
-        for (lat in -60..60 step 30) {
-            val path = Path()
-            var started = false
-            for (lon in -180..180 step 10) {
-                val (px, py, pz) = project(lat.toDouble(), lon.toDouble())
-                if (pz > 0f) {
-                    if (!started) {
-                        path.moveTo(px, py)
-                        started = true
-                    } else {
-                        path.lineTo(px, py)
-                    }
-                } else {
-                    started = false
-                }
-            }
-            drawPath(path, color = Color(0x2893C5FD), style = Stroke(width = 1.1f))
-        }
-        for (lon in -150..180 step 30) {
-            val path = Path()
-            var started = false
-            for (lat in -80..80 step 10) {
-                val (px, py, pz) = project(lat.toDouble(), lon.toDouble())
-                if (pz > 0f) {
-                    if (!started) {
-                        path.moveTo(px, py)
-                        started = true
-                    } else {
-                        path.lineTo(px, py)
-                    }
-                } else {
-                    started = false
-                }
-            }
-            drawPath(path, color = Color(0x2493C5FD), style = Stroke(width = 1.1f))
-        }
-
-        // Terrestrial green/emerald continents projected strictly onto the front hemisphere
-        for (poly in globeContinents) {
-            val path = Path()
-            var frontPoints = 0
-            poly.forEachIndexed { idx, (lon, lat) ->
-                val (pt, pz) = projectClamped(lat, lon)
-                if (pz > 0.02f) frontPoints++
-                if (idx == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
-            }
-            if (frontPoints >= 2) {
-                path.close()
-                drawPath(
-                    path = path,
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color(0xD934D399), Color(0xCC10B981), Color(0xBF059669)),
-                        start = Offset(cx - r, cy - r),
-                        end = Offset(cx + r, cy + r)
-                    )
-                )
-                drawPath(
-                    path = path,
-                    color = Color(0xBB6EE7B7),
-                    style = Stroke(width = 1.6f, join = StrokeJoin.Round)
-                )
-            }
-        }
-
-        // Atmospheric drifting cloud bands
-        for (cloudBand in globeClouds) {
-            val cloudPath = Path()
-            var started = false
-            cloudBand.forEach { (lon, lat) ->
-                val (px, py, pz) = project(lat, lon)
-                if (pz > 0.05f) {
-                    if (!started) {
-                        cloudPath.moveTo(px, py)
-                        started = true
-                    } else {
-                        cloudPath.lineTo(px, py)
-                    }
-                } else {
-                    started = false
-                }
-            }
-            drawPath(
-                path = cloudPath,
-                color = Color.White.copy(alpha = 0.22f),
-                style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-        }
-
-        // Sunlit specular gloss & night-side terminator vignette
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
-                center = Offset(cx - r * 0.35f, cy - r * 0.32f),
-                radius = r * 0.72f
-            ),
-            radius = r,
-            center = Offset(cx, cy)
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color.Transparent, Color(0x6B020617)),
-                center = Offset(cx - r * 0.15f, cy - r * 0.15f),
-                radius = r * 1.05f
-            ),
-            radius = r,
-            center = Offset(cx, cy)
-        )
-
-        // Optional 3D Route Arc
-        if (routeArc != null) {
-            val (a, b) = routeArc
-            val arcPath = Path()
-            var started = false
-            for (step in 0..24) {
-                val t = step / 24.0
-                val lat = a.lat + (b.lat - a.lat) * t
-                val lon = a.lon + (b.lon - a.lon) * t
-                val lift = 1.0 + sin(t * PI) * 0.11
-                val (px, py, pz) = project(lat, lon)
-                val lx = cx + (px - cx) * lift.toFloat()
-                val ly = cy + (py - cy) * lift.toFloat()
-                if (pz > -0.1f) {
-                    if (!started) {
-                        arcPath.moveTo(lx, ly)
-                        started = true
-                    } else {
-                        arcPath.lineTo(lx, ly)
-                    }
-                }
-            }
-            drawPath(
-                path = arcPath,
-                color = AuroraColors.OrbCyan,
-                style = Stroke(width = 4.5f, cap = StrokeCap.Round)
-            )
-        }
-
-        // Glowing city pins on visible front hemisphere
-        cities.forEach { city ->
-            val (px, py, pz) = project(city.lat, city.lon)
-            if (pz > 0.04f) {
-                drawCircle(color = city.color.copy(alpha = 0.35f), radius = 15f, center = Offset(px, py))
-                drawCircle(color = city.color, radius = 7.5f, center = Offset(px, py))
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.95f),
-                    radius = 7.5f,
-                    center = Offset(px, py),
-                    style = Stroke(width = 2.2f)
-                )
-            }
-        }
-
-        // Crisp atmospheric rim highlight
-        drawCircle(
-            color = Color(0x8C7DD3FC),
-            radius = r,
-            center = Offset(cx, cy),
-            style = Stroke(width = 2.2f)
-        )
-    }
+    )
 }
 
-private val defaultGlobeCities = listOf(
+internal val defaultGlobeCities = listOf(
     GlobeCityPin("Benin City", 6.33, 5.60, AuroraColors.OrbCyan),
     GlobeCityPin("Lagos", 6.43, 3.42, AuroraColors.OrbEmerald),
     GlobeCityPin("London", 51.5, -0.12, AuroraColors.OrbViolet),
     GlobeCityPin("New York", 40.71, -74.0, AuroraColors.OrbCobalt),
     GlobeCityPin("Tokyo", 35.67, 139.65, AuroraColors.OrbMagenta)
-)
-
-private data class GlobeStar(val x: Float, val y: Float, val r: Float, val a: Float)
-
-private val globeStars = listOf(
-    GlobeStar(0.08f, 0.14f, 1.8f, 0.65f),
-    GlobeStar(0.19f, 0.78f, 1.4f, 0.45f),
-    GlobeStar(0.28f, 0.22f, 2.0f, 0.55f),
-    GlobeStar(0.76f, 0.16f, 1.7f, 0.70f),
-    GlobeStar(0.88f, 0.34f, 1.5f, 0.50f),
-    GlobeStar(0.83f, 0.81f, 2.1f, 0.60f),
-    GlobeStar(0.12f, 0.48f, 1.3f, 0.40f),
-    GlobeStar(0.66f, 0.88f, 1.6f, 0.52f),
-    GlobeStar(0.92f, 0.66f, 1.4f, 0.48f)
-)
-
-private val globeContinents = listOf(
-    // Africa
-    listOf(-17.0 to 15.0, -13.0 to 28.0, -5.5 to 35.8, 10.5 to 37.0, 22.0 to 32.5, 32.5 to 31.2, 39.0 to 21.0, 43.0 to 12.0, 51.2 to 11.8, 41.0 to -2.0, 40.5 to -11.0, 35.0 to -24.5, 28.0 to -33.0, 18.5 to -34.5, 14.5 to -22.5, 11.5 to -6.0, 9.5 to 4.0, 3.0 to 6.4, -7.5 to 4.5, -13.5 to 8.5),
-    // Madagascar
-    listOf(44.5 to -25.0, 47.0 to -24.0, 50.0 to -15.5, 49.0 to -12.5, 44.0 to -19.0),
-    // Europe
-    listOf(-9.2 to 37.0, -9.0 to 43.0, -2.0 to 43.5, -4.5 to 48.3, 2.0 to 51.0, 8.5 to 54.0, 10.0 to 57.5, 5.0 to 60.5, 16.0 to 69.0, 28.0 to 70.5, 32.0 to 66.0, 30.0 to 60.0, 22.0 to 54.5, 19.0 to 49.0, 28.5 to 44.0, 24.0 to 38.0, 16.0 to 38.5, 12.5 to 42.5, 7.0 to 43.5, 3.0 to 42.5),
-    // UK & Ireland
-    listOf(-5.5 to 50.1, -3.0 to 54.0, -5.0 to 58.5, -1.8 to 57.6, 1.5 to 52.5, 1.2 to 51.1),
-    // Asia
-    listOf(34.0 to 36.0, 36.0 to 41.5, 45.0 to 43.0, 54.0 to 54.0, 68.0 to 68.0, 104.0 to 75.5, 140.0 to 72.0, 170.0 to 66.0, 162.0 to 56.0, 141.0 to 52.0, 132.0 to 42.5, 124.0 to 38.5, 121.0 to 31.5, 114.0 to 22.3, 108.0 to 16.5, 104.0 to 9.5, 100.5 to 13.5, 96.0 to 16.0, 90.0 to 22.0, 80.5 to 13.0, 77.5 to 8.2, 72.5 to 19.0, 67.0 to 25.0, 56.5 to 26.5, 49.0 to 29.0, 43.5 to 13.0, 35.0 to 29.5),
-    // Japan
-    listOf(130.5 to 31.5, 135.5 to 34.5, 140.5 to 36.0, 141.5 to 41.0, 145.0 to 43.5, 140.0 to 44.5, 136.5 to 37.5, 131.0 to 34.0),
-    // North America
-    listOf(-166.0 to 65.0, -156.0 to 71.0, -125.0 to 70.0, -95.0 to 69.0, -64.0 to 62.0, -56.0 to 52.0, -67.0 to 44.5, -75.0 to 35.5, -80.5 to 25.5, -82.5 to 28.5, -90.0 to 29.0, -97.0 to 26.0, -96.0 to 19.0, -87.0 to 21.0, -83.5 to 10.0, -78.5 to 8.5, -85.0 to 11.0, -93.0 to 15.0, -105.0 to 20.0, -112.0 to 28.0, -117.0 to 32.5, -124.5 to 40.5, -124.0 to 49.0, -135.0 to 57.5, -151.0 to 60.0),
-    // Greenland
-    listOf(-52.0 to 60.5, -43.0 to 60.0, -20.0 to 71.0, -22.0 to 81.5, -55.0 to 81.0, -68.0 to 76.0, -54.0 to 68.0),
-    // South America
-    listOf(-78.0 to 9.5, -72.0 to 11.5, -62.0 to 10.5, -50.0 to 1.0, -35.0 to -6.0, -38.5 to -13.0, -41.0 to -22.0, -48.5 to -28.0, -54.0 to -34.0, -63.0 to -41.0, -67.5 to -52.5, -72.0 to -54.0, -74.5 to -44.0, -71.5 to -33.0, -70.5 to -18.5, -77.5 to -12.0, -81.0 to -4.5, -79.5 to 2.0),
-    // Australia
-    listOf(114.0 to -22.0, 122.0 to -17.0, 131.0 to -12.0, 137.0 to -14.5, 142.5 to -11.0, 149.0 to -20.5, 153.5 to -27.5, 150.0 to -37.5, 144.5 to -38.5, 137.0 to -35.5, 129.0 to -31.8, 121.0 to -34.0, 115.0 to -34.0, 113.5 to -26.0)
-)
-
-private val globeClouds = listOf(
-    listOf(-45.0 to 22.0, -25.0 to 26.0, -5.0 to 21.0, 12.0 to 18.0),
-    listOf(65.0 to 12.0, 88.0 to 16.0, 115.0 to 19.0, 138.0 to 26.0),
-    listOf(-120.0 to 36.0, -95.0 to 40.0, -72.0 to 34.0),
-    listOf(-62.0 to -18.0, -42.0 to -24.0, -18.0 to -28.0),
-    listOf(15.0 to -38.0, 42.0 to -42.0, 74.0 to -36.0)
 )
 
 @Composable
@@ -541,9 +180,13 @@ fun AuroraChartCanvas(
 ) {
     val ext = LocalAuroraColors.current
     val gridColor = if (ext.isDark) Color(0x55434655) else Color(0x70C3C6D7)
-    val primaryBar = Color(0xFF2563EB)
+    val primaryBar = if (ext.isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
     val secondaryBar = if (ext.isDark) Color(0xFF5EEAD4) else Color(0xFF0F766E)
-    val donutColors = listOf(Color(0xFF2563EB), Color(0xFF5EEAD4), Color(0xFF8CA8FF), Color(0xFFFFB596))
+    val donutColors = if (ext.isDark) {
+        listOf(Color(0xFF60A5FA), Color(0xFF5EEAD4), Color(0xFFA5B4FC), Color(0xFFFDBA74))
+    } else {
+        listOf(Color(0xFF2563EB), Color(0xFF0F766E), Color(0xFF7C3AED), Color(0xFFEA580C))
+    }
 
     Column(modifier = modifier) {
         Canvas(

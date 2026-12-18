@@ -2,12 +2,16 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -126,6 +130,7 @@ fun GenerativeBlockView(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SpatialMapCard(
     block: GenerativeBlock.SpatialMap,
@@ -158,7 +163,9 @@ private fun SpatialMapCard(
 
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = ext.surfaceLow.copy(alpha = 0.6f)
+        color = ext.surfaceLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -175,7 +182,7 @@ private fun SpatialMapCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(Icons.Default.Navigation, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    Text(mapData.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(mapData.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 TextButton(onClick = { onOpenArtifact(CanvasArtifact.SpatialMapDetail(mapData)) }) {
                     Text("Map Studio", style = MaterialTheme.typography.labelLarge)
@@ -185,10 +192,10 @@ private fun SpatialMapCard(
             }
 
             // Mode toggles: 3D Globe | 2D Map | 3D Tilted
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -277,28 +284,19 @@ private fun SpatialMapCard(
                     .background(Color(0xFF0B1120))
             ) {
                 if (viewMode == "3d") {
-                    Aurora3DGlobeCanvas(
-                        modifier = Modifier.fillMaxSize(),
-                        initialLonRad = (mapData.origin.lon * Math.PI / 180.0).toFloat(),
-                        initialLatRad = (mapData.origin.lat * Math.PI / 180.0).toFloat(),
-                        cities = listOf(
-                            GlobeCityPin(mapData.origin.name, mapData.origin.lat, mapData.origin.lon, AuroraColors.OrbCyan),
-                            GlobeCityPin(mapData.destination.name, mapData.destination.lat, mapData.destination.lon, AuroraColors.OrbEmerald)
-                        ),
-                        routeArc = mapData.origin to mapData.destination
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0xCC020617),
-                        modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
-                    ) {
-                        Text(
-                            text = "3D Earth · Drag to rotate",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    val simPoint = if (isSimulating) {
+                        val t = simProgress.coerceIn(0f, 1f).toDouble()
+                        com.example.domain.navigation.RouteCoordinate(
+                            latitude = mapData.origin.lat + (mapData.destination.lat - mapData.origin.lat) * t,
+                            longitude = mapData.origin.lon + (mapData.destination.lon - mapData.origin.lon) * t
                         )
-                    }
+                    } else null
+                    AuroraCesiumGlobeView(
+                        mapData = mapData,
+                        liveLocation = simPoint,
+                        compactControls = true,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 } else {
                     AuroraGoogleMapViewport(
                         mapData = mapData,
@@ -339,7 +337,8 @@ private fun SpatialMapCard(
             val currentStep = mapData.steps.find { it.id == activeStep } ?: mapData.steps.first()
             Surface(
                 shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                contentColor = MaterialTheme.colorScheme.onSurface
             ) {
                 Row(
                     modifier = Modifier
@@ -352,6 +351,7 @@ private fun SpatialMapCard(
                     Text(
                         text = "Step ${currentStep.id}: ${currentStep.voiceGuidance}",
                         style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -363,7 +363,8 @@ private fun SpatialMapCard(
                     val selected = step.id == activeStep
                     Surface(
                         shape = MaterialTheme.shapes.medium,
-                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceContainer.copy(alpha = 0.55f),
+                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(MaterialTheme.shapes.medium)
@@ -377,6 +378,7 @@ private fun SpatialMapCard(
                             Text(
                                 text = "${step.id}. ${step.title}",
                                 style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -418,7 +420,9 @@ private fun FlowCardsAndTableCard(
                 val isSelected = card.id in selectedIds
                 Surface(
                     shape = MaterialTheme.shapes.large,
-                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else ext.surfaceLow.copy(alpha = 0.65f),
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else ext.surfaceLow,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
                     modifier = Modifier.width(228.dp)
                 ) {
                     Column {
@@ -534,7 +538,9 @@ private fun FlowCardsAndTableCard(
         // Clean Comparison Table
         Surface(
             shape = MaterialTheme.shapes.medium,
-            color = ext.surfaceLow.copy(alpha = 0.65f)
+            color = ext.surfaceLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -577,6 +583,7 @@ private fun FlowCardsAndTableCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FlashcardsDeckCard(
     block: GenerativeBlock.Flashcards,
@@ -602,7 +609,9 @@ private fun FlashcardsDeckCard(
 
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = ext.surfaceLow.copy(alpha = 0.6f)
+        color = ext.surfaceLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
     ) {
         if (showSummary) {
             Column(
@@ -696,6 +705,8 @@ private fun FlashcardsDeckCard(
                 Surface(
                     shape = MaterialTheme.shapes.large,
                     color = if (rotationY <= 90f) ext.surfaceContainer else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(172.dp)
@@ -714,7 +725,7 @@ private fun FlashcardsDeckCard(
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("QUESTION / TERM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            Text(item.front, style = MaterialTheme.typography.titleMedium)
+                            Text(item.front, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Tap card to flip", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -729,17 +740,17 @@ private fun FlashcardsDeckCard(
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("EXPLANATION", style = MaterialTheme.typography.labelSmall, color = ext.success)
-                            Text(item.back, style = MaterialTheme.typography.bodyMedium)
+                            Text(item.back, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text("Tap to return to question", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
 
                 // Prev/Next + SRS Rating Row
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilledTonalButton(
@@ -769,8 +780,8 @@ private fun FlashcardsDeckCard(
                             shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
-                                contentColor = MaterialTheme.colorScheme.error
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
                             )
                         ) {
                             Text("Again", style = MaterialTheme.typography.labelSmall)
@@ -782,7 +793,10 @@ private fun FlashcardsDeckCard(
                             },
                             shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         ) {
                             Text("Good", style = MaterialTheme.typography.labelSmall)
                         }
@@ -806,6 +820,7 @@ private fun FlashcardsDeckCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChartAndTableCard(block: GenerativeBlock.ChartAndTable) {
     val ext = LocalAuroraColors.current
@@ -832,18 +847,20 @@ private fun ChartAndTableCard(block: GenerativeBlock.ChartAndTable) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
             shape = MaterialTheme.shapes.large,
-            color = ext.surfaceLow.copy(alpha = 0.6f)
+            color = ext.surfaceLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(block.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text(block.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
@@ -861,7 +878,11 @@ private fun ChartAndTableCard(block: GenerativeBlock.ChartAndTable) {
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(label, style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -874,18 +895,20 @@ private fun ChartAndTableCard(block: GenerativeBlock.ChartAndTable) {
         // Interactive Sortable Table
         Surface(
             shape = MaterialTheme.shapes.medium,
-            color = ext.surfaceLow.copy(alpha = 0.6f)
+            color = ext.surfaceLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
         ) {
             Column {
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(ext.surfaceHigh.copy(alpha = 0.7f))
+                        .background(ext.surfaceHigh)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Quarterly Breakdown", style = MaterialTheme.typography.labelLarge)
+                    Text("Quarterly Breakdown", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilledTonalButton(
                             onClick = {
@@ -973,7 +996,9 @@ private fun SlidesPreviewCard(
     val ext = LocalAuroraColors.current
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = ext.surfaceLow.copy(alpha = 0.6f)
+        color = ext.surfaceLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -984,10 +1009,15 @@ private fun SlidesPreviewCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Icon(Icons.Default.Slideshow, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    Text(block.artifactTitle, style = MaterialTheme.typography.titleMedium)
+                    Text(block.artifactTitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                Spacer(Modifier.width(8.dp))
                 Text("${block.slides.size} slides", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
@@ -998,12 +1028,13 @@ private fun SlidesPreviewCard(
                 block.slides.forEach { slide ->
                     Surface(
                         shape = MaterialTheme.shapes.medium,
-                        color = ext.surfaceContainer.copy(alpha = 0.75f),
+                        color = ext.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.width(164.dp)
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("SLIDE ${slide.num}", style = MonoTextStyle.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.primary)
-                            Text(slide.title, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(slide.title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -1037,7 +1068,9 @@ private fun VisualConceptsCard(
                     rowItems.forEach { item ->
                         Surface(
                             shape = MaterialTheme.shapes.medium,
-                            color = ext.surfaceLow.copy(alpha = 0.65f),
+                            color = ext.surfaceLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
                             modifier = Modifier.weight(1f)
                         ) {
                             Column {
@@ -1055,7 +1088,7 @@ private fun VisualConceptsCard(
                                     Icon(Icons.Default.Layers, contentDescription = item.title, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(28.dp))
                                 }
                                 Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(item.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(item.title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(item.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
@@ -1065,38 +1098,47 @@ private fun VisualConceptsCard(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            block.sources.forEach { src ->
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = ext.surfaceLow.copy(alpha = 0.6f),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(MaterialTheme.shapes.medium)
-                        .clickable {
-                            onOpenArtifact(
-                                CanvasArtifact.FlowCardDetail(
-                                    FlowCardItem(
-                                        id = src.domain,
-                                        title = src.title,
-                                        price = "",
-                                        rating = "Research Source",
-                                        snippet = src.snippet,
-                                        source = src.domain,
-                                        badge = "Verified Source",
-                                        specs = listOf("Latent composition synthesis", "Multi-seed visual conditioning")
-                                    )
-                                )
-                            )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val cols = if (maxWidth < 380.dp) 1 else 2
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                block.sources.chunked(cols).forEach { rowSources ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowSources.forEach { src ->
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = ext.surfaceLow,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable {
+                                        onOpenArtifact(
+                                            CanvasArtifact.FlowCardDetail(
+                                                FlowCardItem(
+                                                    id = src.domain,
+                                                    title = src.title,
+                                                    price = "",
+                                                    rating = "Research Source",
+                                                    snippet = src.snippet,
+                                                    source = src.domain,
+                                                    badge = "Verified Source",
+                                                    specs = listOf("Latent composition synthesis", "Multi-seed visual conditioning")
+                                                )
+                                            )
+                                        )
+                                    }
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(src.domain, style = MonoTextStyle.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.primary)
+                                    Text(src.title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(src.snippet, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
-                ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(src.domain, style = MonoTextStyle.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.primary)
-                        Text(src.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(src.snippet, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

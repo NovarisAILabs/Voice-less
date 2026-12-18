@@ -16,6 +16,8 @@ import com.example.assistant.VoiceActionParser
 import com.example.assistant.VoiceAssistantEngine
 import com.example.data.ai.AiStreamEvent
 import com.example.data.engines.AuroraEngineId
+import com.example.data.engines.AuroraKokoroVoiceEngine
+import com.example.data.engines.KokoroVoiceStatus
 import com.example.data.preferences.UserSettings
 import com.example.data.remote.FirestoreMemory
 import com.example.di.AuroraAppContainer
@@ -124,7 +126,8 @@ class AuroraViewModel(
     private val currentUserId: String?
 ) : ViewModel() {
 
-    val voiceEngine = VoiceAssistantEngine(appContext.applicationContext, viewModelScope)
+    private val applicationContext = appContext.applicationContext
+    val voiceEngine = VoiceAssistantEngine(applicationContext, viewModelScope)
     @Volatile private var liveVoiceSession = false
     @Volatile private var liveScreenViewActive = false
     @Volatile private var latestLiveScreenFramePath: String? = null
@@ -132,6 +135,9 @@ class AuroraViewModel(
 
     /** Shared native engine gateway for voice, vision, documents, research and device capabilities. */
     val engineSuite = container.engineSuite
+
+    val kokoroVoiceStatus: StateFlow<KokoroVoiceStatus> =
+        AuroraKokoroVoiceEngine.getInstance(applicationContext).status
 
     val deviceTelemetry: StateFlow<DeviceTelemetryState> = container.deviceActionController.telemetry
 
@@ -240,6 +246,18 @@ class AuroraViewModel(
         if (currentUserId != null) {
             viewModelScope.launch {
                 container.firestoreRepository.seedInitialDataIfNeeded(currentUserId)
+            }
+        }
+
+        // Keep VoiceAssistantEngine and reminder activity preferences synced with DataStore settings
+        viewModelScope.launch {
+            settings.collect { current ->
+                voiceEngine.preferredVoiceName = current.selectedVoice
+                AuroraKokoroVoiceEngine.saveVoicePreferences(
+                    applicationContext,
+                    current.selectedVoice,
+                    current.speechSpeed
+                )
             }
         }
 
@@ -635,6 +653,14 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                                 isDrawerOpen = if (slidesArtifact != null) true else state.isDrawerOpen
                             )
                         }
+                        if (settings.value.autoReadResponses && event.fullMarkdown.isNotBlank()) {
+                            voiceEngine.speak(
+                                text = event.fullMarkdown,
+                                speed = settings.value.speechSpeed,
+                                autoRead = true,
+                                voiceName = settings.value.selectedVoice
+                            )
+                        }
                     }
                     is AiStreamEvent.Error -> {
                         _uiState.update { state ->
@@ -897,11 +923,38 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
     }
 
     fun setSelectedVoice(voice: String) {
+        voiceEngine.preferredVoiceName = voice
+        AuroraKokoroVoiceEngine.saveVoicePreferences(applicationContext, voice, settings.value.speechSpeed)
         viewModelScope.launch { container.preferencesRepository.setSelectedVoice(voice) }
     }
 
     fun setSpeechSpeed(speed: Float) {
+        AuroraKokoroVoiceEngine.saveVoicePreferences(applicationContext, settings.value.selectedVoice, speed)
         viewModelScope.launch { container.preferencesRepository.setSpeechSpeed(speed) }
+    }
+
+    fun prepareKokoroVoice() {
+        viewModelScope.launch {
+            engineSuite.prepareKokoroVoiceModel()
+            AuroraKokoroVoiceEngine.getInstance(applicationContext).refreshStatus()
+        }
+    }
+
+    fun removeKokoroVoice() {
+        viewModelScope.launch {
+            voiceEngine.stopSpeaking()
+            AuroraKokoroVoiceEngine.getInstance(applicationContext).removeModel()
+        }
+    }
+
+    fun testKokoroVoice() {
+        val current = settings.value
+        voiceEngine.speak(
+            text = "Hello! AURORA neural voice is active using the ${current.selectedVoice} speaker profile.",
+            speed = current.speechSpeed,
+            autoRead = true,
+            voiceName = current.selectedVoice
+        )
     }
 
     fun setAutoReadResponses(enabled: Boolean) {
@@ -1128,7 +1181,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                 id = "util_earth_3d",
                 kind = LiveCardKind.EARTH_3D,
                 title = "3D Earth Explorer",
-                subtitle = "Interactive MapLibre 3D Globe",
+                subtitle = "Interactive Cesium 3D Globe",
                 queryKey = "lagos",
                 isLive = true
             )

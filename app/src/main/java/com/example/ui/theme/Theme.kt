@@ -48,7 +48,7 @@ val LocalAuroraColors = staticCompositionLocalOf {
     )
 }
 
-private val AuroraDarkColorScheme = darkColorScheme(
+val AuroraDarkColorScheme = darkColorScheme(
     primary = AuroraColors.DarkPrimary,
     onPrimary = AuroraColors.DarkOnPrimary,
     primaryContainer = AuroraColors.DarkPrimaryContainer,
@@ -75,7 +75,7 @@ private val AuroraDarkColorScheme = darkColorScheme(
     outlineVariant = AuroraColors.DarkOutlineVariant
 )
 
-private val AuroraLightColorScheme = lightColorScheme(
+val AuroraLightColorScheme = lightColorScheme(
     primary = AuroraColors.LightPrimary,
     onPrimary = AuroraColors.LightOnPrimary,
     primaryContainer = AuroraColors.LightPrimaryContainer,

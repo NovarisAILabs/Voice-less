@@ -352,27 +352,41 @@ fun DynamicLiveCardItem(
                 LiveCardKind.EARTH_3D -> {
                     val cityKey = card.queryKey.lowercase().ifBlank { card.weather?.cityKey ?: "lagos" }
                     val lonRad = when {
-                        cityKey.contains("tokyo") -> 2.43f
-                        cityKey.contains("london") -> -0.02f
-                        else -> 0.08f
+                        cityKey.contains("tokyo") -> 2.437f
+                        cityKey.contains("london") -> -0.002f
+                        cityKey.contains("new york") -> -1.291f
+                        cityKey.contains("paris") -> 0.041f
+                        else -> 0.060f
                     }
                     val latRad = when {
-                        cityKey.contains("tokyo") -> 0.62f
-                        cityKey.contains("london") -> 0.89f
-                        else -> 0.14f
+                        cityKey.contains("tokyo") -> 0.623f
+                        cityKey.contains("london") -> 0.899f
+                        cityKey.contains("new york") -> 0.711f
+                        cityKey.contains("paris") -> 0.853f
+                        else -> 0.112f
+                    }
+                    val pins = remember {
+                        listOf(
+                            GlobeCityPin("Lagos", 6.4281, 3.4219, AuroraColors.OrbEmerald),
+                            GlobeCityPin("Tokyo", 35.6762, 139.6503, AuroraColors.OrbMagenta),
+                            GlobeCityPin("London", 51.5072, -0.1276, AuroraColors.OrbViolet)
+                        )
                     }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(170.dp)
+                            .height(176.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(Color(0xFF040814))
                     ) {
-                        Aurora3DGlobeCanvas(
+                        AuroraCesiumEarthView(
                             modifier = Modifier.fillMaxSize(),
                             initialLonRad = lonRad,
                             initialLatRad = latRad,
-                            autoRotate = true
+                            flyZoom = 2.6f,
+                            cities = pins,
+                            autoRotate = true,
+                            compactControls = true
                         )
                     }
                     Row(
