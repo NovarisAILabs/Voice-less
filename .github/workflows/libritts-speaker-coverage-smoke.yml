@@ -1,0 +1,82 @@
+name: LibriTTS-R Speaker 84 Coverage and Smoke Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      speaker_id:
+        description: "Single speaker ID to audit"
+        required: true
+        default: "84"
+        type: string
+      run_smoke_test:
+        description: "Also stage up to 20 dev.clean clips"
+        required: true
+        default: true
+        type: boolean
+      human_permission_confirmed:
+        description: "I reviewed the dataset card and confirm the intended use is permitted"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  coverage-and-smoke:
+    if: github.ref == 'refs/heads/feat/kokoro-training-free-weight-lab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            phase2_kokoro_adapt/requirements.txt
+            phase2_kokoro_adapt/requirements-streaming.txt
+      - name: Install FFmpeg and audio dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install -r phase2_kokoro_adapt/requirements.txt
+          python -m pip install -r phase2_kokoro_adapt/requirements-streaming.txt
+      - name: Audit speaker coverage in train.clean.100
+        run: |
+          python phase2_kokoro_adapt/scripts/06_audit_hf_speaker_coverage.py \
+            --dataset mythicinfinity/libritts_r --config clean \
+            --split train.clean.100 --speaker-id "${{ inputs.speaker_id }}" \
+            --output phase2_kokoro_adapt/processed/qc/speaker_${{ inputs.speaker_id }}_train_clean_100.json
+      - name: Audit speaker coverage in train.clean.360
+        run: |
+          python phase2_kokoro_adapt/scripts/06_audit_hf_speaker_coverage.py \
+            --dataset mythicinfinity/libritts_r --config clean \
+            --split train.clean.360 --speaker-id "${{ inputs.speaker_id }}" \
+            --output phase2_kokoro_adapt/processed/qc/speaker_${{ inputs.speaker_id }}_train_clean_360.json
+      - name: Stage dev.clean smoke sample
+        if: inputs.run_smoke_test && inputs.human_permission_confirmed
+        run: |
+          python phase2_kokoro_adapt/scripts/00_stream_hf_speaker.py \
+            --dataset mythicinfinity/libritts_r --config dev --split dev.clean \
+            --speaker-id "${{ inputs.speaker_id }}" \
+            --speaker-column speaker_id --audio-column audio \
+            --text-column text_normalized --id-column id --limit 20 \
+            --license "CC BY 4.0" \
+            --source-url "https://huggingface.co/datasets/mythicinfinity/libritts_r" \
+            --reviewer "${{ github.actor }}" --permission-confirmed \
+            --output-dir phase2_kokoro_adapt/raw/hf_staged_smoke
+      - name: Explain skipped smoke test
+        if: inputs.run_smoke_test && !inputs.human_permission_confirmed
+        run: echo "Smoke staging skipped because human_permission_confirmed was not checked."
+      - name: Upload coverage reports and smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: libritts-r-speaker-${{ inputs.speaker_id }}-coverage-smoke
+          path: |
+            phase2_kokoro_adapt/processed/qc/speaker_${{ inputs.speaker_id }}_train_clean_100.json
+            phase2_kokoro_adapt/processed/qc/speaker_${{ inputs.speaker_id }}_train_clean_360.json
+            phase2_kokoro_adapt/raw/hf_staged_smoke/
+          if-no-files-found: warn
+          retention-days: 7
