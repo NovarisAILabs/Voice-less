@@ -51,6 +51,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.example.BuildConfig
 import com.example.R
 import com.example.ui.theme.LocalAuroraColors
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -104,7 +105,7 @@ fun attemptAutoSignIn(
         return
     }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
     } catch (_: Exception) {
         onUnauthenticated()
         return
