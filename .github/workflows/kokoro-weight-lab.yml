@@ -28,7 +28,7 @@ jobs:
       - name: Install CPU-only PyTorch and lab dependencies
         run: |
           python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.2"
-          python -m pip install "safetensors>=0.4.3" "numpy>=1.26" "pytest>=8.0"
+          python -m pip install "safetensors>=0.4.3" "numpy>=1.26" "pytest>=8.0" "scipy>=1.11" "soundfile" "pyloudnorm"
           python -m pip install --no-deps -e tools/kokoro-weight-lab
       - name: Run tests
         working-directory: tools/kokoro-weight-lab
