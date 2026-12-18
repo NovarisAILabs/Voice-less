@@ -62,7 +62,7 @@ jobs:
         id: source
         run: |
           python - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, urllib.request
+          import json, os, urllib.request
           repo = os.environ["HF_REPO"]
           with urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}", timeout=30) as response:
               info = json.load(response)
