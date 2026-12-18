@@ -105,3 +105,20 @@ the blended voice sounds better. A separate compatible Kokoro inference setup
 and a controlled listening comparison are required before considering any
 runtime integration. The workflow artifact is experimental and must not
 replace the production voice.
+
+## Listening comparison artifact
+
+The cloud workflow now goes beyond embedding interpolation. After blending,
+it installs the Kokoro inference stack and generates three WAV files from the
+same fixed English test sentence:
+
+- `audio/original-af_heart.wav` — baseline A
+- `audio/original-af_bella.wav` — baseline B
+- `audio/blended-af_heart-af_bella-0.35.wav` — interpolated voice
+
+The exact filenames follow the workflow inputs. Download the
+`kokoro-voice-blend-audio-...` artifact from the successful GitHub Actions
+run, extract it, and play the WAV files in order. The workflow uses the
+official Kokoro inference package with the community SafeTensors voice
+embeddings; it does not alter the Android app or claim the blend is better.
+The audio is a listening sample, not a formal quality evaluation.
