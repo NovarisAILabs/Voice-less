@@ -37,12 +37,36 @@ def test_streaming_importer_safe_ids():
     assert mod.safe_id("speaker 1/utt:02") == "speaker_1_utt_02"
     assert mod.safe_id("...") == "utterance"
 
-
-def test_streaming_importer_rejects_missing_sample_rate():
+def test_streaming_importer_audio_decoder_and_legacy_payloads():
+    import numpy as np
     mod = load("00_stream_hf_speaker")
-    assert mod.audio_sample_rate({"sampling_rate": 24000}) == 24000
+    class Samples:
+        data = np.ones((1, 240), dtype=np.float32)
+        sample_rate = 24000
+    class Decoder:
+        def get_all_samples(self):
+            return Samples()
+    data, sr = mod.extract_waveform_and_sr(Decoder())
+    assert sr == 24000 and data.shape == (1, 240)
+    data, sr = mod.extract_waveform_and_sr({"array": np.ones(240), "sampling_rate": 24000})
+    assert sr == 24000 and data.shape == (240,)
+
+def test_streaming_importer_rejects_bad_audio_payloads():
     import pytest
-    with pytest.raises(ValueError, match="sampling_rate"):
-        mod.audio_sample_rate({"sampling_rate": 0})
-    with pytest.raises(ValueError, match="sampling_rate"):
-        mod.audio_sample_rate({})
+    mod = load("00_stream_hf_speaker")
+    with pytest.raises(ValueError, match="sample_rate"):
+        mod.extract_waveform_and_sr({"array": [0.1], "sampling_rate": 0})
+    with pytest.raises(TypeError, match="Unsupported audio payload"):
+        mod.extract_waveform_and_sr(None)
+
+def test_coverage_duration_supports_decoder_and_legacy():
+    import numpy as np
+    mod = load("06_audit_hf_speaker_coverage")
+    class Samples:
+        data = np.zeros((1, 24000), dtype=np.float32)
+        sample_rate = 24000
+    class Decoder:
+        def get_all_samples(self):
+            return Samples()
+    assert mod.duration_seconds(Decoder()) == 1.0
+    assert mod.duration_seconds({"array": np.zeros(48000), "sampling_rate": 24000}) == 2.0
