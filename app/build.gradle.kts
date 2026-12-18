@@ -19,6 +19,10 @@ android {
     versionCode = 2
     versionName = "2.0"
 
+    val gatewayUrl = providers.gradleProperty("VOICELESS_GATEWAY_URL").orElse("").get()
+        .replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "VOICELESS_GATEWAY_URL", "\"$gatewayUrl\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
