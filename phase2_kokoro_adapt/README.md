@@ -54,3 +54,17 @@ The importer supports `AudioDecoder.get_all_samples()` and legacy `array/samplin
 5. `05_make_splits.py` — deterministic train/validation split; probes excluded.
 
 Use one speaker only. If speaker 84 has less than 60 QC-approved minutes in the training split, evaluate another single speaker rather than pooling voices. No training or GPU workflow is included. Raw audio and downloaded data must remain untracked by Git.
+
+
+## Candidate speaker duration audit
+
+The initial schema inventory found speaker IDs 6209, 3922, 8088, and 8699 among the most frequent IDs (counts are not duration). Run the multi-candidate auditor to measure decoded raw minutes for all candidates in one streaming pass per split:
+
+```bash
+python phase2_kokoro_adapt/scripts/08_audit_hf_speaker_candidates.py \
+  --dataset mythicinfinity/libritts_r --config clean \
+  --split train.clean.100 --speaker-ids 6209,3922,8088,8699 \
+  --output phase2_kokoro_adapt/processed/qc/candidates_train_clean_100.json
+```
+
+Repeat with `--split train.clean.360`. The branch workflow performs both full scans automatically. Only IDs with a complete scan and at least 60 raw minutes pass this preliminary gate. Raw duration is not QC-approved duration, and this audit does not stage or save audio. Select one speaker only; never combine different speakers or treat counts from separate splits as additive evidence.
