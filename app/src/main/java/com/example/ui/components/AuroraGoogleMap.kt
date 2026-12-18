@@ -97,7 +97,7 @@ fun AuroraOpenMapViewport(
         update = {
             mapRef[0]?.let { map ->
                 map.style?.let { style ->
-                    (style.getSource(ROUTE_SOURCE_ID) as? GeoJsonSource)?.setGeoJson(routeFeatures(latestMapData))
+                    (style.getSource(ROUTE_SOURCE_ID) as? GeoJsonSource)?.setGeoJson(routeFeatures(latestMapData, latestRoadRoute))
                     (style.getSource(POINTS_SOURCE_ID) as? GeoJsonSource)?.setGeoJson(pointFeatures(latestMapData))
                     latestCameraTarget?.let {
                         map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.lat, it.lon), 13.5))
