@@ -1,0 +1,157 @@
+package com.example.data.ai
+
+import java.net.URI
+import java.time.Instant
+import java.util.Locale
+
+/** Provider-neutral contracts used by VERA before Android-specific rendering. */
+internal object VeraCore {
+    const val SCHEMA_VERSION = "1.0"
+
+    enum class Status { STREAMING, COMPLETE, PARTIAL, FAILED }
+    enum class Kind { TEXT, IMAGE, GALLERY, BUSINESS, PRODUCT, PLACE, MAP, CHART, TABLE, NEWS, VIDEO, AUDIO, DOCUMENT, CITATION, INTERACTIVE, UNKNOWN }
+    enum class Verification { VERIFIED, UNVERIFIED, UNAVAILABLE }
+    enum class Intent { EXPLAIN, DISCOVER, COMPARE, NAVIGATE, RESEARCH, CALCULATE, SUMMARIZE, CREATE, TROUBLESHOOT, RECOMMEND, MONITOR, UNKNOWN }
+    enum class Layout { TEXT, STACK, HERO, COLLAGE, BENTO, CAROUSEL, COMPARISON, TABLE, CHART, MAP_WITH_DETAILS, STEPS, DIAGRAM }
+    enum class Device { MOBILE, TABLET, DESKTOP }
+
+    data class Source(
+        val id: String, val title: String, val url: String, val type: String = "other",
+        val verification: Verification = Verification.UNVERIFIED, val publisher: String? = null
+    )
+    data class Segment(
+        val id: String, val order: Int, val kind: Kind, val payload: Map<String, String> = emptyMap(),
+        val sourceIds: List<String> = emptyList(), val ready: Boolean = true, val importance: Double = 0.5
+    )
+    data class Response(
+        val id: String, val status: Status, val provider: String? = null,
+        val segments: List<Segment>, val sources: List<Source> = emptyList(),
+        val schemaVersion: String = SCHEMA_VERSION, val updatedAt: String = Instant.now().toString()
+    )
+    data class Features(
+        val intentRelevance: Double, val complexity: Double, val dataAvailability: Double,
+        val interactionValue: Double, val evidenceAvailability: Double,
+        val redundancyPenalty: Double = 0.0, val renderingCost: Double = 0.0
+    )
+    data class Candidate(val type: Kind, val segmentId: String, val score: Double, val reason: String)
+    data class Viewport(val widthDp: Int, val heightDp: Int, val device: Device, val reducedMotion: Boolean = false)
+    data class RenderPlan(val intent: Intent, val layout: Layout, val selected: List<Candidate>, val fallbackToText: Boolean, val sourceIds: List<String>)
+
+    interface Renderer {
+        val kind: Kind
+        fun supports(payload: Map<String, String>): Boolean
+    }
+    class Registry(renderers: List<Renderer>) {
+        private val byKind = renderers.associateBy { it.kind }.also {
+            require(it.size == renderers.size) { "Duplicate VERA renderer registration" }
+        }
+        fun supports(segment: Segment): Boolean = byKind[segment.kind]?.supports(segment.payload) == true
+        fun registeredKinds(): Set<Kind> = byKind.keys
+    }
+
+    fun score(f: Features): Double {
+        val values = listOf(f.intentRelevance, f.complexity, f.dataAvailability, f.interactionValue,
+            f.evidenceAvailability, f.redundancyPenalty, f.renderingCost)
+        require(values.all { it.isFinite() && it in 0.0..1.0 }) { "VERA feature values must be normalized to 0..1" }
+        val score = .25*f.intentRelevance + .15*f.complexity + .20*f.dataAvailability +
+            .15*f.interactionValue + .15*f.evidenceAvailability - .07*f.redundancyPenalty - .03*f.renderingCost
+        return score.coerceIn(0.0, 1.0)
+    }
+
+    fun validateSources(response: Response): Response {
+        val ids = response.sources.map { it.id }.toSet()
+        val safeSources = response.sources.filter { source ->
+            source.id.isNotBlank() && isSafeHttpUrl(source.url)
+        }
+        val safeIds = safeSources.map { it.id }.toSet()
+        val segments = response.segments.map { segment ->
+            segment.copy(sourceIds = segment.sourceIds.filter { it in ids && it in safeIds })
+        }
+        return response.copy(segments = segments, sources = safeSources)
+    }
+
+    fun isSafeHttpUrl(raw: String): Boolean = try {
+        val uri = URI(raw.trim())
+        (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) &&
+            !uri.host.isNullOrBlank() && uri.userInfo == null
+    } catch (_: Exception) { false }
+
+    fun classify(request: String): Intent {
+        val q = request.lowercase(Locale.US)
+        return when {
+            Regex("\\b(compare|versus|\\bvs\\.?|difference between|pros and cons)\\b").containsMatchIn(q) -> Intent.COMPARE
+            Regex("\\b(route|directions|navigate|map to)\\b").containsMatchIn(q) -> Intent.NAVIGATE
+            Regex("\\b(latest|recent|research|sources|news|current)\\b").containsMatchIn(q) -> Intent.RESEARCH
+            Regex("\\b(debug|fix|error|not working|broken|troubleshoot)\\b").containsMatchIn(q) -> Intent.TROUBLESHOOT
+            Regex("\\b(recommend|suggest|which should|best)\\b").containsMatchIn(q) -> Intent.RECOMMEND
+            Regex("\\b(summarize|summary|tl;dr)\\b").containsMatchIn(q) -> Intent.SUMMARIZE
+            Regex("\\b(calculate|solve|equation|\\d+\\s*[+*/-]\\s*\\d+)\\b").containsMatchIn(q) -> Intent.CALCULATE
+            Regex("\\b(how to|steps|tutorial|walk me through)\\b").containsMatchIn(q) -> Intent.CREATE
+            Regex("\\b(explain|why|how does|what is)\\b").containsMatchIn(q) -> Intent.EXPLAIN
+            Regex("\\b(show me|find|where is|discover)\\b").containsMatchIn(q) -> Intent.DISCOVER
+            else -> Intent.UNKNOWN
+        }
+    }
+
+    fun plan(response: Response, request: String, viewport: Viewport, registry: Registry): RenderPlan {
+        val safe = validateSources(response)
+        val intent = classify(request)
+        val sourceIds = safe.sources.map { it.id }.toSet()
+        val candidates = safe.segments.filter { it.ready && registry.supports(it) }.mapNotNull { segment ->
+            val evidence = if (segment.sourceIds.any { it in sourceIds }) 1.0 else 0.0
+            val data = if (segment.payload.isNotEmpty()) 1.0 else 0.0
+            val relevance = when (intent) {
+                Intent.COMPARE -> if (segment.kind in setOf(Kind.TABLE, Kind.PRODUCT, Kind.IMAGE, Kind.GALLERY)) .95 else .35
+                Intent.NAVIGATE -> if (segment.kind in setOf(Kind.MAP, Kind.PLACE)) 1.0 else .2
+                Intent.RESEARCH -> if (segment.kind in setOf(Kind.CITATION, Kind.NEWS, Kind.TABLE)) .9 else .4
+                Intent.DISCOVER -> if (segment.kind in setOf(Kind.IMAGE, Kind.GALLERY, Kind.PLACE, Kind.BUSINESS)) .9 else .4
+                else -> if (segment.kind == Kind.TEXT) .25 else .65
+            }
+            val score = score(Features(relevance, segment.importance.coerceIn(0.0,1.0), data,
+                if (segment.kind in setOf(Kind.MAP, Kind.GALLERY, Kind.INTERACTIVE)) .8 else .2,
+                evidence, renderingCost = if (viewport.device == Device.MOBILE && segment.kind in setOf(Kind.CHART, Kind.MAP)) .25 else .05))
+            if (score >= .58 && data >= .5) Candidate(segment.kind, segment.id, score, "Validated payload; intent=$intent") else null
+        }.sortedByDescending { it.score }
+        val deduped = candidates.distinctBy { it.type to it.segmentId }.take(if (viewport.device == Device.MOBILE) 4 else 8)
+        val layout = when {
+            deduped.isEmpty() -> Layout.TEXT
+            intent == Intent.COMPARE -> Layout.COMPARISON
+            intent == Intent.NAVIGATE && deduped.any { it.type == Kind.MAP } -> Layout.MAP_WITH_DETAILS
+            deduped.count { it.type == Kind.IMAGE || it.type == Kind.GALLERY } >= 3 -> if (viewport.widthDp < 600) Layout.CAROUSEL else Layout.COLLAGE
+            deduped.any { it.type == Kind.CHART } -> Layout.CHART
+            deduped.any { it.type == Kind.TABLE } -> Layout.TABLE
+            deduped.size == 1 -> Layout.HERO
+            else -> Layout.STACK
+        }
+        return RenderPlan(intent, layout, deduped, deduped.isEmpty(), deduped.flatMap { candidate ->
+            safe.segments.firstOrNull { it.id == candidate.segmentId }?.sourceIds.orEmpty()
+        }.distinct())
+    }
+
+    /** Prompt-side guardrails connect deterministic VERA policy to the existing provider stream. */
+    fun promptDirective(request: String, responseStyle: String): String {
+        val intent = classify(request)
+        val mobile = "Prioritize a phone-first layout; stack or horizontally scroll dense content instead of shrinking text."
+        val policy = when (intent) {
+            Intent.COMPARE -> "Use parallel comparison fields and a compact table only when comparable data is present."
+            Intent.NAVIGATE -> "Only render maps/routes from real tool-provided locations or coordinates; otherwise provide text."
+            Intent.RESEARCH -> "Keep claim-to-source attribution; cite only actual source records and never infer a source from a URL-like string."
+            Intent.DISCOVER -> "Use image/entity visuals only when real validated results exist; retain descriptive text fallback."
+            Intent.TROUBLESHOOT -> "Prefer ordered diagnostic steps and safe fallbacks; do not claim a fix before verification."
+            Intent.CALCULATE -> "Keep calculations text-first and show units and checked arithmetic."
+            Intent.SUMMARIZE -> "Preserve source claims and qualifications without adding facts."
+            Intent.CREATE -> "Use clear ordered steps where procedural; do not fabricate controls."
+            Intent.EXPLAIN -> "Use a concise explanation and a diagram only when structured relationships are available."
+            else -> "Keep ordinary conversation text-first; do not force a visual card."
+        }
+        val detail = when (responseStyle.lowercase(Locale.US)) {
+            "concise" -> "Keep the response compact without omitting required facts."
+            "detailed" -> "Provide complete, organized detail without duplicated components."
+            else -> "Use balanced detail and descriptive hierarchy."
+        }
+        return "[VERA PIPELINE DIRECTIVE]\nIntent=$intent\n$policy\n$mobile\n$detail\n" +
+            "Never execute model HTML/JavaScript. Do not fabricate citations, coordinates, prices, ratings, images or actions. " +
+            "Validate required data and capability availability; if unavailable, render useful text instead. " +
+            "Keep sources adjacent to supported claims, preserve stable component identity, and avoid duplicate visuals."
+    }
+}
