@@ -7,7 +7,7 @@ export interface Env {
 }
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
-type ChatBody = { messages: ChatMessage[]; model?: string; temperature?: number; max_tokens?: number };
+type ChatBody = { messages: ChatMessage[]; temperature?: number; max_tokens?: number };
 
 const CHAT_PROVIDERS = ["gemini", "groq", "workers-ai", "openrouter"] as const;
 const RETRYABLE = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
@@ -40,8 +40,8 @@ async function verifyFirebaseIdToken(token: string, projectId: string): Promise<
 
     const response = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
     if (!response.ok) return false;
-    const jwks = await response.json() as { keys: JsonWebKey[] };
-    const jwk = jwks.keys.find((key) => (key as JsonWebKey & { kid?: string }).kid === header.kid);
+    const jwks = await response.json() as { keys: Array<JsonWebKey & { kid?: string }> };
+    const jwk = jwks.keys.find((key) => key.kid === header.kid);
     if (!jwk) return false;
     const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
     return crypto.subtle.verify(
@@ -81,7 +81,7 @@ async function callProvider(
   body: ChatBody,
 ): Promise<string> {
   const messages = body.messages;
-  const temperature = Math.min(1.5, Math.max(0, body.temperature ?? 0.7));
+  const temperature = Math.min(1.5, Math.max(0, body.temperature ?? 0.65));
   const maxTokens = Math.min(4096, Math.max(64, body.max_tokens ?? 1200));
 
   if (provider === "gemini") {
@@ -92,10 +92,10 @@ async function callProvider(
     }));
     const system = messages.find((m) => m.role === "system")?.content;
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(body.model || "gemini-2.5-flash")}:generateContent?key=${encodeURIComponent(env.GOOGLE_API_KEY)}`,
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
         body: JSON.stringify({
           contents,
           ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
@@ -113,16 +113,15 @@ async function callProvider(
   if (provider === "groq") {
     if (!env.GROQ_API_KEY) throw new Error("provider_not_configured");
     return openAiCompatible("https://api.groq.com/openai/v1/chat/completions", env.GROQ_API_KEY,
-      body.model || "llama-3.3-70b-versatile", messages, temperature, maxTokens);
+      "openai/gpt-oss-20b", messages, temperature, maxTokens);
   }
 
   if (provider === "openrouter") {
     if (!env.OPENROUTER_API_KEY) throw new Error("provider_not_configured");
     return openAiCompatible("https://openrouter.ai/api/v1/chat/completions", env.OPENROUTER_API_KEY,
-      body.model || "openrouter/free", messages, temperature, maxTokens);
+      "openrouter/free", messages, temperature, maxTokens);
   }
 
-  const lastUser = [...messages].reverse().find((m) => m.role === "user")?.content || "";
   const system = messages.find((m) => m.role === "system")?.content || "You are a helpful assistant.";
   const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
     messages: [{ role: "system", content: system }, ...messages.filter((m) => m.role !== "system")],
@@ -137,6 +136,7 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
   let body: ChatBody;
   try { body = await request.json() as ChatBody; } catch { return json({ error: "invalid_json" }, 400); }
   if (!Array.isArray(body.messages) || body.messages.length === 0 ||
+      body.messages.length > 40 ||
       body.messages.some((m) => !m || !["system", "user", "assistant"].includes(m.role) ||
         typeof m.content !== "string" || m.content.length > 20000)) {
     return json({ error: "invalid_messages" }, 400);
@@ -151,11 +151,7 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
       const status = (error as { status?: number }).status;
       const reason = error instanceof Error ? error.message : "provider_error";
       errors.push({ provider, reason });
-      // A quota, outage, timeout or configuration problem should move to the next provider.
-      // Invalid user input is rejected before provider calls and is never retried here.
-      if (status && !RETRYABLE.has(status) && status !== 401 && status !== 403 && status !== 404) {
-        continue;
-      }
+      if (status && !RETRYABLE.has(status) && status !== 401 && status !== 403 && status !== 404) continue;
     }
   }
   return json({ error: "all_providers_unavailable", attempted: errors }, 503);
@@ -167,18 +163,20 @@ async function handleTts(request: Request): Promise<Response> {
   if (typeof body.input !== "string" || !body.input.trim() || body.input.length > 500) {
     return json({ error: "tts_input_must_be_1_to_500_characters" }, 400);
   }
-  // TTS.ai currently documents anonymous free Kokoro streaming. The app retains
-  // its on-device Kokoro engine as the no-network fallback.
-  const upstream = await fetch("https://api.tts.ai/v1/tts/stream/", {
+  const voice = typeof body.voice === "string" && /^[a-z0-9_]{2,32}$/i.test(body.voice)
+    ? body.voice : "af_bella";
+  const upstream = await fetch("https://api.tts.ai/v1/tts/", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ input: body.input, model: body.model || "kokoro", voice: body.voice || "af_heart" }),
+    body: JSON.stringify({ text: body.input, model: "kokoro", voice, format: "mp3", stream: false }),
   });
-  if (!upstream.ok) return json({ error: "tts_provider_unavailable", status: upstream.status }, 503);
+  if (!upstream.ok) {
+    return json({ error: "tts_provider_unavailable", status: upstream.status }, 503);
+  }
   return new Response(upstream.body, {
     status: 200,
     headers: {
-      "content-type": upstream.headers.get("content-type") || "text/event-stream",
+      "content-type": upstream.headers.get("content-type") || "audio/mpeg",
       "cache-control": "no-store",
       "x-voice-provider": "tts.ai-kokoro",
     },
