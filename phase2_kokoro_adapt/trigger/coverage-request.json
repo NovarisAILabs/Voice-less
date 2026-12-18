@@ -1,9 +1,5 @@
 {
-  "speaker_ids": [
-    "6209",
-    "3922",
-    "8088",
-    "8699"
-  ],
-  "notes": "Final candidate duration audit request. Full scans of train.clean.100 and train.clean.360. Coverage only: no audio staging, redistribution, or training."
+  "all_speakers": true,
+  "speaker_ids": [],
+  "notes": "Rank all speakers in train.clean.360 by raw decoded duration. Coverage audit only: no audio staging, redistribution, speaker pooling, or training. QC-approved usable duration must pass separately."
 }
