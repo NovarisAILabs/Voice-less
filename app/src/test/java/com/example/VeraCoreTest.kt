@@ -41,6 +41,30 @@ class VeraCoreTest {
         assertEquals(1, safe.sources.size)
     }
 
+    @Test fun claimValidationRemovesUnknownAndUnsafeSources() {
+        val sources = listOf(VeraCore.Source("ok","Good","https://example.com"),
+            VeraCore.Source("bad","Unsafe","javascript:alert(1)"))
+        val claims = listOf(VeraCore.Claim("c","A claim",listOf("ok","bad","missing")))
+        val result = VeraCore.validateClaims(claims,sources).single()
+        assertEquals(listOf("ok"),result.sourceIds)
+        assertEquals("supported",result.status)
+        val unsupported = VeraCore.validateClaims(listOf(VeraCore.Claim("x","No source",listOf("missing"))),sources).single()
+        assertEquals("unsupported",unsupported.status)
+    }
+
+    @Test fun actionValidationRequiresPermissionAndSafePayload() {
+        val actions = listOf(
+            VeraCore.Action("a",VeraCore.ActionType.OPEN_URL,"Open",true,mapOf("url" to "javascript:alert(1)")),
+            VeraCore.Action("b",VeraCore.ActionType.SUBMIT,"Submit",true,mapOf("formId" to "f")),
+            VeraCore.Action("c",VeraCore.ActionType.COPY,"Copy",true,mapOf("text" to "hello"))
+        )
+        val result = VeraCore.validateActions(actions,setOf("submit"))
+        assertFalse(result[0].enabled)
+        assertTrue(result[1].enabled)
+        assertTrue(result[1].requiresConfirmation)
+        assertFalse(result[2].enabled)
+    }
+
     @Test fun plannerKeepsSimpleAnswersTextFirst() {
         val response = VeraCore.Response("r", VeraCore.Status.COMPLETE, segments = listOf(
             VeraCore.Segment("t",0,VeraCore.Kind.TEXT,mapOf("markdown" to "Hello"))
