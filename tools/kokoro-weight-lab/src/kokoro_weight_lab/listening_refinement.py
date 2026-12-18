@@ -12,13 +12,16 @@ from pathlib import Path
 import numpy as np
 import pyloudnorm as pyln
 import soundfile as sf
-from scipy.signal import butter, sosfilt
+from scipy.signal import butter, lfilter, sosfilt
 
 
 TARGET_LUFS = -18.0
 PEAK_CEILING_DBFS = -1.5
 SHELF_START_HZ = 6500.0
 SHELF_ATTENUATION_DB = -2.0
+DEESS_LOW_HZ = 5000.0
+DEESS_HIGH_HZ = 8000.0
+DEESS_MAX_REDUCTION = 0.35
 
 
 def loudness_match(samples: np.ndarray, sample_rate: int) -> tuple[np.ndarray, dict]:
@@ -53,6 +56,20 @@ def soften_high_shelf(samples: np.ndarray, sample_rate: int) -> np.ndarray:
     return (samples + (attenuation - 1.0) * high_band).astype(np.float32)
 
 
+def gentle_deess(samples: np.ndarray, sample_rate: int) -> np.ndarray:
+    """Apply level-dependent attenuation to the 5–8 kHz sibilance band."""
+    if sample_rate <= 2 * DEESS_HIGH_HZ:
+        raise ValueError("Sample rate is too low for the requested de-essing band")
+    bandpass = butter(3, [DEESS_LOW_HZ, DEESS_HIGH_HZ], btype="bandpass", fs=sample_rate, output="sos")
+    sibilance = sosfilt(bandpass, samples)
+    smoothing = np.exp(-1.0 / (sample_rate * 0.012))
+    envelope = lfilter([1.0 - smoothing], [1.0, -smoothing], np.abs(sibilance))
+    threshold = 0.018
+    amount = np.clip((envelope - threshold) / (threshold * 2.0), 0.0, 1.0)
+    reduction = DEESS_MAX_REDUCTION * amount
+    return (samples - sibilance * reduction).astype(np.float32)
+
+
 def process_tree(source_dir: Path, output_dir: Path) -> dict:
     output_dir.mkdir(parents=True, exist_ok=True)
     metrics = []
@@ -79,7 +96,7 @@ def process_tree(source_dir: Path, output_dir: Path) -> dict:
         }
         if "__expressive" in source.name:
             softened = np.column_stack([
-                soften_high_shelf(base[:, channel], sample_rate)
+                soften_high_shelf(gentle_deess(base[:, channel], sample_rate), sample_rate)
                 for channel in range(base.shape[1])
             ])
             # Re-match after EQ so brightness is not confused with playback level.
@@ -91,7 +108,9 @@ def process_tree(source_dir: Path, output_dir: Path) -> dict:
             sf.write(softened_path, softened, sample_rate, subtype="PCM_16")
             row["softened_alternative"] = str(softened_path)
             row["softening"] = {
-                "type": "gentle high-shelf attenuation",
+                "type": "gentle dynamic de-essing plus high-shelf attenuation",
+                "de_ess_band_hz": [DEESS_LOW_HZ, DEESS_HIGH_HZ],
+                "de_ess_max_reduction_fraction": DEESS_MAX_REDUCTION,
                 "start_hz": SHELF_START_HZ,
                 "attenuation_db": SHELF_ATTENUATION_DB,
                 "note": "Optional A/B listening variant; not an automatic production default."
@@ -123,6 +142,8 @@ def process_tree(source_dir: Path, output_dir: Path) -> dict:
             "note": "Peak limiting may reduce final integrated LUFS; per-channel measurements are recorded."
         },
         "softening": {
+            "de_ess_band_hz": [DEESS_LOW_HZ, DEESS_HIGH_HZ],
+            "de_ess_max_reduction_fraction": DEESS_MAX_REDUCTION,
             "high_shelf_start_hz": SHELF_START_HZ,
             "attenuation_db": SHELF_ATTENUATION_DB,
             "applied_only_to_case": "expressive",
