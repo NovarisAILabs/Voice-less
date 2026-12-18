@@ -50,7 +50,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y espeak-ng
           python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.9.1+cpu"
-          python -m pip install "safetensors>=0.4.3" "numpy>=1.26" "soundfile" "pyloudnorm"
+          python -m pip install "safetensors>=0.4.3" "numpy>=1.26" "soundfile" "pyloudnorm" "scipy>=1.11"
           python -m pip install "kokoro>=0.9.4"
       - name: Resolve immutable source revision
         id: source
@@ -170,6 +170,11 @@ jobs:
               "samples": rows
           }, indent=2))
           PY
+      - name: Create loudness-matched listening copies and expressive A/B variants
+        run: |
+          python tools/kokoro-weight-lab/src/kokoro_weight_lab/listening_refinement.py \
+            --input-dir benchmark-output/raw \
+            --output-dir benchmark-output/listening-refined
       - name: Hash all benchmark outputs
         run: |
           find benchmark-output -type f ! -name 'output-sha256.txt' -print0 | sort -z | xargs -0 sha256sum > benchmark-output/output-sha256.txt
