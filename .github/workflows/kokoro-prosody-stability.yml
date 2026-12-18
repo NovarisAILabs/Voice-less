@@ -1,0 +1,181 @@
+name: Kokoro Prosody and Stability Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      voice_a:
+        description: Baseline voice A
+        required: true
+        default: af_heart
+        type: string
+      voice_b:
+        description: Baseline voice B
+        required: true
+        default: af_bella
+        type: string
+  push:
+    branches:
+      - feat/kokoro-training-free-weight-lab
+    paths:
+      - ".github/workflows/kokoro-prosody-stability.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      VOICE_A: ${{ inputs.voice_a || 'af_heart' }}
+      VOICE_B: ${{ inputs.voice_b || 'af_bella' }}
+      HF_REPO: ranvier-labs/Kokoro-82M-safetensors
+      ALPHAS: "0.25,0.35,0.45,0.55"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate voice IDs
+        run: |
+          python - <<'PY'
+          import os, re
+          for key in ("VOICE_A", "VOICE_B"):
+              value = os.environ[key]
+              if not re.fullmatch(r"[a-z]{2}_[a-z0-9_]+", value):
+                  raise SystemExit(f"Invalid voice ID: {value!r}")
+          PY
+      - name: Install CPU-only Kokoro benchmark dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.9.1+cpu"
+          python -m pip install "safetensors>=0.4.3" "numpy>=1.26" "soundfile" "pyloudnorm"
+          python -m pip install "kokoro>=0.9.4"
+      - name: Resolve immutable source revision
+        id: source
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, urllib.request
+          with urllib.request.urlopen(f"https://huggingface.co/api/models/{os.environ['HF_REPO']}", timeout=30) as response:
+              info = json.load(response)
+          revision = info.get("sha", "")
+          if len(revision) != 40 or any(c not in "0123456789abcdef" for c in revision):
+              raise SystemExit("Could not resolve immutable Hugging Face revision")
+          print(f"revision={revision}")
+          PY
+      - name: Download and verify source voice embeddings
+        run: |
+          mkdir -p benchmark-inputs benchmark-output/raw benchmark-output/normalized
+          for voice in "$VOICE_A" "$VOICE_B"; do
+            url="https://huggingface.co/$HF_REPO/resolve/${{ steps.source.outputs.revision }}/voices/$voice.safetensors"
+            curl --fail --location --retry 3 --silent --show-error "$url" -o "benchmark-inputs/$voice.safetensors"
+          done
+          python - <<'PY'
+          import os
+          from safetensors.torch import load_file
+          for voice in (os.environ["VOICE_A"], os.environ["VOICE_B"]):
+              tensors = load_file(f"benchmark-inputs/{voice}.safetensors", device="cpu")
+              if set(tensors) != {"voice"} or tuple(tensors["voice"].shape) != (510, 1, 256):
+                  raise SystemExit(f"Unexpected voice tensor layout for {voice}")
+              if not tensors["voice"].isfinite().all():
+                  raise SystemExit(f"Non-finite values in {voice}")
+          PY
+          sha256sum benchmark-inputs/*.safetensors > benchmark-output/input-sha256.txt
+          cat > benchmark-output/provenance.json <<EOF
+          {
+            "source_repository": "$HF_REPO",
+            "source_revision": "${{ steps.source.outputs.revision }}",
+            "source_status": "unofficial community SafeTensors repack",
+            "voice_a": "$VOICE_A",
+            "voice_b": "$VOICE_B",
+            "alphas": [0.25, 0.35, 0.45, 0.55],
+            "training": "none",
+            "runtime": "Kokoro Python inference; CPU only"
+          }
+          EOF
+      - name: Generate long-form, expressive and punctuation stress tests
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          import numpy as np
+          import pyloudnorm as pyln
+          import soundfile as sf
+          import torch
+          from kokoro import KPipeline
+          from safetensors.torch import load_file
+          from safetensors.torch import save_file
+
+          torch.set_num_threads(2)
+          voice_a, voice_b = os.environ["VOICE_A"], os.environ["VOICE_B"]
+          alpha_values = [0.25, 0.35, 0.45, 0.55]
+          inputs = {
+              "neutral_long": "Good morning, and welcome. Today we are looking at how small changes can make a useful difference. First, take a moment to review the details, then decide which option works best for you. The goal is to keep everything clear, steady, and easy to follow from beginning to end.",
+              "expressive": "Really? That is wonderful news! I was not expecting the update so soon. Take a breath, look at what has changed, and then tell me what you think. If we get this right, the next step should feel much easier.",
+              "punctuation": "Before we begin, check three things: the date, the location, and the time. Are they correct? If so, let's continue... slowly, carefully, and with confidence! If not, pause—and review the information once more."
+          }
+          Path("benchmark-output/test-prompts.json").write_text(json.dumps(inputs, indent=2))
+          original_a = load_file(f"benchmark-inputs/{voice_a}.safetensors")["voice"]
+          original_b = load_file(f"benchmark-inputs/{voice_b}.safetensors")["voice"]
+          voices = {f"source-{voice_a}": original_a, f"source-{voice_b}": original_b}
+          for alpha in alpha_values:
+              blended = torch.lerp(original_a.float(), original_b.float(), alpha).to(original_a.dtype).contiguous()
+              label = f"blend-{alpha:.2f}"
+              voices[label] = blended
+              save_file({"voice": blended}, f"benchmark-output/{label}.safetensors",
+                        metadata={"voice_a": voice_a, "voice_b": voice_b, "alpha": str(alpha), "training": "none"})
+          pipeline = KPipeline(lang_code="a")
+          meter = pyln.Meter(24000)
+          rows = []
+          for voice_label, embedding in voices.items():
+              for case, text in inputs.items():
+                  chunks = []
+                  for _graphemes, _phonemes, audio in pipeline(text, voice=embedding, speed=1.0):
+                      if audio is not None:
+                          chunks.append(audio.detach().cpu().numpy())
+                  if not chunks:
+                      raise SystemExit(f"No audio generated for {voice_label}/{case}")
+                  waveform = np.concatenate(chunks).astype(np.float32)
+                  raw_path = Path("benchmark-output/raw") / f"{voice_label}__{case}.wav"
+                  sf.write(raw_path, waveform, 24000)
+                  loudness = float(meter.integrated_loudness(waveform))
+                  if not np.isfinite(loudness):
+                      raise SystemExit(f"Invalid integrated loudness for {voice_label}/{case}")
+                  gain_db = -18.0 - loudness
+                  gain = 10.0 ** (gain_db / 20.0)
+                  normalized = waveform * gain
+                  peak = float(np.max(np.abs(normalized)))
+                  peak_limit = 10.0 ** (-1.5 / 20.0)
+                  if peak > peak_limit:
+                      normalized *= peak_limit / peak
+                  normalized_loudness = float(meter.integrated_loudness(normalized))
+                  normalized_peak = float(np.max(np.abs(normalized)))
+                  normalized_path = Path("benchmark-output/normalized") / f"{voice_label}__{case}.wav"
+                  sf.write(normalized_path, normalized, 24000)
+                  rows.append({
+                      "voice": voice_label, "case": case,
+                      "duration_seconds": round(len(waveform) / 24000, 3),
+                      "raw_integrated_lufs": round(loudness, 2),
+                      "applied_gain_db_before_peak_guard": round(gain_db, 2),
+                      "normalized_integrated_lufs": round(normalized_loudness, 2),
+                      "normalized_sample_peak_dbfs": round(20 * np.log10(max(normalized_peak, 1e-12)), 2),
+                      "raw_file": str(raw_path), "normalized_file": str(normalized_path)
+                  })
+                  print(f"Generated {voice_label}/{case}: {len(waveform)/24000:.1f}s")
+          Path("benchmark-output/metrics.json").write_text(json.dumps({
+              "target_loudness_lufs": -18.0,
+              "peak_ceiling_dbfs": -1.5,
+              "note": "Peak guard can lower final LUFS; these metrics are diagnostics, not a subjective quality score.",
+              "samples": rows
+          }, indent=2))
+          PY
+      - name: Hash all benchmark outputs
+        run: |
+          find benchmark-output -type f ! -name 'output-sha256.txt' -print0 | sort -z | xargs -0 sha256sum > benchmark-output/output-sha256.txt
+      - name: Upload benchmark audio and reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: kokoro-prosody-stability-${{ env.VOICE_A }}-${{ env.VOICE_B }}
+          path: benchmark-output/
+          retention-days: 14
