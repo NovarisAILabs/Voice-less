@@ -1,4 +1,4 @@
-name: LibriTTS-R Speaker 84 Coverage and Smoke Test
+name: LibriTTS-R Candidate Speaker Coverage Audit
 
 on:
   push:
@@ -8,32 +8,17 @@ on:
       - phase2_kokoro_adapt/trigger/coverage-request.json
   workflow_dispatch:
     inputs:
-      speaker_id:
-        description: "Single speaker ID to audit"
+      speaker_ids:
+        description: "Comma-separated candidate speaker IDs"
         required: true
-        default: "84"
+        default: "6209,3922,8088,8699"
         type: string
-      run_smoke_test:
-        description: "Also stage up to 20 dev.clean clips"
-        required: true
-        default: true
-        type: boolean
-      human_permission_confirmed:
-        description: "I reviewed the dataset card and confirm the intended use is permitted"
-        required: true
-        default: false
-        type: boolean
 
 permissions:
   contents: read
 
-env:
-  SPEAKER_ID: ${{ github.event.inputs.speaker_id || '84' }}
-  RUN_SMOKE_TEST: ${{ github.event.inputs.run_smoke_test == 'true' }}
-  HUMAN_PERMISSION_CONFIRMED: ${{ github.event.inputs.human_permission_confirmed == 'true' }}
-
 jobs:
-  coverage-and-smoke:
+  candidate-coverage:
     if: github.ref == 'refs/heads/feat/kokoro-training-free-weight-lab'
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -43,64 +28,41 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: |
-            phase2_kokoro_adapt/requirements.txt
-            phase2_kokoro_adapt/requirements-streaming.txt
-      - name: Install FFmpeg and audio dependencies
+          cache-dependency-path: phase2_kokoro_adapt/requirements-streaming.txt
+      - name: Install audio dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-          python -m pip install -r phase2_kokoro_adapt/requirements.txt
           python -m pip install -r phase2_kokoro_adapt/requirements-streaming.txt
-      - name: Inspect actual schema and speaker IDs in train.clean.100
+          python -m pip install numpy
+      - name: Read candidate IDs
+        id: candidates
+        env:
+          INPUT_IDS: ${{ github.event.inputs.speaker_ids }}
         run: |
-          python phase2_kokoro_adapt/scripts/07_inspect_hf_speaker_schema.py \
+          if [ -n "$INPUT_IDS" ]; then
+            echo "ids=$INPUT_IDS" >> "$GITHUB_OUTPUT"
+          else
+            IDS=$(python -c "import json; print(','.join(json.load(open('phase2_kokoro_adapt/trigger/coverage-request.json'))['speaker_ids']))")
+            echo "ids=$IDS" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Audit candidates in train.clean.100
+        run: |
+          python phase2_kokoro_adapt/scripts/08_audit_hf_speaker_candidates.py \
             --dataset mythicinfinity/libritts_r --config clean \
-            --split train.clean.100 --speaker-id "${{ env.SPEAKER_ID }}" \
-            --output phase2_kokoro_adapt/processed/qc/schema_train_clean_100.json
-      - name: Inspect actual schema and speaker IDs in train.clean.360
+            --split train.clean.100 --speaker-ids "${{ steps.candidates.outputs.ids }}" \
+            --output phase2_kokoro_adapt/processed/qc/candidates_train_clean_100.json
+      - name: Audit candidates in train.clean.360
         run: |
-          python phase2_kokoro_adapt/scripts/07_inspect_hf_speaker_schema.py \
+          python phase2_kokoro_adapt/scripts/08_audit_hf_speaker_candidates.py \
             --dataset mythicinfinity/libritts_r --config clean \
-            --split train.clean.360 --speaker-id "${{ env.SPEAKER_ID }}" \
-            --output phase2_kokoro_adapt/processed/qc/schema_train_clean_360.json
-      - name: Audit speaker coverage in train.clean.100
-        run: |
-          python phase2_kokoro_adapt/scripts/06_audit_hf_speaker_coverage.py \
-            --dataset mythicinfinity/libritts_r --config clean \
-            --split train.clean.100 --speaker-id "${{ env.SPEAKER_ID }}" \
-            --output phase2_kokoro_adapt/processed/qc/speaker_${{ env.SPEAKER_ID }}_train_clean_100.json
-      - name: Audit speaker coverage in train.clean.360
-        run: |
-          python phase2_kokoro_adapt/scripts/06_audit_hf_speaker_coverage.py \
-            --dataset mythicinfinity/libritts_r --config clean \
-            --split train.clean.360 --speaker-id "${{ env.SPEAKER_ID }}" \
-            --output phase2_kokoro_adapt/processed/qc/speaker_${{ env.SPEAKER_ID }}_train_clean_360.json
-      - name: Stage dev.clean smoke sample
-        if: env.RUN_SMOKE_TEST == 'true' && env.HUMAN_PERMISSION_CONFIRMED == 'true'
-        run: |
-          python phase2_kokoro_adapt/scripts/00_stream_hf_speaker.py \
-            --dataset mythicinfinity/libritts_r --config dev --split dev.clean \
-            --speaker-id "${{ env.SPEAKER_ID }}" \
-            --speaker-column speaker_id --audio-column audio \
-            --text-column text_normalized --id-column id --limit 20 \
-            --license "CC BY 4.0" \
-            --source-url "https://huggingface.co/datasets/mythicinfinity/libritts_r" \
-            --reviewer "${{ github.actor }}" --permission-confirmed \
-            --output-dir phase2_kokoro_adapt/raw/hf_staged_smoke
-      - name: Explain skipped smoke test
-        if: env.RUN_SMOKE_TEST == 'true' && env.HUMAN_PERMISSION_CONFIRMED != 'true'
-        run: echo "Smoke staging skipped because human_permission_confirmed was not checked."
-      - name: Upload coverage reports and smoke artifacts
+            --split train.clean.360 --speaker-ids "${{ steps.candidates.outputs.ids }}" \
+            --output phase2_kokoro_adapt/processed/qc/candidates_train_clean_360.json
+      - name: Upload coverage reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: libritts-r-speaker-${{ env.SPEAKER_ID }}-coverage-smoke
-          path: |
-            phase2_kokoro_adapt/processed/qc/schema_train_clean_100.json
-            phase2_kokoro_adapt/processed/qc/schema_train_clean_360.json
-            phase2_kokoro_adapt/processed/qc/speaker_${{ env.SPEAKER_ID }}_train_clean_100.json
-            phase2_kokoro_adapt/processed/qc/speaker_${{ env.SPEAKER_ID }}_train_clean_360.json
-            phase2_kokoro_adapt/raw/hf_staged_smoke/
+          name: libritts-r-candidate-speaker-duration-audit
+          path: phase2_kokoro_adapt/processed/qc/candidates_train_clean_*.json
           if-no-files-found: warn
           retention-days: 7
