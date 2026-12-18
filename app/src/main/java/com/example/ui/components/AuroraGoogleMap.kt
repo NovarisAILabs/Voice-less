@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.domain.model.MapPoint
 import com.example.domain.model.SpatialMapData
+import com.example.domain.navigation.RouteCoordinate
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.camera.CameraPosition
@@ -41,11 +42,13 @@ fun AuroraOpenMapViewport(
     simProgress: Float = 0f,
     isSimulating: Boolean = false,
     cameraTarget: MapPoint? = null,
+    roadRoute: List<RouteCoordinate>? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val latestMapData by rememberUpdatedState(mapData)
     val latestCameraTarget by rememberUpdatedState(cameraTarget)
+    val latestRoadRoute by rememberUpdatedState(roadRoute)
     val latestTilted by rememberUpdatedState(tilted)
     remember { MapLibre.getInstance(context.applicationContext) }
     val mapRef = remember { arrayOfNulls<MapLibreMap>(1) }
@@ -75,7 +78,7 @@ fun AuroraOpenMapViewport(
                     map.uiSettings.isCompassEnabled = true
                     map.setStyle(org.maplibre.android.maps.Style.Builder().fromUri(OPENFREEMAP_STYLE)) { style ->
                         // Read the latest Compose state when the asynchronous style finishes loading.
-                        style.addSource(GeoJsonSource(ROUTE_SOURCE_ID, routeFeatures(latestMapData)))
+                        style.addSource(GeoJsonSource(ROUTE_SOURCE_ID, routeFeatures(latestMapData, latestRoadRoute)))
                         style.addSource(GeoJsonSource(POINTS_SOURCE_ID, pointFeatures(latestMapData)))
                         style.addLayer(LineLayer("aurora-route-line", ROUTE_SOURCE_ID).withProperties(
                             lineColor("#477BFF"), lineWidth(4f)
@@ -106,8 +109,10 @@ fun AuroraOpenMapViewport(
     )
 }
 
-private fun routeFeatures(data: SpatialMapData): FeatureCollection {
-    val coords = if (data.routePolyline.size >= 2) {
+private fun routeFeatures(data: SpatialMapData, roadRoute: List<RouteCoordinate>?): FeatureCollection {
+    val coords = if (!roadRoute.isNullOrEmpty() && roadRoute.size >= 2) {
+        roadRoute.map { Point.fromLngLat(it.longitude, it.latitude) }
+    } else if (data.routePolyline.size >= 2) {
         data.routePolyline.map { Point.fromLngLat(it.lon, it.lat) }
     } else {
         listOf(
