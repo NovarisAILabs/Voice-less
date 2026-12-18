@@ -132,7 +132,10 @@ internal object VeraCore {
         val host = uri.host?.lowercase(Locale.US).orEmpty()
         val privateHost = host == "localhost" || host.endsWith(".local") ||
             host == "0.0.0.0" || host.startsWith("127.") || host.startsWith("10.") ||
-            host.startsWith("192.168.") || Regex("^172\\.(1[6-9]|2[0-9]|3[0-1])\\..+").matches(host)
+            host.startsWith("192.168.") || host.startsWith("169.254.") ||
+            host == "::1" || host == "0:0:0:0:0:0:0:1" ||
+            host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:") ||
+            Regex("^172\\.(1[6-9]|2[0-9]|3[0-1])\\..+").matches(host)
         (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) &&
             host.isNotBlank() && !privateHost && uri.userInfo == null
     } catch (_: Exception) { false }
