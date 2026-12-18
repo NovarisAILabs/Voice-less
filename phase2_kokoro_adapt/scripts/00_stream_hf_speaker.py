@@ -15,6 +15,16 @@ def safe_id(value):
     value = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(value)).strip("._")
     return value[:100] or "utterance"
 
+def audio_sample_rate(audio):
+    """Return a valid positive sample rate or fail with a useful message."""
+    try:
+        rate = int(audio.get("sampling_rate") or 0)
+    except (TypeError, ValueError):
+        rate = 0
+    if rate <= 0:
+        raise ValueError("Decoded audio is missing a valid positive sampling_rate")
+    return rate
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--dataset", required=True, help="Hugging Face dataset ID, e.g. org/name")
@@ -95,7 +105,11 @@ def main():
                 uid = f"{uid}_{written:05d}"
             seen.add(uid)
             target = out / f"{uid}.wav"
-            sf.write(str(target), array, int(audio.get("sampling_rate") or 0), subtype="PCM_16")
+            try:
+                sample_rate = audio_sample_rate(audio)
+            except ValueError as exc:
+                raise SystemExit(f"Invalid audio for utterance {uid!r}: {exc}") from exc
+            sf.write(str(target), array, sample_rate, subtype="PCM_16")
             writer.writerow({
                 "utterance_id": uid,
                 "audio_path": str(target.resolve()),
