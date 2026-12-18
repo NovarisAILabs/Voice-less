@@ -27,6 +27,8 @@ class VeraCoreTest {
         assertTrue(VeraCore.isSafeHttpUrl("https://example.com/source"))
         assertFalse(VeraCore.isSafeHttpUrl("javascript:alert(1)"))
         assertFalse(VeraCore.isSafeHttpUrl("file:///etc/passwd"))
+        assertFalse(VeraCore.isSafeHttpUrl("https://localhost/private"))
+        assertFalse(VeraCore.isSafeHttpUrl("http://192.168.1.10/admin"))
         assertFalse(VeraCore.isSafeHttpUrl("https://user:pass@example.com"))
     }
 
@@ -54,6 +56,15 @@ class VeraCoreTest {
         ))
         val plan = VeraCore.plan(response,"directions to Benin City",VeraCore.Viewport(390,800,VeraCore.Device.MOBILE),registry)
         assertEquals(VeraCore.Layout.MAP_WITH_DETAILS, plan.layout)
+    }
+
+    @Test fun plannerRejectsMapWithoutValidCoordinates() {
+        val response = VeraCore.Response("r", VeraCore.Status.COMPLETE, segments = listOf(
+            VeraCore.Segment("m",0,VeraCore.Kind.MAP,mapOf("place" to "Benin City"),importance=.9)
+        ))
+        val plan = VeraCore.plan(response,"directions to Benin City",VeraCore.Viewport(390,800,VeraCore.Device.MOBILE),registry)
+        assertEquals(VeraCore.Layout.TEXT, plan.layout)
+        assertTrue(plan.selected.isEmpty())
     }
 
     @Test fun streamReconcilerPreservesIdentityAndSortsOrder() {
