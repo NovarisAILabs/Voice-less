@@ -1,0 +1,9 @@
+name = "voiceless-provider-gateway"
+main = "src/index.ts"
+compatibility_date = "2026-12-18"
+
+[ai]
+binding = "AI"
+
+[vars]
+FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
