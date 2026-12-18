@@ -101,10 +101,9 @@ import androidx.core.content.ContextCompat
 import com.example.domain.model.CanvasArtifact
 import com.example.domain.model.ChatMessage
 import com.example.domain.model.OrbState
-import com.example.ui.components.Aurora3DGlobeCanvas
 import com.example.ui.components.AuroraGoogleMapViewport
+import com.example.ui.components.AuroraCesiumGlobeView
 import com.example.ui.components.GenerativeBlockView
-import com.example.ui.components.GlobeCityPin
 import com.example.ui.components.MarkdownRichText
 import com.example.ui.theme.AuroraColors
 import com.example.ui.theme.LocalAuroraColors
@@ -1152,13 +1151,9 @@ fun CanvasArtifactDrawer(
                                 .clip(MaterialTheme.shapes.large)
                         ) {
                             if (mode == "3d") {
-                                Aurora3DGlobeCanvas(
-                                    modifier = Modifier.fillMaxSize(),
-                                    cities = listOf(
-                                        GlobeCityPin(mapData.origin.name, mapData.origin.lat, mapData.origin.lon, AuroraColors.OrbCyan),
-                                        GlobeCityPin(mapData.destination.name, mapData.destination.lat, mapData.destination.lon, AuroraColors.OrbEmerald)
-                                    ),
-                                    routeArc = mapData.origin to mapData.destination
+                                AuroraCesiumGlobeView(
+                                    mapData = mapData,
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             } else {
                                 AuroraGoogleMapViewport(mapData = mapData, activeStepId = stepId, tilted = mode == "tilted", modifier = Modifier.fillMaxSize())
