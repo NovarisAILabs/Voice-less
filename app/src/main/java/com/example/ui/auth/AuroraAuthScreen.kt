@@ -82,7 +82,7 @@ private const val TAG = "Auth"
  */
 private fun googleWebClientId(context: Context): String? {
     val configured = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
-    if (configured.isNotEmpty()) return configured
+    if (configured.isNotEmpty() && configured != "__AURORA_OPTIONAL_EMPTY__") return configured
 
     val resourceId = context.resources.getIdentifier(
         "default_web_client_id",

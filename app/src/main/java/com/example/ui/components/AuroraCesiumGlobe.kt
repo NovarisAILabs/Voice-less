@@ -55,7 +55,12 @@ fun AuroraCesiumGlobeView(
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val latestLiveLocation by rememberUpdatedState(liveLocation)
     val html = remember(mapData.origin, mapData.destination, mapData.routePolyline, cameraTarget, roadRoute) {
-        buildCesiumGlobeHtml(mapData, cameraTarget, roadRoute, BuildConfig.CESIUM_ION_TOKEN)
+        buildCesiumGlobeHtml(
+            mapData,
+            cameraTarget,
+            roadRoute,
+            BuildConfig.CESIUM_ION_TOKEN.takeUnless { it == "__AURORA_OPTIONAL_EMPTY__" }.orEmpty()
+        )
     }
 
     DisposableEffect(webViewRef) {
