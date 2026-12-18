@@ -105,6 +105,9 @@ import android.location.LocationManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.example.domain.navigation.AuroraRoadRoute
+import com.example.domain.navigation.AuroraRoutingClient
+import com.example.domain.navigation.RouteCoordinate
 import com.example.domain.model.CanvasArtifact
 import com.example.domain.model.MapPoint
 import com.example.domain.model.ChatMessage
@@ -1139,6 +1142,10 @@ fun CanvasArtifactDrawer(
                         var mapSearchQuery by remember { mutableStateOf("") }
                         var mapSearchMessage by remember { mutableStateOf("") }
                         var cameraTarget by remember(mapData) { mutableStateOf<MapPoint?>(null) }
+                        var roadRoute by remember(mapData) { mutableStateOf<AuroraRoadRoute?>(null) }
+                        var routeLoading by remember(mapData) { mutableStateOf(false) }
+                        var routeMessage by remember(mapData) { mutableStateOf("") }
+                        val routingClient = remember { AuroraRoutingClient() }
                         val mapContext = LocalContext.current
                         val mapScope = rememberCoroutineScope()
                         val locationPermissionLauncher = rememberLauncherForActivityResult(
@@ -1231,6 +1238,64 @@ fun CanvasArtifactDrawer(
                                 Text(mapSearchMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
+                        Button(
+                            onClick = {
+                                mapScope.launch {
+                                    routeLoading = true
+                                    routeMessage = "Calculating the driving route…"
+                                    roadRoute = null
+                                    val result = routingClient.getDrivingRoute(
+                                        RouteCoordinate(mapData.origin.lat, mapData.origin.lon),
+                                        RouteCoordinate(mapData.destination.lat, mapData.destination.lon)
+                                    )
+                                    result.fold(
+                                        onSuccess = {
+                                            roadRoute = it
+                                            routeMessage = "Driving route ready"
+                                        },
+                                        onFailure = {
+                                            routeMessage = it.message ?: "Could not calculate a route. Try again."
+                                        }
+                                    )
+                                    routeLoading = false
+                                }
+                            },
+                            enabled = !routeLoading,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = CircleShape
+                        ) {
+                            Text(if (routeLoading) "Calculating route…" else "Get real driving route")
+                        }
+                        if (routeMessage.isNotBlank()) {
+                            Text(routeMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (roadRoute != null) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.large,
+                                color = ext.surfaceContainer
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        "${roadRoute!!.distanceLabel} · ${roadRoute!!.durationLabel}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        "Driving estimate · route supplied by OSRM-compatible routing",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    roadRoute!!.steps.forEachIndexed { index, routeStep ->
+                                        val distance = if (routeStep.distanceMeters >= 1000) "%.1f km".format(routeStep.distanceMeters / 1000.0) else "${routeStep.distanceMeters.toInt()} m"
+                                        Text("${index + 1}. ${routeStep.instruction} · $distance", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1241,10 +1306,11 @@ fun CanvasArtifactDrawer(
                                 AuroraCesiumGlobeView(
                                     mapData = mapData,
                                     cameraTarget = cameraTarget,
+                                    roadRoute = roadRoute?.geometry,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
-                                AuroraOpenMapViewport(mapData = mapData, activeStepId = stepId, tilted = mode == "tilted", cameraTarget = cameraTarget, modifier = Modifier.fillMaxSize())
+                                AuroraOpenMapViewport(mapData = mapData, activeStepId = stepId, tilted = mode == "tilted", cameraTarget = cameraTarget, roadRoute = roadRoute?.geometry, modifier = Modifier.fillMaxSize())
                             }
                         }
                         mapData.steps.forEach { step ->
