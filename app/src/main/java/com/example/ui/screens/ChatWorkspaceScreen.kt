@@ -101,7 +101,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.google.android.gms.location.LocationServices
+import android.location.LocationManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -109,7 +109,7 @@ import com.example.domain.model.CanvasArtifact
 import com.example.domain.model.MapPoint
 import com.example.domain.model.ChatMessage
 import com.example.domain.model.OrbState
-import com.example.ui.components.AuroraGoogleMapViewport
+import com.example.ui.components.AuroraOpenMapViewport
 import com.example.ui.components.AuroraCesiumGlobeView
 import com.example.ui.components.GenerativeBlockView
 import com.example.ui.components.MarkdownRichText
@@ -1148,16 +1148,10 @@ fun CanvasArtifactDrawer(
                                 permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
                             if (granted) {
                                 runCatching {
-                                    LocationServices.getFusedLocationProviderClient(mapContext).lastLocation
-                                        .addOnSuccessListener { location ->
-                                            if (location != null) {
-                                                cameraTarget = MapPoint("Your location", location.latitude, location.longitude)
-                                                mapSearchMessage = "Showing your last known location"
-                                            } else {
-                                                mapSearchMessage = "Location unavailable right now. Try again outdoors."
-                                            }
-                                        }
-                                        .addOnFailureListener { mapSearchMessage = "Could not get your location" }
+                                    lastKnownDeviceLocation(mapContext)?.let { location ->
+                                        cameraTarget = MapPoint("Your location", location.latitude, location.longitude)
+                                        mapSearchMessage = "Showing your last known location"
+                                    } ?: run { mapSearchMessage = "Location unavailable right now. Try again outdoors." }
                                 }.onFailure { mapSearchMessage = "Location services are unavailable" }
                             } else {
                                 mapSearchMessage = "Location permission was not granted"
@@ -1221,14 +1215,10 @@ fun CanvasArtifactDrawer(
                                     val coarse = ContextCompat.checkSelfPermission(mapContext, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
                                     if (fine || coarse) {
                                         runCatching {
-                                            LocationServices.getFusedLocationProviderClient(mapContext).lastLocation
-                                                .addOnSuccessListener { location ->
-                                                    if (location != null) {
-                                                        cameraTarget = MapPoint("Your location", location.latitude, location.longitude)
-                                                        mapSearchMessage = "Showing your last known location"
-                                                    } else mapSearchMessage = "Location unavailable right now."
-                                                }
-                                                .addOnFailureListener { mapSearchMessage = "Could not get your location" }
+                                            lastKnownDeviceLocation(mapContext)?.let { location ->
+                                                cameraTarget = MapPoint("Your location", location.latitude, location.longitude)
+                                                mapSearchMessage = "Showing your last known location"
+                                            } ?: run { mapSearchMessage = "Location unavailable right now." }
                                         }.onFailure { mapSearchMessage = "Location services are unavailable" }
                                     } else {
                                         locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -1254,7 +1244,7 @@ fun CanvasArtifactDrawer(
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
-                                AuroraGoogleMapViewport(mapData = mapData, activeStepId = stepId, tilted = mode == "tilted", cameraTarget = cameraTarget, modifier = Modifier.fillMaxSize())
+                                AuroraOpenMapViewport(mapData = mapData, activeStepId = stepId, tilted = mode == "tilted", cameraTarget = cameraTarget, modifier = Modifier.fillMaxSize())
                             }
                         }
                         mapData.steps.forEach { step ->
@@ -1303,5 +1293,14 @@ fun CanvasArtifactDrawer(
                 }
             }
         }
+    }
+}
+
+
+private fun lastKnownDeviceLocation(context: android.content.Context): android.location.Location? {
+    val manager = context.getSystemService(android.content.Context.LOCATION_SERVICE) as? LocationManager ?: return null
+    val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+    return providers.firstNotNullOfOrNull { provider ->
+        runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
     }
 }
