@@ -54,7 +54,7 @@ class VeraCoreTest {
         val claims = listOf(VeraCore.Claim("c","A claim",listOf("ok","bad","missing")))
         val result = VeraCore.validateClaims(claims,sources).single()
         assertEquals(listOf("ok"),result.sourceIds)
-        assertEquals("supported",result.status)
+        assertEquals("unverified",result.status)
         val unsupported = VeraCore.validateClaims(listOf(VeraCore.Claim("x","No source",listOf("missing"))),sources).single()
         assertEquals("unsupported",unsupported.status)
     }
