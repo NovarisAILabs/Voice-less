@@ -103,7 +103,7 @@ internal object VeraCore {
         val sourceIds = sources.filter { isSafeHttpUrl(it.url) }.map { it.id }.toSet()
         return claims.map { claim ->
             val valid = claim.sourceIds.filter { it in sourceIds }.distinct()
-            claim.copy(sourceIds = valid, status = if (valid.isEmpty()) "unsupported" else claim.status)
+            claim.copy(sourceIds = valid, status = if (valid.isEmpty()) "unsupported" else "unverified")
         }
     }
 
