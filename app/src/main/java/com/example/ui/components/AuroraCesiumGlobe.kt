@@ -29,6 +29,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.BuildConfig
 import com.example.domain.model.MapPoint
 import com.example.domain.model.SpatialMapData
+import com.example.domain.navigation.RouteCoordinate
 import com.example.ui.theme.MonoTextStyle
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,13 +45,14 @@ import org.json.JSONObject
 fun AuroraCesiumGlobeView(
     mapData: SpatialMapData,
     cameraTarget: MapPoint? = null,
+    roadRoute: List<RouteCoordinate>? = null,
     modifier: Modifier = Modifier
 ) {
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    val html = remember(mapData.origin, mapData.destination, mapData.routePolyline, cameraTarget) {
-        buildCesiumGlobeHtml(mapData, cameraTarget, BuildConfig.CESIUM_ION_TOKEN)
+    val html = remember(mapData.origin, mapData.destination, mapData.routePolyline, cameraTarget, roadRoute) {
+        buildCesiumGlobeHtml(mapData, cameraTarget, roadRoute, BuildConfig.CESIUM_ION_TOKEN)
     }
 
     DisposableEffect(webViewRef) {
@@ -148,6 +150,7 @@ fun AuroraCesiumGlobeView(
 private fun buildCesiumGlobeHtml(
     mapData: SpatialMapData,
     cameraTarget: MapPoint?,
+    roadRoute: List<RouteCoordinate>?,
     ionToken: String
 ): String {
     val origin = JSONObject().apply {
@@ -167,9 +170,13 @@ private fun buildCesiumGlobeHtml(
     } } ?: JSONObject.NULL
     val ionTokenJson = JSONObject.quote(ionToken.trim())
     val route = JSONArray().apply {
-        val points = mapData.routePolyline
-        if (points.size >= 2) {
-            points.forEach { point ->
+        if (!roadRoute.isNullOrEmpty() && roadRoute.size >= 2) {
+            roadRoute.forEach { point ->
+                put(point.longitude)
+                put(point.latitude)
+            }
+        } else if (mapData.routePolyline.size >= 2) {
+            mapData.routePolyline.forEach { point ->
                 put(point.lon)
                 put(point.lat)
             }
