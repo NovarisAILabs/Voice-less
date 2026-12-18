@@ -8,6 +8,9 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val voicelessGatewayUrl = providers.gradleProperty("VOICELESS_GATEWAY_URL").orElse("").get()
+  .replace("\\", "\\\\").replace("\"", "\\\"")
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -19,9 +22,7 @@ android {
     versionCode = 2
     versionName = "2.0"
 
-    val gatewayUrl = providers.gradleProperty("VOICELESS_GATEWAY_URL").orElse("").get()
-        .replace("\\", "\\\\").replace("\"", "\\\"")
-    buildConfigField("String", "VOICELESS_GATEWAY_URL", "\"$gatewayUrl\"")
+    buildConfigField("String", "VOICELESS_GATEWAY_URL", "\"$voicelessGatewayUrl\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
