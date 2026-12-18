@@ -31,3 +31,8 @@ def test_lexicon_override_loader(tmp_path):
     p = tmp_path / "lexicon.csv"
     p.write_text("text,phonemes,notes\nAURORA,ɔːˈrɔːrə,brand\n", encoding="utf-8")
     assert mod.load_overrides(p)["AURORA"] == "ɔːˈrɔːrə"
+
+def test_streaming_importer_safe_ids():
+    mod = load("00_stream_hf_speaker")
+    assert mod.safe_id("speaker 1/utt:02") == "speaker_1_utt_02"
+    assert mod.safe_id("...") == "utterance"
