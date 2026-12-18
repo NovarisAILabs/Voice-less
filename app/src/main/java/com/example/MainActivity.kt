@@ -66,6 +66,7 @@ import com.example.ui.theme.AuroraTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.flowOf
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -139,8 +140,14 @@ class MainActivity : ComponentActivity() {
             } else {
                 val appCtx = applicationContext
                 val container = remember(appCtx) { AuroraAppContainer(appCtx) }
-                val currentUser by remember { Firebase.auth.authStateFlow() }
-                    .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+                // Firebase configuration is supplied by the release environment and may be
+                // absent in local/CI builds. Never let missing Firebase config crash app startup:
+                // the workspace remains available in guest mode.
+                val firebaseAuth = remember(appCtx) { runCatching { Firebase.auth }.getOrNull() }
+                val currentUser by remember(firebaseAuth) {
+                    firebaseAuth?.authStateFlow()
+                        ?: flowOf<com.google.firebase.auth.FirebaseUser?>(null)
+                }.collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
 
                 val themeSettings by container.preferencesRepository.settings
                     .collectAsStateWithLifecycle(initialValue = com.example.data.preferences.UserSettings())
