@@ -428,6 +428,16 @@ fun buildSandboxedWidgetDocument(hydratedFragment: String, isDark: Boolean): Str
     background: #0f172a;
     z-index: 1;
   }
+  /* Mobile-first horizontal card rails and ranked bento photo layouts. */
+  .aurora-card-rail { display:flex; gap:12px; overflow-x:auto; overscroll-behavior-x:contain; scroll-snap-type:x mandatory; padding:2px 16px 10px 0; margin-right:-16px; scrollbar-width:thin; -webkit-overflow-scrolling:touch; }
+  .aurora-card-rail > * { flex:0 0 min(82vw,320px); min-width:240px; scroll-snap-align:start; }
+  .aurora-bento-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:minmax(108px,auto); gap:6px; margin:0 0 14px; }
+  .aurora-bento-grid [data-photo-tile] { position:relative; min-width:0; overflow:hidden; border-radius:16px; background:#182036; }
+  .aurora-bento-grid .aurora-bento-hero { grid-row:span 2; min-height:220px; }
+  .aurora-bento-grid .aurora-bento-wide { grid-column:span 2; min-height:112px; }
+  .aurora-bento-grid img { width:100%; height:100%; object-fit:cover; }
+  .aurora-bento-caption { position:absolute; inset:auto 0 0; padding:24px 10px 9px; color:#fff; font-size:12px; font-weight:650; background:linear-gradient(transparent,rgba(0,0,0,.76)); pointer-events:none; }
+  .chatgpt-more-badge { user-select:none; }
   /* Lightbox overlay */
   #aurora-lightbox {
     position: fixed;
@@ -489,34 +499,40 @@ $safeFragment
 
 <div id="aurora-lightbox" onclick="closeLightbox()">
   <button id="aurora-lightbox-close" onclick="closeLightbox()">&times;</button>
+  <button id="aurora-lightbox-prev" aria-label="Previous photo" onclick="event.stopPropagation();moveAuroraGallery(-1)">‹</button>
   <div>
     <img id="aurora-lightbox-img" src="" alt="" onclick="event.stopPropagation()" />
-    <div id="aurora-lightbox-caption"></div>
+    <div id="aurora-lightbox-caption"></div><div id="aurora-lightbox-count"></div>
   </div>
+  <button id="aurora-lightbox-next" aria-label="Next photo" onclick="event.stopPropagation();moveAuroraGallery(1)">›</button>
 </div>
 
 <script>
-  function openLightbox(src, alt) {
-    var lb = document.getElementById('aurora-lightbox');
-    var img = document.getElementById('aurora-lightbox-img');
-    var cap = document.getElementById('aurora-lightbox-caption');
-    if (!lb || !img) return;
-    img.src = src;
-    cap.innerText = alt || '';
-    lb.classList.add('active');
+  var auroraGallery = [];
+  var auroraGalleryIndex = 0;
+  function collectAuroraGallery() {
+    auroraGallery = Array.from(document.querySelectorAll('#aurora-root img')).filter(function(img){return img.src && img.style.display !== 'none';}).map(function(img){return {src:img.src,alt:img.getAttribute('alt')||''};});
   }
-  function closeLightbox() {
-    var lb = document.getElementById('aurora-lightbox');
-    if (lb) lb.classList.remove('active');
+  function renderAuroraGallery() {
+    var item=auroraGallery[auroraGalleryIndex], img=document.getElementById('aurora-lightbox-img'), cap=document.getElementById('aurora-lightbox-caption'), count=document.getElementById('aurora-lightbox-count');
+    if(!item||!img)return; img.src=item.src; img.alt=item.alt; if(cap)cap.innerText=item.alt; if(count)count.innerText=auroraGallery.length>1?(auroraGalleryIndex+1)+' / '+auroraGallery.length:'';
   }
+  function openLightbox(src,alt) {
+    collectAuroraGallery(); var found=auroraGallery.findIndex(function(item){return item.src===src;}); auroraGalleryIndex=found>=0?found:0;
+    if(found<0)auroraGallery=[{src:src,alt:alt||''}]; var lb=document.getElementById('aurora-lightbox'); if(!lb)return; renderAuroraGallery(); lb.classList.add('active');
+  }
+  function moveAuroraGallery(direction) { if(!auroraGallery.length)return; auroraGalleryIndex=(auroraGalleryIndex+direction+auroraGallery.length)%auroraGallery.length; renderAuroraGallery(); }
+  function closeLightbox() { var lb=document.getElementById('aurora-lightbox'); if(lb)lb.classList.remove('active'); }
+  function openAuroraGalleryFromBadge(element) { var grid=element.closest('.chatgpt-photo-grid,.aurora-bento-grid')||document.getElementById('aurora-root'); var first=grid.querySelector('img'); if(first)openLightbox(first.src,first.getAttribute('alt')||''); }
 
   // Initialize Leaflet map if container exists
   document.addEventListener('DOMContentLoaded', function() {
-    document.querySelectorAll('img').forEach(function(img) {
-      if (!img.hasAttribute('onclick')) {
-        img.setAttribute('onclick', "openLightbox(this.src, this.getAttribute('alt') || '')");
-      }
+    document.querySelectorAll('#aurora-root img').forEach(function(img) {
+      if (!img.hasAttribute('onclick')) img.setAttribute('onclick', "openLightbox(this.src, this.getAttribute('alt') || '')");
     });
+    document.querySelectorAll('.chatgpt-more-badge').forEach(function(badge){badge.setAttribute('role','button');badge.setAttribute('tabindex','0');badge.setAttribute('onclick','openAuroraGalleryFromBadge(this)');});
+    var galleryStartX=0, lightbox=document.getElementById('aurora-lightbox');
+    if(lightbox){lightbox.addEventListener('touchstart',function(e){galleryStartX=e.changedTouches[0].clientX;},{passive:true});lightbox.addEventListener('touchend',function(e){var delta=e.changedTouches[0].clientX-galleryStartX;if(Math.abs(delta)>48)moveAuroraGallery(delta<0?1:-1);},{passive:true});}
 
     var mapEl = document.getElementById('aurora-map-container');
     if (mapEl && typeof L !== 'undefined') {
