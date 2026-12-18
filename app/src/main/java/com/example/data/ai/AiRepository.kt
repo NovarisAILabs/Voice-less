@@ -1707,7 +1707,8 @@ class FirebaseAuroraAiRepository(
     ): TextStreamOutcome {
         val primary = if (preferLiteModel) fallbackTextModel else primaryTextModel
         val fallback = if (preferLiteModel) primaryTextModel else fallbackTextModel
-        return runWithFallback(primary, fallback) { model ->
+        return try {
+            runWithFallback(primary, fallback) { model ->
             val chat = model.startChat(history = buildChatHistory(runtimeContext.recentMessages))
             val sb = StringBuilder()
             var capturedPhoneAction: PhoneActionRequest? = null
@@ -1859,6 +1860,26 @@ class FirebaseAuroraAiRepository(
                 actionCards = toolCards,
                 followups = suggestedFollowups
             )
+            }
+        } catch (timeout: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Both Firebase Gemini routes timed out; trying authenticated provider gateway.", timeout)
+            val remoteText = com.example.data.gateway.VoicelessGatewayClient.generateText(
+                CHAT_SYSTEM_INSTRUCTION + "\n\nThis is a text-only provider failover. Do not claim you invoked Android tools, scheduled reminders, changed settings, searched live websites, or performed any action. Direct user-requested phone actions are handled separately by the app.",
+                prompt
+            )
+            onAccumulated(remoteText)
+            TextStreamOutcome(text = remoteText)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (firebaseFailure: Exception) {
+            Log.w(TAG, "Firebase Gemini routes unavailable; trying authenticated provider gateway.", firebaseFailure)
+            val remoteText = com.example.data.gateway.VoicelessGatewayClient.generateText(
+                CHAT_SYSTEM_INSTRUCTION + "\n\nThis is a text-only provider failover. Do not claim you invoked Android tools, scheduled reminders, changed settings, searched live websites, or performed any action. Direct user-requested phone actions are handled separately by the app.",
+                prompt
+            )
+            onAccumulated(remoteText)
+            TextStreamOutcome(text = remoteText)
         }
     }
 
