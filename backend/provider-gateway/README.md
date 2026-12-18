@@ -55,4 +55,8 @@ From this directory with Wrangler authenticated to the correct Cloudflare accoun
 
 ## Android integration status
 
-This gateway is deliberately isolated from the Android app until the client adapter is added and verified. The app currently calls Firebase AI directly and its Kokoro engine synthesizes locally with sherpa-onnx. Do not put a gateway secret in the APK. The next integration step must pass the signed-in user's Firebase ID token, parse the TTS.ai SSE/base64 WAV stream, and fall back to local Kokoro when the network/provider is unavailable.
+The Android client now has an opt-in adapter controlled by the Gradle property `VOICELESS_GATEWAY_URL`. It sends the signed-in user's Firebase ID token; it never embeds provider API keys. Text failover is attempted only after both existing Firebase Gemini routes fail. Cloud Kokoro is attempted only when the local Kokoro model is unavailable/fails and the utterance is at most 500 characters; local Kokoro remains first choice and Android system TTS remains the final fallback.
+
+To enable the client in a build, supply `-PVOICELESS_GATEWAY_URL=https://YOUR-WORKER.workers.dev`. The gateway must first be deployed with the correct Firebase project ID and optional provider secrets. The app cannot use this adapter until that URL is configured.
+
+The TTS.ai anonymous free tier documents up to 5,000 characters per day per IP and 500 characters per request. Its free-tier output is for personal, non-commercial use. Since requests are proxied through one Worker, all users of that Worker share the upstream IP quota. This is a limited fallback, not a production-scale voice guarantee.
