@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kokoro-weight-lab"
+version = "0.1.0"
+description = "Training-free, reversible weight and voice-embedding experiments for Kokoro-82M"
+requires-python = ">=3.10"
+dependencies = [
+  "torch>=2.2",
+  "safetensors>=0.4.3",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8.0"]
+
+[project.scripts]
+kokoro-weight-lab = "kokoro_weight_lab.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
