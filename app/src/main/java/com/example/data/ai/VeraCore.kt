@@ -3,6 +3,7 @@ package com.example.data.ai
 import java.net.URI
 import java.time.Instant
 import java.util.Locale
+import java.util.UUID
 
 /** Provider-neutral contracts used by VERA before Android-specific rendering. */
 internal object VeraCore {
@@ -56,6 +57,24 @@ internal object VeraCore {
         }
         fun supports(segment: Segment): Boolean = byKind[segment.kind]?.supports(segment.payload) == true
         fun registeredKinds(): Set<Kind> = byKind.keys
+    }
+
+    /** Default adapter for providers that return ordinary assistant text/Markdown. */
+    fun fromMarkdown(markdown: String, provider: String? = null, status: Status = Status.COMPLETE): Response {
+        val now = Instant.now().toString()
+        return Response(
+            id = "vera-" + UUID.randomUUID().toString(),
+            status = status,
+            provider = provider,
+            segments = listOf(Segment(
+                id = "text-0",
+                order = 0,
+                kind = Kind.TEXT,
+                payload = mapOf("markdown" to markdown),
+                ready = status != Status.STREAMING
+            )),
+            updatedAt = now
+        )
     }
 
     fun score(f: Features): Double {
