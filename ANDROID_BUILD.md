@@ -15,7 +15,7 @@ The repository's Gradle wrapper scripts are present, but the wrapper JAR is not 
 
 ## Maps configuration
 
-- Google Maps 2D requires a valid `MAPS_API_KEY` configured through the root `.env` file.
+- The 2D map uses MapLibre Native with the OpenFreeMap Liberty style, based on OpenStreetMap data. It does not require a Google Maps API key or Google Maps billing. The public style/tile service has its own fair-use policies and should be reviewed before high-volume production use.
 - Cesium 3D can run with the OSM cartography fallback when `CESIUM_ION_TOKEN` is not configured.
 - Cesium ion imagery, terrain, and 3D buildings require a public, read-only token with `assets:read` access to the assets used by AURORA. A token embedded in an APK is extractable, so it must not be treated as a private secret.
 - Never commit the root `.env` file or signing keys. The CI workflow generates an ephemeral debug key for its build.
