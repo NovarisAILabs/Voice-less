@@ -193,7 +193,12 @@ internal object VeraCore {
             deduped.isEmpty() -> Layout.TEXT
             intent == Intent.COMPARE -> Layout.COMPARISON
             intent == Intent.NAVIGATE && deduped.any { it.type == Kind.MAP } -> Layout.MAP_WITH_DETAILS
-            deduped.count { it.type == Kind.IMAGE || it.type == Kind.GALLERY } >= 3 -> if (viewport.widthDp < 600) Layout.CAROUSEL else Layout.COLLAGE
+            deduped.count { it.type == Kind.IMAGE || it.type == Kind.GALLERY } >= 3 ||
+                deduped.any { candidate ->
+                    candidate.type == Kind.GALLERY &&
+                        (safe.segments.firstOrNull { it.id == candidate.segmentId }
+                            ?.payload?.get("conceptCount")?.toIntOrNull() ?: 0) >= 3
+                } -> if (viewport.widthDp < 600) Layout.CAROUSEL else Layout.COLLAGE
             deduped.any { it.type == Kind.CHART } -> Layout.CHART
             deduped.any { it.type == Kind.TABLE } -> Layout.TABLE
             deduped.size == 1 -> Layout.HERO
