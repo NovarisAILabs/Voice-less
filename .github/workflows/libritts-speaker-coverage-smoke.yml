@@ -52,6 +52,18 @@ jobs:
           sudo apt-get install -y ffmpeg
           python -m pip install -r phase2_kokoro_adapt/requirements.txt
           python -m pip install -r phase2_kokoro_adapt/requirements-streaming.txt
+      - name: Inspect actual schema and speaker IDs in train.clean.100
+        run: |
+          python phase2_kokoro_adapt/scripts/07_inspect_hf_speaker_schema.py \
+            --dataset mythicinfinity/libritts_r --config clean \
+            --split train.clean.100 --speaker-id "${{ env.SPEAKER_ID }}" \
+            --output phase2_kokoro_adapt/processed/qc/schema_train_clean_100.json
+      - name: Inspect actual schema and speaker IDs in train.clean.360
+        run: |
+          python phase2_kokoro_adapt/scripts/07_inspect_hf_speaker_schema.py \
+            --dataset mythicinfinity/libritts_r --config clean \
+            --split train.clean.360 --speaker-id "${{ env.SPEAKER_ID }}" \
+            --output phase2_kokoro_adapt/processed/qc/schema_train_clean_360.json
       - name: Audit speaker coverage in train.clean.100
         run: |
           python phase2_kokoro_adapt/scripts/06_audit_hf_speaker_coverage.py \
@@ -85,6 +97,8 @@ jobs:
         with:
           name: libritts-r-speaker-${{ env.SPEAKER_ID }}-coverage-smoke
           path: |
+            phase2_kokoro_adapt/processed/qc/schema_train_clean_100.json
+            phase2_kokoro_adapt/processed/qc/schema_train_clean_360.json
             phase2_kokoro_adapt/processed/qc/speaker_${{ env.SPEAKER_ID }}_train_clean_100.json
             phase2_kokoro_adapt/processed/qc/speaker_${{ env.SPEAKER_ID }}_train_clean_360.json
             phase2_kokoro_adapt/raw/hf_staged_smoke/
