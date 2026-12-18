@@ -30,7 +30,7 @@ permissions:
 jobs:
   blend:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     env:
       VOICE_A: ${{ inputs.voice_a || 'af_heart' }}
       VOICE_B: ${{ inputs.voice_b || 'af_bella' }}
@@ -55,9 +55,12 @@ jobs:
           PY
       - name: Install CPU-only experiment dependencies
         run: |
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng
           python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.2"
           python -m pip install "safetensors>=0.4.3" "numpy>=1.26"
           python -m pip install --no-deps -e tools/kokoro-weight-lab
+          python -m pip install "kokoro>=0.9.4" soundfile
       - name: Resolve and pin community repack revision
         id: source
         run: |
@@ -89,7 +92,7 @@ jobs:
             "voice_b": "$VOICE_B",
             "alpha": "$ALPHA",
             "training": "none",
-            "audio_quality": "not evaluated in this embedding-only run"
+            "audio_test": "same fixed English sentence synthesized for voice A, voice B, and blended voice"
           }
           EOF
       - name: Validate voice tensors and blend
@@ -113,9 +116,50 @@ jobs:
             --alpha "$ALPHA" \
             --output "experiment-output/blended-$VOICE_A-$VOICE_B-$ALPHA.safetensors"
           sha256sum experiment-output/*.safetensors > experiment-output/output-sha256.txt
+      - name: Synthesize original and blended voice samples
+        env:
+          VOICE_A: ${{ env.VOICE_A }}
+          VOICE_B: ${{ env.VOICE_B }}
+          ALPHA: ${{ env.ALPHA }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import numpy as np
+          import soundfile as sf
+          import torch
+          from kokoro import KPipeline
+          from safetensors.torch import load_file
+
+          torch.set_num_threads(2)
+          pipeline = KPipeline(lang_code="a")
+          text = "Hello! This is a voice comparison from the Kokoro training-free blend experiment. The same sentence is used for every sample."
+          voice_a = os.environ["VOICE_A"]
+          voice_b = os.environ["VOICE_B"]
+          alpha = os.environ["ALPHA"]
+          blend_path = Path(f"experiment-output/blended-{voice_a}-{voice_b}-{alpha}.safetensors")
+          voices = {
+              f"original-{voice_a}": load_file(f"experiment-inputs/{voice_a}.safetensors")["voice"],
+              f"original-{voice_b}": load_file(f"experiment-inputs/{voice_b}.safetensors")["voice"],
+              f"blended-{voice_a}-{voice_b}-{alpha}": load_file(str(blend_path))["voice"],
+          }
+          Path("experiment-output/audio").mkdir(parents=True, exist_ok=True)
+          for label, embedding in voices.items():
+              chunks = []
+              for _graphemes, _phonemes, audio in pipeline(text, voice=embedding, speed=1.0):
+                  if audio is not None:
+                      chunks.append(audio.detach().cpu().numpy())
+              if not chunks:
+                  raise SystemExit(f"No audio generated for {label}")
+              waveform = np.concatenate(chunks).astype(np.float32)
+              output = Path("experiment-output/audio") / f"{label}.wav"
+              sf.write(output, waveform, 24000)
+              print(f"Saved {output} ({len(waveform) / 24000:.2f}s)")
+          PY
+          sha256sum experiment-output/audio/*.wav > experiment-output/audio-sha256.txt
       - name: Upload experiment artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kokoro-voice-blend-${{ env.VOICE_A }}-${{ env.VOICE_B }}
+          name: kokoro-voice-blend-audio-${{ env.VOICE_A }}-${{ env.VOICE_B }}
           path: experiment-output/
           retention-days: 14
