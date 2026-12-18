@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.domain.model.MapPoint
 import com.example.domain.model.SpatialMapData
 import com.example.ui.theme.MonoTextStyle
 import org.json.JSONArray
@@ -40,13 +41,14 @@ import org.json.JSONObject
 @Composable
 fun AuroraCesiumGlobeView(
     mapData: SpatialMapData,
+    cameraTarget: MapPoint? = null,
     modifier: Modifier = Modifier
 ) {
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    val html = remember(mapData.origin, mapData.destination, mapData.routePolyline) {
-        buildCesiumGlobeHtml(mapData)
+    val html = remember(mapData.origin, mapData.destination, mapData.routePolyline, cameraTarget) {
+        buildCesiumGlobeHtml(mapData, cameraTarget)
     }
 
     DisposableEffect(webViewRef) {
@@ -127,7 +129,7 @@ fun AuroraCesiumGlobeView(
     }
 }
 
-private fun buildCesiumGlobeHtml(mapData: SpatialMapData): String {
+private fun buildCesiumGlobeHtml(mapData: SpatialMapData, cameraTarget: MapPoint?): String {
     val origin = JSONObject().apply {
         put("name", mapData.origin.name)
         put("lat", mapData.origin.lat)
@@ -138,6 +140,11 @@ private fun buildCesiumGlobeHtml(mapData: SpatialMapData): String {
         put("lat", mapData.destination.lat)
         put("lon", mapData.destination.lon)
     }
+    val target = cameraTarget?.let { point -> JSONObject().apply {
+        put("name", point.name)
+        put("lat", point.lat)
+        put("lon", point.lon)
+    } } ?: JSONObject.NULL
     val route = JSONArray().apply {
         val points = mapData.routePolyline
         if (points.size >= 2) {
@@ -182,6 +189,7 @@ html,body,#cesiumContainer{width:100%;height:100%;margin:0;padding:0;overflow:hi
 (function(){
  const origin=$origin;
  const destination=$destination;
+ const target=$target;
  const route=$route;
  const error=document.getElementById('error');
  if(!window.Cesium){error.style.display='flex';return;}
@@ -219,7 +227,9 @@ html,body,#cesiumContainer{width:100%;height:100%;margin:0;padding:0;overflow:hi
    document.getElementById('zoomIn').onclick=()=>viewer.camera.zoomIn(viewer.camera.positionCartographic.height*.35);
    document.getElementById('zoomOut').onclick=()=>viewer.camera.zoomOut(viewer.camera.positionCartographic.height*.45);
    document.getElementById('home').onclick=frameRoute;
-   frameRoute();
+   if(target && target !== null){
+     viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(target.lon,target.lat,18000),duration:1.1});
+   }else{frameRoute();}
    window.addEventListener('resize',()=>viewer.resize());
  }catch(e){console.error('Cesium initialization failed',e);error.style.display='flex';}
 })();
