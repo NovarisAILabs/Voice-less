@@ -12,6 +12,9 @@ on:
       - "tools/kokoro-weight-lab/**"
       - ".github/workflows/kokoro-weight-lab.yml"
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -22,9 +25,11 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: tools/kokoro-weight-lab/pyproject.toml
-      - name: Install lab
-        working-directory: tools/kokoro-weight-lab
-        run: python -m pip install -e ".[test]"
+      - name: Install CPU-only PyTorch and lab dependencies
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.2"
+          python -m pip install "safetensors>=0.4.3" "numpy>=1.26" "pytest>=8.0"
+          python -m pip install --no-deps -e tools/kokoro-weight-lab
       - name: Run tests
         working-directory: tools/kokoro-weight-lab
         run: python -m pytest
