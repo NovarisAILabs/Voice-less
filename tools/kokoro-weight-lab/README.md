@@ -150,3 +150,16 @@ WAVs in the same playback environment before choosing a winner.
 This workflow is research-only. It does not update the Android app, Sherpa-ONNX
 runtime, production voice, or any model weights in the repository. A higher
 alpha is not inherently better, and no candidate is promoted automatically.
+
+## Listening refinement (no model training)
+
+The prosody benchmark now produces a separate `listening-refined/` set alongside the untouched raw WAVs:
+
+- **Narration profile:** `neutral_long` (the explainer-style sample corresponding to the preferred Clip 4 feedback).
+- **Assistant-prompt profile:** `punctuation` (the checklist/instruction sample corresponding to preferred Clip 6 feedback).
+- **Expressive profile:** keeps the original reaction take and adds an optional A/B copy with gentle level-dependent de-essing in the 5–8 kHz band plus a -2 dB high shelf from about 6.5 kHz.
+- All listening copies are loudness-matched toward **-18 LUFS**, with a **-1.5 dBFS sample-peak ceiling**. If the peak guard engages, final LUFS may land below target; the report records the actual values.
+
+The source WAVs are never overwritten. The processed reaction is an experiment, not an automatic production default: compare original and softened versions at matched loudness, and reject the filter if it dulls consonants or creates artifacts. Clip/profile preferences come from human listening feedback; numeric loudness and filter metrics do not rank voice quality or prove parity with a commercial service.
+
+Run the listening benchmark from GitHub Actions using **Kokoro Prosody and Stability Benchmark**. The artifact includes raw audio, the existing normalized set, the new `listening-refined/` A/B files, and `listening-refinement-report.json`.
