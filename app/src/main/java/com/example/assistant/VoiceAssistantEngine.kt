@@ -16,6 +16,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.example.data.engines.AuroraKokoroVoiceEngine
+import com.example.data.gateway.VoicelessGatewayClient
 import com.example.domain.model.OrbState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -519,16 +520,26 @@ class VoiceAssistantEngine(
         voiceId: Int,
         speed: Float
     ): Pair<File, String>? {
-        if (!kokoroVoice.isModelInstalled()) return null
-        val audio = runCatching {
-            kokoroVoice.synthesize(
-                text = text,
-                voiceId = voiceId,
-                style = AuroraKokoroVoiceEngine.Style.NATURAL,
-                speedMultiplier = speed
-            ).getOrThrow()
-        }.getOrNull()
-        return audio?.let { it to "Kokoro" }
+        val localAudio = if (kokoroVoice.isModelInstalled()) {
+            runCatching {
+                kokoroVoice.synthesize(
+                    text = text,
+                    voiceId = voiceId,
+                    style = AuroraKokoroVoiceEngine.Style.NATURAL,
+                    speedMultiplier = speed
+                ).getOrThrow()
+            }.getOrNull()
+        } else null
+        if (localAudio != null) return localAudio to "On-device Kokoro"
+
+        // Cloud Kokoro is a short-utterance fallback only. Longer replies go to
+        // Android's built-in TTS rather than silently consuming a third-party quota.
+        if (text.length <= 500) {
+            val cloudVoice = AuroraKokoroVoiceEngine.voices.firstOrNull { it.id == voiceId }?.name ?: "af_bella"
+            val cloudAudio = VoicelessGatewayClient.synthesize(appContext, text, cloudVoice).getOrNull()
+            if (cloudAudio != null) return cloudAudio to "TTS.ai Kokoro Cloud"
+        }
+        return null
     }
 
     private fun speakWithAndroid(text: String, speed: Float) {
