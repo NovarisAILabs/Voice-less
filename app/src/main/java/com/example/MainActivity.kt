@@ -168,9 +168,9 @@ fun AuroraApp(
     val liveTranscript by viewModel.voiceEngine.liveTranscript.collectAsStateWithLifecycle()
 
     val allProviders = listOf(
-        com.example.domain.model.AiProviderSpec("auto", "Auto-Route", "Adaptive Router", "Smart routing across Gemini 4, live cards & device tools", true)
+        com.example.domain.model.AiProviderSpec("auto", "Auto-Route", "Adaptive Router", "Smart routing across Google Gemini, live cards & device tools", true)
     ) + uiState.providerOrder
-    val selectedProviderLabel = allProviders.find { it.id == settings.selectedProviderId }?.label ?: "Auto-Route"
+    val selectedProviderLabel = allProviders.find { it.id == settings.selectedProviderId }?.label ?: "Google Gemini"
     val activePluginCount = plugins.count { it.enabled }
 
     val initials = remember(userDisplayName) {

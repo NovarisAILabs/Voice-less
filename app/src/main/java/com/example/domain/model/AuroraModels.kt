@@ -207,6 +207,23 @@ data class VoiceCommandUiState(
     val lastError: String? = null
 )
 
+data class ContextTurn(
+    val isUser: Boolean,
+    val text: String
+)
+
+data class AuroraRuntimeContext(
+    val recentMessages: List<ContextTurn> = emptyList(),
+    val telemetry: DeviceTelemetryState = DeviceTelemetryState(),
+    val memories: List<String> = emptyList(),
+    val activeCityKey: String = "lagos",
+    val activeOverlayCardSummary: String = "",
+    val activeOverlayStatus: String = "",
+    val currentDateTimeIso: String = "",
+    val screenContextEnabled: Boolean = true,
+    val savedMemoriesEnabled: Boolean = true
+)
+
 sealed interface GenerativeBlock {
     data class SpatialMap(val data: SpatialMapData) : GenerativeBlock
     data class FlowCardsAndTable(

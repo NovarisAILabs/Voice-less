@@ -16,7 +16,7 @@ private val Context.auroraDataStore: DataStore<Preferences> by preferencesDataSt
 
 data class UserSettings(
     val themeMode: String = "dark", // "dark", "light", "system"
-    val selectedProviderId: String = "auto",
+    val selectedProviderId: String = "gemini",
     val routingStrategy: String = "smart",
     val responseStyle: String = "balanced",
     val language: String = "en-US",
@@ -67,7 +67,7 @@ class UserPreferencesRepository(private val context: Context) {
     val settings: Flow<UserSettings> = context.auroraDataStore.data.map { prefs ->
         UserSettings(
             themeMode = prefs[Keys.THEME_MODE] ?: "dark",
-            selectedProviderId = prefs[Keys.SELECTED_PROVIDER] ?: "auto",
+            selectedProviderId = prefs[Keys.SELECTED_PROVIDER] ?: "gemini",
             routingStrategy = prefs[Keys.ROUTING_STRATEGY] ?: "smart",
             responseStyle = prefs[Keys.RESPONSE_STYLE] ?: "balanced",
             language = prefs[Keys.LANGUAGE] ?: "en-US",

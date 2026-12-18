@@ -220,6 +220,62 @@ class AuroraBackendTest {
         assertTrue(prompt.contains("ChatGPT"))
         assertTrue(prompt.contains("Never use markdown headers"))
         assertTrue(prompt.contains("flyToLocation"))
+        assertTrue(prompt.contains("scheduleCallReminder"))
+        assertTrue(prompt.contains("suggestCallReminder"))
+        assertTrue(prompt.contains("executePhoneControl"))
+        assertTrue(prompt.contains("searchLiveWeb"))
+    }
+
+    @Test
+    fun `google gemini provider and selective web search behave as expected`() {
+        val geminiSpec = repository.providers.first { it.id == "gemini" }
+        assertEquals("Google Gemini", geminiSpec.label)
+        assertEquals("Google Gemini", repository.resolveRoute("Hey Aurora, help me plan my afternoon", "gemini").label)
+
+        // Normal chat and reminders must NOT trigger blind web searches
+        assertTrue(!repository.shouldAutoSearchWeb("Hey, what should I focus on today?"))
+        assertTrue(!repository.shouldAutoSearchWeb("Remind me by calling me in 5 minutes about standup"))
+        assertTrue(!repository.shouldAutoSearchWeb("Write a Kotlin coroutine helper"))
+
+        // Explicit live lookup or Search+AI provider SHOULD search
+        assertTrue(repository.shouldAutoSearchWeb("Search the web for SpaceX Starship launch"))
+        assertTrue(repository.shouldAutoSearchWeb("Latest news on Android releases"))
+        assertTrue(repository.shouldAutoSearchWeb("How does Kotlin Flow work?", "gemini_search"))
+    }
+
+    @Test
+    fun `flexible call reminder phrasing and clock time scheduling parse cleanly`() {
+        val sched = VoiceActionParser.parseNaturalLanguage("Schedule a call in 5 minutes about standup")
+        assertEquals(PhoneActionType.TRIGGER_CALL_REMINDER, sched?.type)
+        assertEquals(300, sched?.intParam)
+        assertEquals("standup", sched?.stringParam)
+
+        val buzz = VoiceActionParser.parseNaturalLanguage("Buzz me in 30 seconds to check the oven")
+        assertEquals(PhoneActionType.TRIGGER_CALL_REMINDER, buzz?.type)
+        assertEquals(30, buzz?.intParam)
+        assertEquals("check the oven", buzz?.stringParam)
+
+        val viaCall = VoiceActionParser.parseNaturalLanguage("Remind me by calling me in 2 hours for airport pickup")
+        assertEquals(PhoneActionType.TRIGGER_CALL_REMINDER, viaCall?.type)
+        assertEquals(7200, viaCall?.intParam)
+        assertEquals("airport pickup", viaCall?.stringParam)
+
+        val fixedCal = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.JUNE, 10, 17, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val atTime = VoiceActionParser.parseNaturalLanguage(
+            "Set a call reminder at 6:30 pm to take evening vitamins",
+            nowMillis = fixedCal.timeInMillis
+        )
+        assertEquals(PhoneActionType.TRIGGER_CALL_REMINDER, atTime?.type)
+        assertEquals(5400, atTime?.intParam)
+        assertEquals("take evening vitamins", atTime?.stringParam)
+
+        val structuredSchedule = VoiceActionParser.parseStructuredCommand("schedule_call:420|Team Sync")
+        assertEquals(PhoneActionType.TRIGGER_CALL_REMINDER, structuredSchedule?.type)
+        assertEquals(420, structuredSchedule?.intParam)
+        assertEquals("Team Sync", structuredSchedule?.stringParam)
     }
 
     @Test

@@ -18,8 +18,10 @@ import com.example.data.preferences.UserSettings
 import com.example.data.remote.FirestoreMemory
 import com.example.di.AuroraAppContainer
 import com.example.domain.model.AiProviderSpec
+import com.example.domain.model.AuroraRuntimeContext
 import com.example.domain.model.CanvasArtifact
 import com.example.domain.model.ChatMessage
+import com.example.domain.model.ContextTurn
 import com.example.domain.model.ConversationSummary
 import com.example.domain.model.DeviceTelemetryState
 import com.example.domain.model.DynamicLiveCard
@@ -58,6 +60,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class OverlayUiState(
     val isVisible: Boolean = false,
@@ -451,13 +456,19 @@ class AuroraViewModel(
 
         val selectedProvider = settings.value.selectedProviderId
         val responseStyle = settings.value.responseStyle
+        val priorMessages = _uiState.value.messages.filterNot { it.id == userMessage.id || it.id == assistantId }
+        val runtimeContext = buildRuntimeContext(
+            telemetry = container.deviceActionController.refreshTelemetry(),
+            priorMessages = priorMessages
+        )
 
         streamJob = viewModelScope.launch {
             container.aiRepository.streamResponse(
                 prompt = raw,
                 selectedProviderId = selectedProvider,
                 attachments = currentAttachments,
-                responseStyle = responseStyle
+                responseStyle = responseStyle,
+                runtimeContext = runtimeContext
             ).collect { event ->
                 when (event) {
                     is AiStreamEvent.Thinking -> {
@@ -543,6 +554,34 @@ class AuroraViewModel(
                 it.copy(block = block.copy(cards = refreshed))
             }
         }
+    }
+
+    private fun buildRuntimeContext(
+        telemetry: DeviceTelemetryState = deviceTelemetry.value,
+        priorMessages: List<ChatMessage> = _uiState.value.messages
+    ): AuroraRuntimeContext {
+        val ov = _uiState.value.overlay
+        val activeCard = ov.presenterCards.getOrNull(ov.presenterIndex)
+        val activeCardSummary = activeCard?.let {
+            listOf(it.title, it.primaryValue, it.secondaryValue)
+                .filter { s -> s.isNotBlank() }
+                .joinToString(" · ")
+        }.orEmpty()
+        val nowFormatted = SimpleDateFormat("EEEE, MMM d, yyyy 'at' h:mm a z", Locale.getDefault()).format(Date())
+        return AuroraRuntimeContext(
+            recentMessages = priorMessages
+                .filter { !it.isStreaming && it.text.isNotBlank() }
+                .takeLast(10)
+                .map { ContextTurn(isUser = it.isUser, text = it.text) },
+            telemetry = telemetry,
+            memories = if (settings.value.savedMemoriesEnabled) memories.value.map { it.text }.take(8) else emptyList(),
+            activeCityKey = ov.selectedCityKey,
+            activeOverlayCardSummary = activeCardSummary,
+            activeOverlayStatus = ov.lastPhoneActionStatus.orEmpty(),
+            currentDateTimeIso = nowFormatted,
+            screenContextEnabled = settings.value.screenContextEnabled,
+            savedMemoriesEnabled = settings.value.savedMemoriesEnabled
+        )
     }
 
     private fun updateAssistantMessage(id: String, transform: (ChatMessage) -> ChatMessage) {
@@ -1591,7 +1630,8 @@ class AuroraViewModel(
         }
         viewModelScope.launch {
             val snap = container.deviceActionController.refreshTelemetry()
-            val result = container.aiRepository.processVoiceCommand(clean, snap)
+            val runtimeContext = buildRuntimeContext(telemetry = snap)
+            val result = container.aiRepository.processVoiceCommand(clean, snap, runtimeContext)
             result.phoneAction?.let { executePhoneRequest(it, speakResult = false) }
 
             val showCards = result.presentCards && result.cards.isNotEmpty()

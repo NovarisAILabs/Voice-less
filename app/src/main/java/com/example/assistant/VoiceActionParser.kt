@@ -1,5 +1,6 @@
 package com.example.assistant
 
+import java.util.Calendar
 import java.util.Locale
 
 enum class PhoneActionType {
@@ -59,7 +60,7 @@ data class PhoneActionOutcome(
  */
 object VoiceActionParser {
 
-    fun parseNaturalLanguage(transcript: String): PhoneActionRequest? {
+    fun parseNaturalLanguage(transcript: String, nowMillis: Long = System.currentTimeMillis()): PhoneActionRequest? {
         val raw = transcript.trim()
         if (raw.isEmpty()) return null
         val lower = raw.lowercase(Locale.US)
@@ -182,7 +183,7 @@ object VoiceActionParser {
             return PhoneActionRequest(PhoneActionType.SHOW_DEVICE_STATUS, label = "Live Device Status")
         }
 
-        // Incoming Call Reminder (e.g. "call me in 10 minutes to remind me about my meeting" or "simulate incoming call")
+        // Incoming & Scheduled Call Reminders (flexible natural phrasing, relative delays, & clock times)
         if ((lower.contains("simulate") && lower.contains("call")) || lower.contains("test call") || lower.contains("incoming call demo") || lower == "call demo") {
             return PhoneActionRequest(
                 type = PhoneActionType.TRIGGER_CALL_REMINDER,
@@ -192,30 +193,7 @@ object VoiceActionParser {
             )
         }
 
-        val callReminderMatch = Regex("""(?:call me|ring me)\s+(?:in\s+(\d+)\s*(min|minute|minutes|sec|second|seconds|hour|hours|h|m|s)?\s+)?(?:to remind me\s+(?:about\s+)?|about\s+)(.+)""", RegexOption.IGNORE_CASE).find(raw)
-            ?: Regex("""(?:call me|ring me)\s+(?:now\s+)?to remind me\s+(?:about\s+)?(.+)""", RegexOption.IGNORE_CASE).find(raw)
-        if (callReminderMatch != null) {
-            val hasDelay = callReminderMatch.groupValues.size >= 3 && callReminderMatch.groupValues[1].isNotEmpty()
-            val delaySec = if (hasDelay) {
-                val amount = callReminderMatch.groupValues[1].toIntOrNull() ?: 10
-                val unit = callReminderMatch.groupValues[2].lowercase(Locale.US)
-                when {
-                    unit.startsWith("h") -> amount * 3600
-                    unit.startsWith("s") -> amount
-                    else -> amount * 60
-                }
-            } else 0
-            val topic = callReminderMatch.groupValues.last().trim()
-                .replace(Regex("""^[.,\s]+"""), "")
-                .ifBlank { "Important reminder" }
-
-            return PhoneActionRequest(
-                type = PhoneActionType.TRIGGER_CALL_REMINDER,
-                intParam = delaySec,
-                stringParam = topic,
-                label = "Call Reminder: $topic"
-            )
-        }
+        parseFlexibleCallReminder(raw, lower, nowMillis)?.let { return it }
 
         // Camera
         if (lower.contains("open camera") || lower.contains("take a photo") || lower.contains("take a picture") || lower.contains("launch camera")) {
@@ -259,17 +237,114 @@ object VoiceActionParser {
         return null
     }
 
+    private fun parseFlexibleCallReminder(
+        raw: String,
+        lower: String,
+        nowMillis: Long
+    ): PhoneActionRequest? {
+        // Avoid hijacking conversational questions about calls unless explicit scheduling phrasing is present
+        val isPureQuestion = (lower.startsWith("what ") || lower.startsWith("why ") || lower.startsWith("how does ")) &&
+            !lower.contains("schedule") && !lower.contains("remind me")
+
+        if (isPureQuestion) return null
+
+        val hasCallActionIntent =
+            Regex("""\b(?:call me|ring me|ring my phone|buzz me|phone me|give me a call|place a call(?:\s+to me)?|wake me(?:\s+up)?\s+with a call)\b""").containsMatchIn(lower) ||
+                Regex("""\b(?:schedule|set|book|create|add|start|trigger|send|queue)\s+(?:a\s+|an\s+|me\s+)?(?:incoming\s+|voice\s+|scheduled\s+|reminder\s+)*call(?:\s+reminder)?\b""").containsMatchIn(lower) ||
+                Regex("""\bremind me\s+(?:by|via|with)\s+(?:a\s+|an\s+)?(?:phone\s+|voice\s+)?call(?:ing)?(?:\s+me)?\b""").containsMatchIn(lower) ||
+                Regex("""\bcall reminder\b""").containsMatchIn(lower)
+
+        if (!hasCallActionIntent) return null
+
+        var delaySec = 0
+        var working = raw
+
+        // 1. Relative delay (e.g. "in 10 minutes", "after 30 secs", "for 5 min")
+        val relativeRegex = Regex(
+            """\b(?:in|after|for)\s+(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        val relMatch = relativeRegex.find(working)
+        if (relMatch != null) {
+            val amount = relMatch.groupValues[1].toIntOrNull()?.coerceAtLeast(1) ?: 10
+            val unit = relMatch.groupValues[2].lowercase(Locale.US)
+            delaySec = when {
+                unit.startsWith("h") -> amount * 3600
+                unit.startsWith("s") -> amount
+                else -> amount * 60
+            }
+            working = working.removeRange(relMatch.range)
+        } else {
+            // 2. Clock time (e.g. "at 6:30 pm", "at 8pm", "for 14:30")
+            val clockRegex = Regex(
+                """\b(?:at|for|around)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b""",
+                RegexOption.IGNORE_CASE
+            )
+            val clockMatch = clockRegex.find(working)
+            if (clockMatch != null && (clockMatch.groupValues[2].isNotEmpty() || clockMatch.groupValues[3].isNotEmpty())) {
+                var hour = clockMatch.groupValues[1].toIntOrNull() ?: 9
+                val minute = clockMatch.groupValues[2].toIntOrNull()?.coerceIn(0, 59) ?: 0
+                val ampm = clockMatch.groupValues[3].lowercase(Locale.US)
+                if (ampm == "pm" && hour in 1..11) hour += 12
+                if (ampm == "am" && hour == 12) hour = 0
+                hour = hour.coerceIn(0, 23)
+
+                val cal = Calendar.getInstance().apply {
+                    timeInMillis = nowMillis
+                    set(Calendar.HOUR_OF_DAY, hour)
+                    set(Calendar.MINUTE, minute)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                    if (timeInMillis <= nowMillis) {
+                        add(Calendar.DAY_OF_YEAR, 1)
+                    }
+                }
+                delaySec = ((cal.timeInMillis - nowMillis) / 1000L).toInt().coerceAtLeast(1)
+                working = working.removeRange(clockMatch.range)
+            }
+        }
+
+        // Strip intent phrases & filler words to isolate topic cleanly
+        val cleanedTopic = working
+            .replace(Regex("""^(?:hey\s+aurora[,!\s]*|aurora[,!\s]*|please\s+|can you\s+|could you\s+|i want you to\s+)""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\b(?:schedule|set|book|create|add|start|trigger|send|queue)\s+(?:a\s+|an\s+|me\s+)?(?:incoming\s+|voice\s+|scheduled\s+|reminder\s+)*call(?:\s+reminder)?\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\b(?:remind me\s+(?:by|via|with)\s+(?:a\s+|an\s+)?(?:phone\s+|voice\s+)?call(?:ing)?(?:\s+me)?)\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\b(?:call me|ring me|ring my phone|buzz me|phone me|give me a call|place a call(?:\s+to me)?|wake me(?:\s+up)?\s+with a call|call reminder)\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\b(?:right\s+now|now|asap|later)\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .replace(Regex("""^(?:to remind me\s+(?:about|of|to)?|remind me\s+(?:about|of|to)?|about|regarding|for|that|to)\s+""", RegexOption.IGNORE_CASE), "")
+            .trim(',', '.', ' ', ':', '-', ';')
+            .ifBlank { "Important reminder" }
+
+        return PhoneActionRequest(
+            type = PhoneActionType.TRIGGER_CALL_REMINDER,
+            intParam = delaySec,
+            stringParam = cleanedTopic,
+            label = "Call Reminder: $cleanedTopic"
+        )
+    }
+
     fun parseStructuredCommand(commandToken: String, param: String = ""): PhoneActionRequest? {
-        val token = commandToken.trim().lowercase(Locale.US)
+        val rawToken = commandToken.trim()
+        val token = rawToken.lowercase(Locale.US)
         if (token.isEmpty() || token == "none") return null
 
         if (token.startsWith("launch_app:")) {
-            val app = token.substringAfter("launch_app:").trim().ifBlank { param }
+            val app = rawToken.substringAfter(":").trim().ifBlank { param }
             return PhoneActionRequest(PhoneActionType.LAUNCH_APP, stringParam = app, label = "Open $app")
         }
         if (token.startsWith("set_timer_")) {
             val sec = token.substringAfter("set_timer_").toIntOrNull() ?: param.toIntOrNull() ?: 300
             return PhoneActionRequest(PhoneActionType.SET_TIMER, intParam = sec, stringParam = "AURORA Timer")
+        }
+        if (token.startsWith("schedule_call:") || token.startsWith("trigger_call_reminder:")) {
+            val payload = rawToken.substringAfter(":")
+            val parts = payload.split("|", limit = 2)
+            val delay = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: 0
+            val topic = parts.getOrNull(1)?.trim()?.ifBlank { "AURORA Reminder" }
+                ?: param.substringAfter("|", param).ifBlank { "AURORA Reminder" }
+            return PhoneActionRequest(PhoneActionType.TRIGGER_CALL_REMINDER, intParam = delay, stringParam = topic, label = "Call Reminder: $topic")
         }
 
         return when (token) {
@@ -309,10 +384,10 @@ object VoiceActionParser {
             "open_url" -> PhoneActionRequest(PhoneActionType.OPEN_URL, stringParam = param)
             "show_device_status" -> PhoneActionRequest(PhoneActionType.SHOW_DEVICE_STATUS, label = "Device Status")
             "show_accessibility_menu" -> PhoneActionRequest(PhoneActionType.SHOW_ACCESSIBILITY_MENU, label = "Accessibility Menu")
-            "trigger_call_reminder", "simulate_incoming_call" -> {
+            "trigger_call_reminder", "simulate_incoming_call", "schedule_call" -> {
                 val parts = param.split("|", limit = 2)
-                val delay = parts.getOrNull(0)?.toIntOrNull() ?: 0
-                val topic = parts.getOrNull(1)?.ifBlank { "AURORA Reminder" } ?: "AURORA Reminder"
+                val delay = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: 0
+                val topic = parts.getOrNull(1)?.trim()?.ifBlank { "AURORA Reminder" } ?: "AURORA Reminder"
                 PhoneActionRequest(PhoneActionType.TRIGGER_CALL_REMINDER, intParam = delay, stringParam = topic, label = "Call Reminder: $topic")
             }
             else -> null

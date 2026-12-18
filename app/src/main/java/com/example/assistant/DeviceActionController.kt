@@ -200,7 +200,11 @@ class DeviceActionController(context: Context) {
             PhoneActionType.TRIGGER_CALL_REMINDER -> {
                 val delay = request.intParam
                 val topic = request.stringParam.ifBlank { "Reminder" }
-                val timeLabel = if (delay > 0) "in ${delay / 60} min" else "now"
+                val timeLabel = when {
+                    delay <= 0 -> "now"
+                    delay < 60 -> "in ${delay}s"
+                    else -> "in ${delay / 60} min"
+                }
                 PhoneActionOutcome(
                     executed = true,
                     summary = "Scheduled Call Reminder: $topic ($timeLabel)",

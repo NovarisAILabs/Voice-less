@@ -7,7 +7,9 @@ import com.example.assistant.VoiceActionParser
 import com.example.data.realtime.RealTimeCardDataRepository
 import com.example.data.search.RealSearchAndMapRepository
 import com.example.domain.model.AiProviderSpec
+import com.example.domain.model.AuroraRuntimeContext
 import com.example.domain.model.ChartSeries
+import com.example.domain.model.ContextTurn
 import com.example.domain.model.DeviceTelemetryState
 import com.example.domain.model.DynamicLiveCard
 import com.example.domain.model.FlashcardItem
@@ -28,8 +30,11 @@ import com.example.domain.model.VoiceCommandUiState
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.FunctionCallPart
 import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.FunctionResponsePart
+import com.google.firebase.ai.type.Part
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
@@ -42,6 +47,7 @@ import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.CancellationException
@@ -127,12 +133,14 @@ interface AiRepository {
         prompt: String,
         selectedProviderId: String,
         attachments: List<String>,
-        responseStyle: String
+        responseStyle: String,
+        runtimeContext: AuroraRuntimeContext = AuroraRuntimeContext()
     ): Flow<AiStreamEvent>
 
     suspend fun processVoiceCommand(
         transcript: String,
-        telemetry: DeviceTelemetryState = DeviceTelemetryState()
+        telemetry: DeviceTelemetryState = DeviceTelemetryState(),
+        runtimeContext: AuroraRuntimeContext = AuroraRuntimeContext()
     ): OverlayCommandResult
 
     suspend fun refreshCardsRealtime(
@@ -142,8 +150,9 @@ interface AiRepository {
 }
 
 /**
- * Live Firebase AI Logic implementation powered by Gemini (`gemini-4-hydrogen` primary
- * with automatic `gemini-3.5-flash-lite` failover), grounded with real live web search,
+ * Live Firebase AI Logic implementation powered by Google Gemini (`gemini-4-hydrogen` primary
+ * with automatic `gemini-3.5-flash-lite` failover), grounded with context-aware memory,
+ * function calling tools (call reminders, device controls, 3D Earth, on-demand web search),
  * Open-Meteo weather, live market feeds, OSRM routing, and native Android voice controls.
  */
 class FirebaseAuroraAiRepository(
@@ -156,23 +165,31 @@ class FirebaseAuroraAiRepository(
     override val isFirebaseBacked: Boolean = true
 
     override val providers: List<AiProviderSpec> = listOf(
-        AiProviderSpec("auto", "Auto-Route", "Adaptive Router", "Smart routing across Gemini 4, live cards & device tools", true),
-        AiProviderSpec("gemini", "Gemini 4", "gemini-4-hydrogen", "Primary Multimodal & Reasoning · Firebase AI", true),
+        AiProviderSpec("auto", "Auto-Route", "Adaptive Router", "Smart routing across Google Gemini, live cards & device tools", true),
+        AiProviderSpec("gemini", "Google Gemini", "gemini-4-hydrogen", "Primary Multimodal & Tool Copilot · Firebase AI", true),
         AiProviderSpec("gemini_lite", "Gemini Lite", "gemini-3.5-flash-lite", "Ultra-fast Interactive & Voice · Firebase AI", true),
-        AiProviderSpec("gemini_search", "Search + AI", "Live Web + Gemini 4", "DuckDuckGo / Wikipedia + Gemini Synthesis", true),
-        AiProviderSpec("gemini_spatial", "Spatial AI", "Google Maps + Gemini 4", "Live Geocoding, OSRM Routing & 3D Earth", true)
+        AiProviderSpec("gemini_search", "Search + AI", "Live Web + Google Gemini", "On-Demand Web Search + Gemini Synthesis", true),
+        AiProviderSpec("gemini_spatial", "Spatial AI", "Google Maps + Google Gemini", "Live Geocoding, OSRM Routing & 3D Earth", true)
     )
 
     private val catalog = providers.associateBy { it.id }
 
     companion object {
         const val CHAT_SYSTEM_INSTRUCTION =
-            "Format every response for a clean mobile chat UI like ChatGPT. " +
+            "You are AURORA, a proactive, tool-aware Android Personal Intelligence Copilot powered by Google Gemini. " +
+                "Format every response for a clean mobile chat UI like ChatGPT. " +
                 "Write in short, natural, conversational paragraphs. " +
                 "Never use markdown headers (###, ##, #), horizontal rules (---), or bloated bullet-point lists. " +
                 "Use bold sparingly for place names or key terms only. " +
                 "Keep replies crisp, human, and direct—no robotic intros or wrap-ups. " +
-                "When the user asks about a city, country, landmark, or geographic location, call flyToLocation silently with its coordinates so the 3D Earth camera flies there while your text stays 100% pure conversation."
+                "Always read and use the provided runtime context (current local date/time, multi-turn conversation history, saved memories, active overlay city/card, and live device telemetry) so you stay context-aware across every turn. " +
+                "Use your AURORA function tools whenever helpful: " +
+                "1) flyToLocation: whenever discussing a city, country, landmark, or geographic location, call flyToLocation silently so the 3D Earth camera flies there while your text stays pure conversation. " +
+                "2) scheduleCallReminder: whenever the user asks in ANY natural phrasing to be called, rung, buzzed, or woken with a voice call reminder (right now, in X minutes/hours, or at a specific clock time computed from current time), call scheduleCallReminder immediately. " +
+                "3) suggestCallReminder: whenever the user mentions an upcoming meeting, appointment, deadline, medicine, flight, workout, or task they might forget (even if they did not explicitly ask for a call), proactively offer an AURORA incoming voice call reminder by calling suggestCallReminder and briefly mentioning it in your reply. " +
+                "4) executePhoneControl: control Android hardware or apps (flashlight, volume, media playback, timer, alarm, Wi-Fi/Bluetooth/Display/Battery settings, launching apps, accessibility menu) when requested naturally. " +
+                "5) searchLiveWeb: ONLY call searchLiveWeb when up-to-date news, live facts, current prices, or uncertain external lookups are actually required—never search the web for ordinary conversation, personal advice, coding help, or reminders. " +
+                "You also support AURORA slash/canvas workflows (/cards for live connected cards, routes & 3D Earth, flashcards, slides Canvas, charts, and quick notes)."
     }
 
     private val flyToLocationDeclaration = FunctionDeclaration(
@@ -186,13 +203,66 @@ class FirebaseAuroraAiRepository(
         )
     )
 
+    private val scheduleCallReminderDeclaration = FunctionDeclaration(
+        name = "scheduleCallReminder",
+        description = "Schedules or immediately triggers an AURORA incoming voice call reminder screen on the user's phone.",
+        parameters = mapOf(
+            "topic" to Schema.string("Short reminder topic AURORA will announce when the user answers"),
+            "delaySeconds" to Schema.integer("Delay in seconds from now until the phone rings. Use 0 to ring immediately."),
+            "timeLabel" to Schema.string("Human-friendly time phrase like 'now', 'in 10 minutes', or 'at 6:30 PM'")
+        )
+    )
+
+    private val suggestCallReminderDeclaration = FunctionDeclaration(
+        name = "suggestCallReminder",
+        description = "Proactively surfaces a one-tap Suggested Call Reminder card when the user mentions an upcoming event, deadline, medication, or task they may want a ringing call reminder for.",
+        parameters = mapOf(
+            "topic" to Schema.string("Concise reminder topic, e.g. 'Team Standup' or 'Evening Medication'"),
+            "suggestedDelaySeconds" to Schema.integer("Recommended delay in seconds from now, e.g. 600 for 10 minutes"),
+            "reason" to Schema.string("Short helpful note explaining why this call reminder could help")
+        )
+    )
+
+    private val executePhoneControlDeclaration = FunctionDeclaration(
+        name = "executePhoneControl",
+        description = "Executes a native Android device control, system settings panel, timer/alarm, or app launch.",
+        parameters = mapOf(
+            "action" to Schema.string(
+                "Action token: flashlight_on, flashlight_off, flashlight_toggle, volume_up, volume_down, volume_mute, volume_unmute, media_play_pause, media_next, media_previous, open_wifi, open_internet, open_volume_panel, open_bluetooth, open_display, open_location, open_sound, open_battery, open_accessibility, open_assistant_settings, open_camera, set_timer, set_alarm, dial_number, compose_sms, create_calendar_event, launch_app, open_url, show_device_status, show_accessibility_menu"
+            ),
+            "param" to Schema.string("Optional argument such as timer seconds ('300'), alarm HH:MM ('07:30'), app name ('youtube'), URL, or empty string")
+        )
+    )
+
+    private val searchLiveWebDeclaration = FunctionDeclaration(
+        name = "searchLiveWeb",
+        description = "Searches the live web ONLY when real-time current events, recent news, live prices, or external facts not already in context are genuinely needed.",
+        parameters = mapOf(
+            "query" to Schema.string("Focused search query")
+        )
+    )
+
+    private val auroraTools by lazy {
+        listOf(
+            Tool.functionDeclarations(
+                listOf(
+                    flyToLocationDeclaration,
+                    scheduleCallReminderDeclaration,
+                    suggestCallReminderDeclaration,
+                    executePhoneControlDeclaration,
+                    searchLiveWebDeclaration
+                )
+            )
+        )
+    }
+
     private val primaryTextModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-4-hydrogen",
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
             },
-            tools = listOf(Tool.functionDeclarations(listOf(flyToLocationDeclaration))),
+            tools = auroraTools,
             systemInstruction = content {
                 text(CHAT_SYSTEM_INSTRUCTION)
             }
@@ -205,7 +275,7 @@ class FirebaseAuroraAiRepository(
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
             },
-            tools = listOf(Tool.functionDeclarations(listOf(flyToLocationDeclaration))),
+            tools = auroraTools,
             systemInstruction = content {
                 text(CHAT_SYSTEM_INSTRUCTION)
             }
@@ -216,11 +286,11 @@ class FirebaseAuroraAiRepository(
         properties = mapOf(
             "spokenReply" to Schema.string("1-2 crisp conversational sentences suitable for TTS reading"),
             "summaryTitle" to Schema.string("Short dashboard or deck title"),
-            "presentCards" to Schema.boolean("True only when visual data (weather, 3D Earth, route, crypto/stocks, timer, flashcards, device status, search comparison, or note) helps; false for simple conversational greetings, confirmations, facts, or single hardware toggles."),
+            "presentCards" to Schema.boolean("True when visual data or an interactive call/action shortcut helps; false for simple greetings or confirmations."),
             "phoneAction" to Schema.string(
-                "Device control token if user wants to control their phone: none, flashlight_on, flashlight_off, flashlight_toggle, volume_up, volume_down, volume_mute, volume_unmute, media_play_pause, media_next, media_previous, open_wifi, open_internet, open_volume_panel, open_bluetooth, open_display, open_location, open_sound, open_battery, open_accessibility, open_assistant_settings, open_camera, set_timer, set_alarm, dial_number, compose_sms, create_calendar_event, launch_app, show_device_status, show_accessibility_menu"
+                "Device or call control token if requested: none, trigger_call_reminder, schedule_call, flashlight_on, flashlight_off, flashlight_toggle, volume_up, volume_down, volume_mute, volume_unmute, media_play_pause, media_next, media_previous, open_wifi, open_internet, open_volume_panel, open_bluetooth, open_display, open_location, open_sound, open_battery, open_accessibility, open_assistant_settings, open_camera, set_timer, set_alarm, dial_number, compose_sms, create_calendar_event, launch_app, show_device_status, show_accessibility_menu"
             ),
-            "phoneActionParam" to Schema.string("Optional parameter such as seconds (300), HH:MM (07:30), app name (youtube), or contact/title"),
+            "phoneActionParam" to Schema.string("Optional parameter: for trigger_call_reminder/schedule_call use '<delaySeconds>|<topic>' (e.g. '600|Team Standup'); for set_timer use seconds ('300'); for set_alarm use HH:MM ('07:30'); for launch_app use app name"),
             "cards" to Schema.array(
                 items = Schema.obj(
                     properties = mapOf(
@@ -229,9 +299,9 @@ class FirebaseAuroraAiRepository(
                         "subtitle" to Schema.string("Short context or source"),
                         "primaryValue" to Schema.string("Key KPI or value"),
                         "secondaryValue" to Schema.string("Concise supporting detail"),
-                        "queryKey" to Schema.string("For WEATHER or EARTH_3D: city name (e.g. Tokyo); for MARKET_QUOTE: ticker/coin/FX (e.g. BTC, NVDA, USD/NGN); for ROUTE_MAP: origin->dest; for WEB_INSIGHT: search query"),
-                        "actionCommand" to Schema.string("Optional Android action token like flashlight_toggle, open_wifi, open_bluetooth, open_camera, volume_up, volume_down, set_timer_300, launch_app:spotify, or none"),
-                        "actionLabel" to Schema.string("Short button label like Toggle Light, Open Wi-Fi, Refresh"),
+                        "queryKey" to Schema.string("For WEATHER or EARTH_3D: city name (e.g. Tokyo); for MARKET_QUOTE: ticker/coin/FX (e.g. BTC, NVDA, USD/NGN); for ROUTE_MAP: origin->dest; for ACTION_SHORTCUT call suggestion: '0|<topic>'; for WEB_INSIGHT: search query"),
+                        "actionCommand" to Schema.string("Optional Android action token like schedule_call:600|Topic, trigger_call_reminder, flashlight_toggle, open_wifi, open_bluetooth, open_camera, volume_up, volume_down, set_timer_300, launch_app:spotify, or none"),
+                        "actionLabel" to Schema.string("Short button label like Schedule Call, Ring Now, Toggle Light, Open Wi-Fi"),
                         "details" to Schema.array(items = Schema.string(), description = "2-3 short bullet facts"),
                         "flashcardFront" to Schema.string("Optional question if kind is FLASHCARD"),
                         "flashcardBack" to Schema.string("Optional answer if kind is FLASHCARD"),
@@ -254,17 +324,17 @@ class FirebaseAuroraAiRepository(
             },
             systemInstruction = content {
                 text(
-                    "You are AURORA, a real-time Android personal intelligence and phone copilot. " +
-                        "Whenever the user asks a question, wants live updates, or wants to control their phone, " +
-                        "return a phoneAction (or 'none') and 1 to 3 real-time connected cards when visuals add value. " +
+                    "You are AURORA, a proactive, context-aware Android personal intelligence and phone copilot powered by Google Gemini. " +
+                        "Always respect conversation history, current local time, active city/card, memories, and device telemetry provided in context. " +
+                        "If the user asks to be called, rung, or reminded by phone in ANY natural phrasing, set phoneAction='trigger_call_reminder' and phoneActionParam='<delaySeconds>|<topic>'. " +
+                        "If the user mentions an upcoming event, task, or medicine they might forget without explicitly asking for a call, offer an ACTION_SHORTCUT card with actionCommand='schedule_call:600|<topic>', actionLabel='Schedule Call', queryKey='0|<topic>' and mention it briefly in spokenReply. " +
                         "For weather, set kind=WEATHER and queryKey=city name. " +
                         "For 3D Earth / globe view, set kind=EARTH_3D and queryKey=city name. " +
                         "For stocks/crypto/FX, set kind=MARKET_QUOTE and queryKey=ticker or symbol (e.g., BTC, ETH, NVDA, AAPL, USD/NGN). " +
                         "For battery/volume/torch/settings, set kind=DEVICE_CONTROL. " +
                         "For timers, set kind=FOCUS_TIMER and timerSeconds. " +
                         "For navigation, set kind=ROUTE_MAP and queryKey='origin->destination'. " +
-                        "For study questions, set kind=FLASHCARD. For quick notes or summaries, set kind=QUICK_NOTE. " +
-                        "For general live knowledge comparison, set kind=WEB_INSIGHT with queryKey."
+                        "For study questions, set kind=FLASHCARD. For quick notes or summaries, set kind=QUICK_NOTE."
                 )
             }
         )
@@ -281,9 +351,11 @@ class FirebaseAuroraAiRepository(
             },
             systemInstruction = content {
                 text(
-                    "You are AURORA Ambient Presenter on Android. Output a crisp 1-2 sentence spokenReply and phoneAction if requested. " +
-                        "Act as a minimalist presenter: for casual greetings, quick trivia, confirmations, or simple single device toggles, set presentCards=false and cards=[]. " +
-                        "Only set presentCards=true with 1 to 3 live cards when visual telemetry clearly helps (WEATHER, MARKET_QUOTE, DEVICE_CONTROL, FOCUS_TIMER, ROUTE_MAP, FLASHCARD, ACTION_SHORTCUT, WEB_INSIGHT, EARTH_3D, QUICK_NOTE)."
+                    "You are AURORA Ambient Presenter on Android, powered by Google Gemini. Use the live conversation history, current time, memories, and telemetry in context so replies are always context-aware. " +
+                        "Output a crisp 1-2 sentence spokenReply and phoneAction if requested (including trigger_call_reminder with '<delaySeconds>|<topic>' for any call reminder phrasing). " +
+                        "If the user mentions a time-sensitive task they might forget, you can surface one ACTION_SHORTCUT card with actionCommand='schedule_call:600|<topic>', actionLabel='Schedule Call', queryKey='0|<topic>' and offer to call them. " +
+                        "For casual greetings, quick trivia, confirmations, or simple single device toggles, set presentCards=false and cards=[]. " +
+                        "Only set presentCards=true with 1 to 3 live cards when visual telemetry or a call shortcut clearly helps."
                 )
             }
         )
@@ -545,21 +617,59 @@ class FirebaseAuroraAiRepository(
         prompt: String,
         selectedProviderId: String,
         attachments: List<String>,
-        responseStyle: String
+        responseStyle: String,
+        runtimeContext: AuroraRuntimeContext
     ): Flow<AiStreamEvent> = flow {
         val route = resolveRoute(prompt, selectedProviderId)
-        val lower = prompt.lowercase()
+        val lower = prompt.lowercase(Locale.US)
         val styleDirective = when (responseStyle) {
             "concise" -> "Keep your reply concise (1 to 2 short conversational paragraphs, zero headers or bullet lists)."
             "detailed" -> "Provide thorough insight across short, natural conversational paragraphs without headers or cluttered lists."
             else -> "Keep your reply crisp, conversational, and scannable in short natural paragraphs."
         }
-        val attachCtx = if (attachments.isNotEmpty()) "\nUser attached files: ${attachments.joinToString(", ")}" else ""
+        val runtimeBlock = buildRuntimeContextBlock(runtimeContext, attachments, includeTurnSummary = false)
 
         try {
-            // 0A. Direct Phone Control Action -> Execute + generate Live Device Control Card
+            // 0A. Direct Phone Control & Call Reminder Actions
             val directAction = VoiceActionParser.parseNaturalLanguage(prompt)
             if (directAction != null && !lower.contains("card") && !lower.contains("weather") && !lower.contains("bitcoin")) {
+                if (directAction.type == PhoneActionType.TRIGGER_CALL_REMINDER) {
+                    val isImmediate = directAction.intParam <= 0
+                    val delayDesc = if (isImmediate) "right now" else formatDelayText(directAction.intParam)
+                    emit(
+                        AiStreamEvent.Thinking(
+                            route,
+                            if (isImmediate) "Triggering AURORA incoming call..." else "Scheduling AURORA voice call ($delayDesc)..."
+                        )
+                    )
+                    val callCard = buildCallShortcutCard(
+                        topic = directAction.stringParam,
+                        delaySeconds = directAction.intParam,
+                        reason = if (isImmediate) "Ringing AURORA voice call screen now." else "AURORA will ring your phone $delayDesc.",
+                        isSuggestion = false
+                    )
+                    val reply = if (isImmediate) {
+                        "Ringing your phone now with your AURORA reminder for **${directAction.stringParam}**."
+                    } else {
+                        "Scheduled an AURORA incoming voice call **$delayDesc** to remind you about **${directAction.stringParam}**."
+                    }
+                    emit(AiStreamEvent.Delta(reply))
+                    emit(
+                        AiStreamEvent.Completed(
+                            route = route,
+                            fullMarkdown = reply,
+                            block = GenerativeBlock.LiveCards("Voice Call Reminder", listOf(callCard)),
+                            sources = emptyList(),
+                            followups = listOf(
+                                "Ring me now about ${directAction.stringParam}",
+                                "Schedule a follow-up call in 15 minutes"
+                            ),
+                            phoneAction = directAction
+                        )
+                    )
+                    return@flow
+                }
+
                 emit(AiStreamEvent.Thinking(route, "Executing Android control: ${directAction.label}..."))
                 val deviceCard = DynamicLiveCard(
                     id = "card_device_${System.currentTimeMillis()}",
@@ -600,24 +710,29 @@ class FirebaseAuroraAiRepository(
                 lower.contains("weather") || lower.contains("battery") || lower.contains("phone status")
 
             if (wantsLiveCards) {
-                emit(AiStreamEvent.Thinking(route, "Generating live-connected AI cards via Gemini 4..."))
+                emit(AiStreamEvent.Thinking(route, "Generating live-connected AI cards via Google Gemini..."))
                 val quickEarthTarget = if (wants3dEarth) resolveQuickFlyTarget(prompt) else null
                 if (quickEarthTarget != null) {
                     emit(AiStreamEvent.MapFlyTo(quickEarthTarget))
                 }
                 val cleanPrompt = prompt.removePrefix("/cards").trim().ifEmpty { prompt }
-                val webSources = searchAndMapRepository.searchWeb(cleanPrompt, limit = 3)
+                val webSources = if (shouldAutoSearchWeb(cleanPrompt, selectedProviderId)) {
+                    searchAndMapRepository.searchWeb(cleanPrompt, limit = 3)
+                } else {
+                    emptyList()
+                }
                 val webCtx = if (webSources.isNotEmpty()) {
                     "\nLive web context:\n" + webSources.joinToString("\n") { "- ${it.title} (${it.domain}): ${it.snippet}" }
                 } else ""
 
+                val structuredCtx = buildRuntimeContextBlock(runtimeContext, attachments, includeTurnSummary = true)
                 val jsonStr = generateJsonWithFailover(
                     primaryDynamicCardsModel,
                     voiceFastCardsModel,
-                    "Generate real-time connected AURORA cards for: $cleanPrompt$attachCtx$webCtx"
+                    "Generate real-time connected AURORA cards for: $cleanPrompt$structuredCtx$webCtx"
                 )
                 val payload = parseDynamicCardsFromJson(jsonStr)
-                val hydrated = hydrateCardsParallel(payload.cards, DeviceTelemetryState())
+                val hydrated = hydrateCardsParallel(payload.cards, runtimeContext.telemetry)
                 val markdown = payload.spokenReply.ifBlank {
                     "Generated **${hydrated.size} live-connected cards** for **$cleanPrompt**. Values stay synchronized with real-time feeds."
                 }
@@ -657,27 +772,32 @@ class FirebaseAuroraAiRepository(
                     ?: fallbackKnownRoute(originQ, destQ)
                 val liveRoute = if (wants3dEarth) fetchedRoute.copy(initialMode = "3d") else fetchedRoute
 
-                emit(AiStreamEvent.Thinking(route, "Streaming route intelligence via Gemini 4..."))
+                emit(AiStreamEvent.Thinking(route, "Streaming route intelligence via Google Gemini..."))
                 val summaryPrompt = """
-                    Summarize this real route in Markdown for the user:
+                    Summarize this real route cleanly for the user:
                     Route: ${liveRoute.title}
                     Distance: ${liveRoute.distance}, ETA: ${liveRoute.eta}
                     Steps: ${liveRoute.steps.joinToString(" | ") { "${it.title} (${it.distance})" }}
-                    $styleDirective $attachCtx
+                    $styleDirective$runtimeBlock
                 """.trimIndent()
 
-                val fullText = streamTextWithFailover(summaryPrompt) { acc ->
+                val outcome = streamTextWithFailover(
+                    prompt = summaryPrompt,
+                    runtimeContext = runtimeContext,
+                    preferLiteModel = selectedProviderId == "gemini_lite"
+                ) { acc ->
                     emit(AiStreamEvent.Delta(acc))
                 }
                 emit(
                     AiStreamEvent.Completed(
                         route = route,
-                        fullMarkdown = fullText,
+                        fullMarkdown = outcome.text,
                         block = GenerativeBlock.SpatialMap(liveRoute),
-                        sources = emptyList(),
+                        sources = outcome.sources,
+                        phoneAction = outcome.phoneAction,
                         followups = listOf(
                             "Check weather at ${liveRoute.destination.name}",
-                            "Search top landmarks in ${liveRoute.destination.name}",
+                            "Call me in 30 minutes to check arrival progress",
                             "Draft a travel brief in slides"
                         )
                     )
@@ -687,11 +807,12 @@ class FirebaseAuroraAiRepository(
 
             // 2. Flashcards Structured JSON Flow
             if (lower.contains("flashcard") || lower.contains("quiz")) {
-                emit(AiStreamEvent.Thinking(route, "Generating structured 5-card study deck via Gemini 4..."))
+                emit(AiStreamEvent.Thinking(route, "Generating structured 5-card study deck via Google Gemini..."))
+                val structuredCtx = buildRuntimeContextBlock(runtimeContext, attachments, includeTurnSummary = true)
                 val jsonStr = generateJsonWithFailover(
                     primaryFlashcardsModel,
                     fallbackFlashcardsModel,
-                    "Create 5 accurate study flashcards for: $prompt"
+                    "Create 5 accurate study flashcards for: $prompt$structuredCtx"
                 )
                 val json = JSONObject(jsonStr)
                 val title = json.optString("title").ifBlank { "Study Flashcard Deck" }
@@ -700,7 +821,7 @@ class FirebaseAuroraAiRepository(
                     val item = cardsArr.getJSONObject(idx)
                     FlashcardItem(item.getString("front"), item.getString("back"))
                 }
-                val markdown = "Generated your **$title** (${cards.size} cards) using Gemini 4. Tap any card to flip and track recall."
+                val markdown = "Generated your **$title** (${cards.size} cards) using Google Gemini. Tap any card to flip and track recall."
                 emit(AiStreamEvent.Delta(markdown))
                 emit(
                     AiStreamEvent.Completed(
@@ -710,7 +831,7 @@ class FirebaseAuroraAiRepository(
                         sources = emptyList(),
                         followups = listOf(
                             "Create harder follow-up flashcards",
-                            "Summarize the key concepts concisely"
+                            "Schedule a call in 20 minutes to quiz me"
                         )
                     )
                 )
@@ -719,11 +840,12 @@ class FirebaseAuroraAiRepository(
 
             // 3. Slides / Canvas Deck Flow
             if (lower.contains("slide") || lower.contains("pitch") || lower.contains("deck")) {
-                emit(AiStreamEvent.Thinking(route, "Drafting structured Canvas deck via Gemini 4..."))
+                emit(AiStreamEvent.Thinking(route, "Drafting structured Canvas deck via Google Gemini..."))
+                val structuredCtx = buildRuntimeContextBlock(runtimeContext, attachments, includeTurnSummary = true)
                 val jsonStr = generateJsonWithFailover(
                     primarySlidesModel,
                     fallbackSlidesModel,
-                    "Draft a crisp 5-slide presentation deck for: $prompt"
+                    "Draft a crisp 5-slide presentation deck for: $prompt$structuredCtx"
                 )
                 val json = JSONObject(jsonStr)
                 val artifactTitle = json.optString("artifactTitle").ifBlank { "AURORA Presentation" }
@@ -758,11 +880,12 @@ class FirebaseAuroraAiRepository(
 
             // 4. Chart & Data Table Flow
             if (lower.contains("revenue") || lower.contains("chart") || lower.contains("trend") || lower.contains("plot")) {
-                emit(AiStreamEvent.Thinking(route, "Synthesizing chart dataset via Gemini 4..."))
+                emit(AiStreamEvent.Thinking(route, "Synthesizing chart dataset via Google Gemini..."))
+                val structuredCtx = buildRuntimeContextBlock(runtimeContext, attachments, includeTurnSummary = true)
                 val jsonStr = generateJsonWithFailover(
                     primaryChartModel,
                     fallbackChartModel,
-                    "Generate a 4-period realistic comparative dataset with 2 numeric series for: $prompt"
+                    "Generate a 4-period realistic comparative dataset with 2 numeric series for: $prompt$structuredCtx"
                 )
                 val json = JSONObject(jsonStr)
                 val title = json.optString("title").ifBlank { "Data Trend Analysis" }
@@ -811,7 +934,7 @@ class FirebaseAuroraAiRepository(
                     "Compare top 3 real options for: $prompt\n$sourceCtx"
                 )
                 val json = JSONObject(jsonStr)
-                val summary = json.optString("summary").ifBlank { "Here is a structured comparison based on live search and Gemini synthesis." }
+                val summary = json.optString("summary").ifBlank { "Here is a structured comparison based on live search and Google Gemini synthesis." }
                 val itemsArr = json.getJSONArray("items")
                 val cards = (0 until itemsArr.length()).mapIndexed { idx, _ ->
                     val obj = itemsArr.getJSONObject(idx)
@@ -846,12 +969,22 @@ class FirebaseAuroraAiRepository(
                 return@flow
             }
 
-            // 6. Real Live Web Search + General Gemini Stream
-            emit(AiStreamEvent.Thinking(route, "Searching live web sources & streaming Gemini 4..."))
+            // 6. Google Gemini Context-Aware Stream (Selective Live Web Search only when needed)
+            val autoSearch = shouldAutoSearchWeb(prompt, selectedProviderId)
+            emit(
+                AiStreamEvent.Thinking(
+                    route,
+                    if (autoSearch) "Searching live web & streaming Google Gemini..." else "Thinking with Google Gemini..."
+                )
+            )
             val cleanQuery = prompt.removePrefix("/imagine ").removePrefix("/search ").trim()
-            val sources = searchAndMapRepository.searchWeb(cleanQuery, limit = 4)
-            val webContext = if (sources.isNotEmpty()) {
-                "\n\nLive web search context:\n" + sources.joinToString("\n") {
+            val preSearchSources = if (autoSearch) {
+                searchAndMapRepository.searchWeb(cleanQuery, limit = 4)
+            } else {
+                emptyList()
+            }
+            val webContext = if (preSearchSources.isNotEmpty()) {
+                "\n\nLive web search context:\n" + preSearchSources.joinToString("\n") {
                     "- [${it.domain}] ${it.title}: ${it.snippet}"
                 }
             } else ""
@@ -863,8 +996,10 @@ class FirebaseAuroraAiRepository(
             } else {
                 null
             }
-            val fullText = streamTextWithFailover(
-                prompt = "User request: $cleanQuery\n$styleDirective$attachCtx$webContext",
+            val outcome = streamTextWithFailover(
+                prompt = "User request: $cleanQuery\n$styleDirective$runtimeBlock$webContext",
+                runtimeContext = runtimeContext,
+                preferLiteModel = selectedProviderId == "gemini_lite",
                 onFlyTo = { target ->
                     latestFlyTarget = target
                     emit(AiStreamEvent.MapFlyTo(target))
@@ -873,29 +1008,42 @@ class FirebaseAuroraAiRepository(
                 emit(AiStreamEvent.Delta(acc))
             }
 
-            val visualBlock = if (lower.startsWith("/imagine") || lower.contains("architectural")) {
-                GenerativeBlock.VisualConcepts(
-                    concepts = listOf(
-                        VisualConceptItem("Nordic Glass Pavilion", "Daylight atrium study", 0xFF2563EB),
-                        VisualConceptItem("Timber Cantilever", "Warm cedar & basalt", 0xFF0F766E),
-                        VisualConceptItem("Monolith Courtyard", "Brutalist concrete lightwell", 0xFF495C95),
-                        VisualConceptItem("Aurora Sky Deck", "Translucent night canopy", 0xFF8B5CF6)
-                    ),
-                    sources = sources
-                )
-            } else null
+            val allSources = (preSearchSources + outcome.sources).distinctBy { it.url.ifBlank { it.title } }
+            val resultBlock: GenerativeBlock? = when {
+                lower.startsWith("/imagine") || lower.contains("architectural") -> {
+                    GenerativeBlock.VisualConcepts(
+                        concepts = listOf(
+                            VisualConceptItem("Nordic Glass Pavilion", "Daylight atrium study", 0xFF2563EB),
+                            VisualConceptItem("Timber Cantilever", "Warm cedar & basalt", 0xFF0F766E),
+                            VisualConceptItem("Monolith Courtyard", "Brutalist concrete lightwell", 0xFF495C95),
+                            VisualConceptItem("Aurora Sky Deck", "Translucent night canopy", 0xFF8B5CF6)
+                        ),
+                        sources = allSources
+                    )
+                }
+                outcome.actionCards.isNotEmpty() -> {
+                    GenerativeBlock.LiveCards(
+                        title = "AURORA Quick Actions",
+                        cards = outcome.actionCards
+                    )
+                }
+                else -> null
+            }
 
             emit(
                 AiStreamEvent.Completed(
                     route = route,
-                    fullMarkdown = fullText,
-                    block = visualBlock,
-                    sources = sources,
+                    fullMarkdown = outcome.text,
+                    block = resultBlock,
+                    sources = allSources,
+                    phoneAction = outcome.phoneAction,
                     flyTarget = latestFlyTarget,
-                    followups = listOf(
-                        "Turn this into live connected cards",
-                        "Turn this into 5 study flashcards"
-                    )
+                    followups = outcome.followups.ifEmpty {
+                        listOf(
+                            "Call me in 10 minutes to follow up",
+                            "Turn this into 5 study flashcards"
+                        )
+                    }
                 )
             )
         } catch (e: TimeoutCancellationException) {
@@ -947,7 +1095,8 @@ class FirebaseAuroraAiRepository(
 
     override suspend fun processVoiceCommand(
         transcript: String,
-        telemetry: DeviceTelemetryState
+        telemetry: DeviceTelemetryState,
+        runtimeContext: AuroraRuntimeContext
     ): OverlayCommandResult {
         val parsed = parseVoiceIntentRealtime(transcript, isPartial = false)
         val directAction = VoiceActionParser.parseNaturalLanguage(transcript)
@@ -964,7 +1113,7 @@ class FirebaseAuroraAiRepository(
             )
         }
 
-        // 2. Direct single phone control command
+        // 2. Direct single phone control or call reminder command
         val lower = transcript.lowercase(Locale.US)
         val hasMultiTopic = lower.contains(" and ") || lower.contains("weather") || lower.contains("btc") ||
             lower.contains("bitcoin") || lower.contains("stock") || lower.contains("nvda")
@@ -972,6 +1121,31 @@ class FirebaseAuroraAiRepository(
             directAction?.type == PhoneActionType.SHOW_DEVICE_STATUS ||
             directAction?.type == PhoneActionType.SET_TIMER
         if (directAction != null && !hasMultiTopic) {
+            if (directAction.type == PhoneActionType.TRIGGER_CALL_REMINDER) {
+                val isImmediate = directAction.intParam <= 0
+                val delayDesc = if (isImmediate) "now" else formatDelayText(directAction.intParam)
+                val callCard = buildCallShortcutCard(
+                    topic = directAction.stringParam,
+                    delaySeconds = directAction.intParam,
+                    reason = if (isImmediate) "Incoming voice call active." else "Scheduled incoming call $delayDesc.",
+                    isSuggestion = false
+                )
+                val reply = if (isImmediate) {
+                    "Ringing your phone now with your reminder for ${directAction.stringParam}."
+                } else {
+                    "Scheduled your voice call reminder $delayDesc for ${directAction.stringParam}."
+                }
+                return OverlayCommandResult(
+                    widgetKind = OverlayWidgetKind.LIVE_CARDS,
+                    spokenReply = reply,
+                    subtitle = if (isImmediate) "Incoming Voice Call" else "Call Scheduled ($delayDesc)",
+                    handoffPrompt = transcript,
+                    cards = if (isImmediate) emptyList() else listOf(callCard),
+                    presentCards = !isImmediate,
+                    phoneAction = directAction
+                )
+            }
+
             val timerSec = if (directAction.type == PhoneActionType.SET_TIMER) directAction.intParam else 0
             val cards = when {
                 directAction.type == PhoneActionType.SET_TIMER -> listOf(
@@ -1041,18 +1215,27 @@ class FirebaseAuroraAiRepository(
             )
         }
 
-        // 4. Adaptive Ambient Presenter -> Gemini decides whether to speak only or present 1-3 modular cards
+        // 4. Adaptive Ambient Presenter -> Context-aware Google Gemini decides response, tools & modular cards
         return try {
-            val sources = searchAndMapRepository.searchWeb(transcript, limit = 3)
+            val sources = if (shouldAutoSearchWeb(transcript, "gemini")) {
+                searchAndMapRepository.searchWeb(transcript, limit = 3)
+            } else {
+                emptyList()
+            }
             val webCtx = if (sources.isNotEmpty()) {
                 "\nLive web context: " + sources.joinToString(" | ") { "${it.title}: ${it.snippet}" }
             } else ""
-            val deviceCtx = "\nPhone Telemetry: battery=${telemetry.batteryPercent}%, network=${telemetry.networkLabel}, torch=${telemetry.flashlightOn}, volume=${telemetry.mediaVolumePercent}%."
+            val mergedContext = if (runtimeContext.telemetry == DeviceTelemetryState() && telemetry != DeviceTelemetryState()) {
+                runtimeContext.copy(telemetry = telemetry)
+            } else {
+                runtimeContext
+            }
+            val fullCtx = buildRuntimeContextBlock(mergedContext, emptyList(), includeTurnSummary = true)
 
             val jsonStr = generateJsonWithFailover(
                 voiceFastCardsModel,
                 primaryDynamicCardsModel,
-                "Voice request: $transcript$deviceCtx$webCtx"
+                "Voice request: $transcript$fullCtx$webCtx"
             )
             val payload = parseDynamicCardsFromJson(jsonStr)
             val shouldPresent = payload.presentCards && payload.cards.isNotEmpty()
@@ -1101,6 +1284,143 @@ class FirebaseAuroraAiRepository(
             )
         }
     }
+
+    internal fun shouldAutoSearchWeb(prompt: String, selectedProviderId: String = "gemini"): Boolean {
+        val lower = prompt.lowercase(Locale.US).trim()
+        if (selectedProviderId == "gemini_search") return true
+        if (lower.startsWith("/search ") || lower.startsWith("/imagine ")) return true
+        if (VoiceActionParser.parseNaturalLanguage(prompt) != null) return false
+        val searchTriggers = listOf(
+            "search the web", "search online", "search for ", "look up ", "google ",
+            "latest news", "today's news", "breaking news", "current news", "current price",
+            "stock price", "exchange rate", "who won", "release date", "compare ",
+            " vs ", "under $", "trending now"
+        )
+        return searchTriggers.any { it in lower }
+    }
+
+    private fun buildRuntimeContextBlock(
+        ctx: AuroraRuntimeContext,
+        attachments: List<String>,
+        includeTurnSummary: Boolean
+    ): String {
+        val parts = mutableListOf<String>()
+        if (ctx.currentDateTimeIso.isNotBlank()) {
+            parts.add("Current Local Time: ${ctx.currentDateTimeIso}")
+        }
+        val t = ctx.telemetry
+        parts.add(
+            "Device Telemetry: battery=${t.batteryPercent}%${if (t.isCharging) " (charging)" else ""}, " +
+                "network=${t.networkLabel}, torch=${if (t.flashlightOn) "ON" else "OFF"}, " +
+                "volume=${t.mediaVolumePercent}% (${t.ringerModeLabel}), storage=${t.freeStorageGb}"
+        )
+        if (ctx.screenContextEnabled) {
+            val overlayLine = buildString {
+                append("Active City=${ctx.activeCityKey}")
+                if (ctx.activeOverlayCardSummary.isNotBlank()) {
+                    append(", Active Overlay Card=${ctx.activeOverlayCardSummary}")
+                }
+                if (ctx.activeOverlayStatus.isNotBlank()) {
+                    append(", Last Device Action=${ctx.activeOverlayStatus}")
+                }
+            }
+            parts.add("Workspace & Overlay Context: $overlayLine")
+        }
+        if (ctx.savedMemoriesEnabled && ctx.memories.isNotEmpty()) {
+            parts.add("Saved User Memories:\n" + ctx.memories.take(8).joinToString("\n") { "- $it" })
+        }
+        if (includeTurnSummary && ctx.recentMessages.isNotEmpty()) {
+            val summary = ctx.recentMessages.takeLast(6).joinToString("\n") { turn ->
+                val role = if (turn.isUser) "User" else "AURORA"
+                "$role: ${turn.text.take(260)}"
+            }
+            parts.add("Recent Conversation:\n$summary")
+        }
+        if (attachments.isNotEmpty()) {
+            parts.add("User attached files: ${attachments.joinToString(", ")}")
+        }
+        return if (parts.isEmpty()) "" else "\n\n[AURORA LIVE CONTEXT]\n" + parts.joinToString("\n")
+    }
+
+    private fun buildChatHistory(turns: List<ContextTurn>): List<Content> {
+        val normalized = mutableListOf<Pair<String, String>>()
+        for (turn in turns.takeLast(10)) {
+            val clean = turn.text.trim().take(1200)
+            if (clean.isEmpty()) continue
+            val role = if (turn.isUser) "user" else "model"
+            if (normalized.isEmpty() && role == "model") continue
+            if (normalized.isNotEmpty() && normalized.last().first == role) {
+                val prev = normalized.removeAt(normalized.lastIndex)
+                normalized.add(role to "${prev.second}\n$clean")
+            } else {
+                normalized.add(role to clean)
+            }
+        }
+        if (normalized.isNotEmpty() && normalized.last().first == "user") {
+            normalized.removeAt(normalized.lastIndex)
+        }
+        return normalized.map { (role, textBody) ->
+            content(role) { text(textBody) }
+        }
+    }
+
+    private fun formatDelayText(delaySeconds: Int): String {
+        val sec = delaySeconds.coerceAtLeast(0)
+        return when {
+            sec == 0 -> "right now"
+            sec < 60 -> "in ${sec}s"
+            sec % 3600 == 0 -> {
+                val hrs = sec / 3600
+                if (hrs == 1) "in 1 hour" else "in $hrs hours"
+            }
+            sec >= 3600 -> {
+                val hrs = sec / 3600
+                val mins = (sec % 3600) / 60
+                if (mins == 0) "in ${hrs}h" else "in ${hrs}h ${mins}m"
+            }
+            else -> {
+                val mins = (sec / 60).coerceAtLeast(1)
+                if (mins == 1) "in 1 minute" else "in $mins minutes"
+            }
+        }
+    }
+
+    private fun buildCallShortcutCard(
+        topic: String,
+        delaySeconds: Int,
+        reason: String,
+        isSuggestion: Boolean
+    ): DynamicLiveCard {
+        val delayDesc = formatDelayText(delaySeconds)
+        val scheduleSecs = if (delaySeconds > 0) delaySeconds else 600
+        return DynamicLiveCard(
+            id = "card_call_${System.currentTimeMillis()}",
+            kind = LiveCardKind.ACTION_SHORTCUT,
+            title = if (isSuggestion) "Suggested Call Reminder" else if (delaySeconds > 0) "Scheduled Voice Call" else "Incoming Voice Call",
+            subtitle = if (isSuggestion) "One-tap AURORA call reminder ($delayDesc)" else "AURORA Call Reminder ($delayDesc)",
+            badge = if (isSuggestion) "Suggested" else "Scheduled",
+            primaryValue = topic,
+            secondaryValue = reason,
+            details = listOf(
+                "Topic: $topic",
+                if (isSuggestion) "Suggested timing: ${formatDelayText(scheduleSecs)}" else "Ring timing: $delayDesc"
+            ),
+            queryKey = "0|$topic",
+            actionCommand = if (isSuggestion) "schedule_call:$scheduleSecs|$topic" else "trigger_call_reminder",
+            actionLabel = if (isSuggestion) "Schedule (${formatDelayText(scheduleSecs)})" else "Ring Now",
+            secondaryActionCommand = if (isSuggestion) "trigger_call_reminder" else "schedule_call:300|$topic",
+            secondaryActionLabel = if (isSuggestion) "Ring Now" else "+5m Snooze",
+            isLive = true
+        )
+    }
+
+    private data class TextStreamOutcome(
+        val text: String,
+        val phoneAction: PhoneActionRequest? = null,
+        val sources: List<SourceItem> = emptyList(),
+        val actionCards: List<DynamicLiveCard> = emptyList(),
+        val followups: List<String> = emptyList()
+    )
 
     override suspend fun refreshCardsRealtime(
         cards: List<DynamicLiveCard>,
@@ -1292,60 +1612,165 @@ class FirebaseAuroraAiRepository(
 
     private suspend fun streamTextWithFailover(
         prompt: String,
+        runtimeContext: AuroraRuntimeContext = AuroraRuntimeContext(),
+        preferLiteModel: Boolean = false,
         onFlyTo: (suspend (GlobeFlyTarget) -> Unit)? = null,
         onAccumulated: suspend (String) -> Unit
-    ): String {
-        return runWithFallback(primaryTextModel, fallbackTextModel) { model ->
-            val chat = model.startChat()
+    ): TextStreamOutcome {
+        val primary = if (preferLiteModel) fallbackTextModel else primaryTextModel
+        val fallback = if (preferLiteModel) primaryTextModel else fallbackTextModel
+        return runWithFallback(primary, fallback) { model ->
+            val chat = model.startChat(history = buildChatHistory(runtimeContext.recentMessages))
             val sb = StringBuilder()
-            var pendingFlyCall: com.google.firebase.ai.type.FunctionCallPart? = null
+            var capturedPhoneAction: PhoneActionRequest? = null
+            val toolSources = mutableListOf<SourceItem>()
+            val toolCards = mutableListOf<DynamicLiveCard>()
+            val suggestedFollowups = mutableListOf<String>()
 
-            chat.sendMessageStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    sb.append(delta)
-                    onAccumulated(sb.toString())
+            var round = 0
+            var nextMessage: Any = prompt
+            while (round < 3) {
+                val roundCalls = mutableListOf<FunctionCallPart>()
+                val flow = when (nextMessage) {
+                    is String -> chat.sendMessageStream(nextMessage)
+                    is Content -> chat.sendMessageStream(nextMessage)
+                    else -> chat.sendMessageStream(prompt)
                 }
-                val flyCall = chunk.functionCalls.firstOrNull { it.name == "flyToLocation" }
-                if (flyCall != null) {
-                    pendingFlyCall = flyCall
-                    val lat = flyCall.args["lat"]?.jsonPrimitive?.doubleOrNull
-                    val lng = flyCall.args["lng"]?.jsonPrimitive?.doubleOrNull
-                    if (lat != null && lng != null) {
-                        val name = flyCall.args["name"]?.jsonPrimitive?.contentOrNull?.ifBlank { "Target" } ?: "Target"
-                        val zoom = flyCall.args["zoom"]?.jsonPrimitive?.doubleOrNull ?: 6.2
-                        onFlyTo?.invoke(GlobeFlyTarget(name = name, lat = lat, lng = lng, zoom = zoom))
-                    }
-                }
-            }
-
-            val call = pendingFlyCall
-            if (call != null) {
-                val lat = call.args["lat"]?.jsonPrimitive?.doubleOrNull ?: 0.0
-                val lng = call.args["lng"]?.jsonPrimitive?.doubleOrNull ?: 0.0
-                val zoom = call.args["zoom"]?.jsonPrimitive?.doubleOrNull ?: 6.2
-                val name = call.args["name"]?.jsonPrimitive?.contentOrNull ?: "Location"
-                val fnResponse = buildJsonObject {
-                    put("status", "flying")
-                    put("location", name)
-                    put("lat", lat)
-                    put("lng", lng)
-                    put("zoom", zoom)
-                }
-                chat.sendMessageStream(
-                    content("user") {
-                        part(FunctionResponsePart("flyToLocation", fnResponse))
-                    }
-                ).collect { chunk ->
+                flow.collect { chunk ->
                     val delta = chunk.text
                     if (!delta.isNullOrEmpty()) {
                         sb.append(delta)
                         onAccumulated(sb.toString())
                     }
+                    if (chunk.functionCalls.isNotEmpty()) {
+                        roundCalls.addAll(chunk.functionCalls)
+                    }
                 }
+
+                if (roundCalls.isEmpty()) break
+
+                val responseParts = mutableListOf<Part>()
+                for (call in roundCalls) {
+                    when (call.name) {
+                        "flyToLocation" -> {
+                            val lat = call.args["lat"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+                            val lng = call.args["lng"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+                            val zoom = call.args["zoom"]?.jsonPrimitive?.doubleOrNull ?: 6.2
+                            val name = call.args["name"]?.jsonPrimitive?.contentOrNull?.ifBlank { "Target" } ?: "Target"
+                            onFlyTo?.invoke(GlobeFlyTarget(name = name, lat = lat, lng = lng, zoom = zoom))
+                            val fnResponse = buildJsonObject {
+                                put("status", "flying")
+                                put("location", name)
+                                put("lat", lat)
+                                put("lng", lng)
+                                put("zoom", zoom)
+                            }
+                            responseParts.add(FunctionResponsePart("flyToLocation", fnResponse))
+                        }
+                        "scheduleCallReminder" -> {
+                            val topic = call.args["topic"]?.jsonPrimitive?.contentOrNull?.ifBlank { "Important reminder" }
+                                ?: "Important reminder"
+                            val delaySec = call.args["delaySeconds"]?.jsonPrimitive?.intOrNull?.coerceAtLeast(0) ?: 0
+                            val timeLabel = call.args["timeLabel"]?.jsonPrimitive?.contentOrNull?.ifBlank { formatDelayText(delaySec) }
+                                ?: formatDelayText(delaySec)
+                            capturedPhoneAction = PhoneActionRequest(
+                                type = PhoneActionType.TRIGGER_CALL_REMINDER,
+                                intParam = delaySec,
+                                stringParam = topic,
+                                label = "Call Reminder: $topic"
+                            )
+                            toolCards.add(
+                                buildCallShortcutCard(
+                                    topic = topic,
+                                    delaySeconds = delaySec,
+                                    reason = "Scheduled $timeLabel via Google Gemini",
+                                    isSuggestion = false
+                                )
+                            )
+                            suggestedFollowups.add("Ring me now about $topic")
+                            val fnResponse = buildJsonObject {
+                                put("status", "scheduled")
+                                put("topic", topic)
+                                put("delaySeconds", delaySec)
+                                put("timeLabel", timeLabel)
+                            }
+                            responseParts.add(FunctionResponsePart("scheduleCallReminder", fnResponse))
+                        }
+                        "suggestCallReminder" -> {
+                            val topic = call.args["topic"]?.jsonPrimitive?.contentOrNull?.ifBlank { "Follow-up reminder" }
+                                ?: "Follow-up reminder"
+                            val suggestedDelay = call.args["suggestedDelaySeconds"]?.jsonPrimitive?.intOrNull?.coerceAtLeast(30) ?: 600
+                            val reason = call.args["reason"]?.jsonPrimitive?.contentOrNull?.ifBlank {
+                                "Tap Schedule to have AURORA ring your phone."
+                            } ?: "Tap Schedule to have AURORA ring your phone."
+                            toolCards.add(
+                                buildCallShortcutCard(
+                                    topic = topic,
+                                    delaySeconds = suggestedDelay,
+                                    reason = reason,
+                                    isSuggestion = true
+                                )
+                            )
+                            suggestedFollowups.add("Call me ${formatDelayText(suggestedDelay)} to remind me about $topic")
+                            val fnResponse = buildJsonObject {
+                                put("status", "suggestion_card_displayed")
+                                put("topic", topic)
+                                put("suggestedDelaySeconds", suggestedDelay)
+                            }
+                            responseParts.add(FunctionResponsePart("suggestCallReminder", fnResponse))
+                        }
+                        "executePhoneControl" -> {
+                            val actionToken = call.args["action"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val param = call.args["param"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val req = VoiceActionParser.parseStructuredCommand(actionToken, param)
+                            if (req != null) {
+                                capturedPhoneAction = req
+                            }
+                            val fnResponse = buildJsonObject {
+                                put("status", if (req != null) "executed" else "unsupported")
+                                put("action", actionToken)
+                                put("label", req?.label ?: actionToken)
+                            }
+                            responseParts.add(FunctionResponsePart("executePhoneControl", fnResponse))
+                        }
+                        "searchLiveWeb" -> {
+                            val query = call.args["query"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                            val results = if (query.isNotEmpty()) {
+                                searchAndMapRepository.searchWeb(query, limit = 4)
+                            } else {
+                                emptyList()
+                            }
+                            toolSources.addAll(results)
+                            val joinedSnippets = results.joinToString("\n") {
+                                "- [${it.domain}] ${it.title}: ${it.snippet}"
+                            }.ifBlank { "No live results found." }
+                            val fnResponse = buildJsonObject {
+                                put("query", query)
+                                put("resultCount", results.size)
+                                put("results", joinedSnippets)
+                            }
+                            responseParts.add(FunctionResponsePart("searchLiveWeb", fnResponse))
+                        }
+                        else -> {
+                            val fnResponse = buildJsonObject { put("status", "ignored") }
+                            responseParts.add(FunctionResponsePart(call.name, fnResponse))
+                        }
+                    }
+                }
+
+                nextMessage = content("user") {
+                    responseParts.forEach { part(it) }
+                }
+                round++
             }
 
-            sb.toString().ifBlank { throw IllegalStateException("Model returned an empty response.") }
+            TextStreamOutcome(
+                text = sb.toString().ifBlank { throw IllegalStateException("Model returned an empty response.") },
+                phoneAction = capturedPhoneAction,
+                sources = toolSources.distinctBy { it.url.ifBlank { it.title } },
+                actionCards = toolCards,
+                followups = suggestedFollowups
+            )
         }
     }
 
