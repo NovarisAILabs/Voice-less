@@ -200,6 +200,7 @@ class FirebaseAuroraAiRepository(
                 "- When three suitable images exist, start with a clean inline 2-column left-hero + two-stacked-right collage using chatgpt-photo-grid, chatgpt-hero-img, chatgpt-stack-img and chatgpt-stack-badge-wrap. Do not add an outer header or wrapper card. " +
                 "- For broader visual topics, use aurora-bento-grid: strongest representative hero, two supporting images, and at most one optional context image. Rank by relevance to the exact request and add short 2-4 word captions. " +
                 "- Give every image descriptive alt text and a precise data-img-query. Use data-photo-tile wrappers for optional tiles that should disappear if no real photo is found. Never invent image URLs. " +
+                "- For a +5 gallery badge, include five additional precise-query images inside a hidden aurora-gallery-extra container so the swipe gallery has real additional photos without changing the visible collage. " +
                 "- Do not require a photo in every widget: factual or interactive widgets that do not benefit from imagery should stay compact. " +
                 "\n\nEDITORIAL AND MAP RULES:\n" +
                 "- After the collage, use a bold underlined subject title, a short A few interesting facts list, and a 📍 Location line when relevant. Avoid long paragraphs inside widgets. " +
