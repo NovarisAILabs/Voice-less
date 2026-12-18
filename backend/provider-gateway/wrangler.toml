@@ -6,4 +6,4 @@ compatibility_date = "2026-12-18"
 binding = "AI"
 
 [vars]
-FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
+FIREBASE_PROJECT_ID = "gen-lang-client-0073311522"
