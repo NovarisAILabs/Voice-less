@@ -357,6 +357,78 @@ fun buildSandboxedWidgetDocument(hydratedFragment: String, isDark: Boolean): Str
     width: 100%;
     max-width: 100%;
   }
+  /* Response typography tokens: calm, adaptive and content-led rather than one fixed card style. */
+  #aurora-root {
+    --aurora-font-body: clamp(15px, 3.8vw, 16px);
+    --aurora-font-small: 0.86em;
+    --aurora-font-h1: clamp(25px, 6vw, 30px);
+    --aurora-font-h2: clamp(21px, 5vw, 24px);
+    --aurora-font-h3: clamp(18px, 4.4vw, 20px);
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: var(--aurora-font-body);
+    line-height: 1.62;
+    letter-spacing: -0.012em;
+    color: var(--aurora-text);
+    overflow-wrap: anywhere;
+  }
+  #aurora-root h1, #aurora-root h2, #aurora-root h3,
+  #aurora-root h4, #aurora-root h5, #aurora-root h6 {
+    color: var(--aurora-text);
+    line-height: 1.24;
+    letter-spacing: -0.028em;
+    font-weight: 680;
+    margin: 1.25em 0 0.48em;
+  }
+  #aurora-root h1 { font-size: var(--aurora-font-h1); }
+  #aurora-root h2 { font-size: var(--aurora-font-h2); }
+  #aurora-root h3 { font-size: var(--aurora-font-h3); }
+  #aurora-root h4 { font-size: 1.08em; }
+  #aurora-root h5, #aurora-root h6 { font-size: 0.98em; }
+  #aurora-root p { margin: 0 0 0.9em; }
+  #aurora-root p:last-child { margin-bottom: 0; }
+  #aurora-root strong, #aurora-root b { font-weight: 680; color: var(--aurora-text); }
+  #aurora-root em, #aurora-root i { font-style: italic; }
+  #aurora-root a { color: var(--aurora-accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  #aurora-root ul, #aurora-root ol { padding-left: 1.45em; margin: 0.45em 0 1em; }
+  #aurora-root li { padding-left: 0.18em; margin: 0.32em 0; }
+  #aurora-root li::marker { color: var(--aurora-accent); }
+  #aurora-root blockquote {
+    margin: 0.8em 0;
+    padding: 0.65em 0.9em;
+    color: var(--aurora-muted);
+    background: ${if (isDark) "rgba(148,163,184,.09)" else "rgba(15,23,42,.045)"};
+    border-left: 3px solid var(--aurora-accent);
+    border-radius: 0 12px 12px 0;
+  }
+  #aurora-root pre, #aurora-root code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+  }
+  #aurora-root pre {
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 14px;
+    border: 1px solid var(--aurora-border);
+    border-radius: 14px;
+    background: ${if (isDark) "#0E1320" else "#F3F5F8"};
+    line-height: 1.55;
+  }
+  #aurora-root :not(pre) > code {
+    padding: 0.12em 0.38em;
+    border-radius: 6px;
+    background: ${if (isDark) "rgba(148,163,184,.16)" else "rgba(15,23,42,.07)"};
+  }
+  #aurora-root table { width: 100%; border-collapse: separate; border-spacing: 0; margin: 0.8em 0; font-size: 0.92em; }
+  #aurora-root th, #aurora-root td { padding: 9px 11px; border-bottom: 1px solid var(--aurora-border); text-align: left; vertical-align: top; }
+  #aurora-root th { color: var(--aurora-text); font-weight: 680; background: ${if (isDark) "rgba(148,163,184,.10)" else "rgba(15,23,42,.045)"}; }
+  #aurora-root hr { border: 0; border-top: 1px solid var(--aurora-border); margin: 1.2em 0; }
+  #aurora-root button, #aurora-root [role="button"] { -webkit-tap-highlight-color: transparent; }
+  #aurora-root button:focus-visible, #aurora-root a:focus-visible, #aurora-root [role="button"]:focus-visible {
+    outline: 2px solid var(--aurora-accent); outline-offset: 3px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #aurora-root *, #aurora-lightbox { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  }
   img {
     max-width: 100%;
     display: block;
