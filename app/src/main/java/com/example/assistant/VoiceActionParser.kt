@@ -29,6 +29,7 @@ enum class PhoneActionType {
     OPEN_CAMERA,
     SET_TIMER,
     SET_ALARM,
+    PLACE_CALL,
     DIAL_NUMBER,
     COMPOSE_SMS,
     CREATE_CALENDAR_EVENT,
@@ -200,8 +201,17 @@ object VoiceActionParser {
             return PhoneActionRequest(PhoneActionType.OPEN_CAMERA, label = "Open Camera")
         }
 
-        // Dialer
-        val dialMatch = Regex("""^(?:call|dial)\s+(.+)$""", RegexOption.IGNORE_CASE).find(raw.trim())
+        // Direct calls require a separate in-app confirmation and CALL_PHONE permission.
+        val callMatch = Regex("""^(?:call|phone)\s+(.+)$""", RegexOption.IGNORE_CASE).find(raw.trim())
+        if (callMatch != null) {
+            val target = callMatch.groupValues[1].trim()
+            if (target.isNotEmpty()) {
+                return PhoneActionRequest(PhoneActionType.PLACE_CALL, stringParam = target, label = "Call $target")
+            }
+        }
+
+        // "Dial" deliberately keeps the safer system-dialer flow; the user presses Call there.
+        val dialMatch = Regex("""^dial\s+(.+)$""", RegexOption.IGNORE_CASE).find(raw.trim())
         if (dialMatch != null) {
             val target = dialMatch.groupValues[1].trim()
             if (target.isNotEmpty()) {
@@ -395,6 +405,7 @@ object VoiceActionParser {
                 val min = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
                 PhoneActionRequest(PhoneActionType.SET_ALARM, intParam = hr, secondIntParam = min, stringParam = "AURORA Alarm")
             }
+            "place_call", "call_number" -> PhoneActionRequest(PhoneActionType.PLACE_CALL, stringParam = param, label = "Call $param")
             "dial_number" -> PhoneActionRequest(PhoneActionType.DIAL_NUMBER, stringParam = param)
             "compose_sms" -> PhoneActionRequest(PhoneActionType.COMPOSE_SMS, stringParam = param)
             "create_calendar_event" -> PhoneActionRequest(PhoneActionType.CREATE_CALENDAR_EVENT, stringParam = param.ifBlank { "AURORA Event" })
