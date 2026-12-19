@@ -11,8 +11,10 @@ internal class VeraStreamController {
 
     @Synchronized fun update(id: String, patch: VeraCore.Segment): Boolean {
         val current = segments[id] ?: return false
+        // A stream patch may enrich a segment, but it must not mutate its stable identity,
+        // position, or renderer type after the first segment has been emitted.
+        if (patch.id != id || patch.kind != current.kind) return false
         segments[id] = current.copy(
-            kind = patch.kind,
             payload = current.payload + patch.payload,
             sourceIds = (current.sourceIds + patch.sourceIds).distinct(),
             ready = patch.ready,
