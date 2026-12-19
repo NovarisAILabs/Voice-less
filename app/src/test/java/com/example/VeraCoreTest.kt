@@ -110,4 +110,19 @@ class VeraCoreTest {
         assertEquals(1,stream.snapshot().first().order)
         assertFalse(stream.update("missing",VeraCore.Segment("missing",0,VeraCore.Kind.TEXT)))
     }
+
+    @Test fun streamPatchCannotChangeStableSegmentKindOrIdentity() {
+        val stream = VeraStreamController()
+        stream.add(VeraCore.Segment("chart-1", 0, VeraCore.Kind.CHART, mapOf("title" to "Sales")))
+        assertFalse(stream.update("chart-1", VeraCore.Segment(
+            "chart-1", 0, VeraCore.Kind.TEXT, mapOf("markdown" to "replacement")
+        )))
+        assertFalse(stream.update("chart-1", VeraCore.Segment(
+            "different-id", 0, VeraCore.Kind.CHART, mapOf("title" to "replacement")
+        )))
+        val segment = stream.snapshot().single()
+        assertEquals(VeraCore.Kind.CHART, segment.kind)
+        assertEquals("Sales", segment.payload["title"])
+        assertNull(segment.payload["markdown"])
+    }
 }
