@@ -1,0 +1,10 @@
+name = "voiceless-ai-gateway"
+main = "src/index.js"
+compatibility_date = "2026-12-19"
+
+[observability]
+enabled = true
+
+[vars]
+GEMINI_MODEL = "gemini-2.5-flash"
+GROQ_MODEL = "llama-3.3-70b-versatile"
