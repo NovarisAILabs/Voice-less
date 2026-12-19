@@ -190,7 +190,7 @@ class FirebaseAuroraAiRepository(
                 "Use the natural clarity and conversational quality people expect from ChatGPT while preserving AURORA's own identity and capabilities. " +
                 "Respond clearly, warmly, directly and intelligently. Never repeat the user question or use robotic filler. Keep simple replies to 1-3 sentences. " +
                 "Use concise Markdown only when it improves clarity. Never use markdown headers. Use runtime context naturally without exposing internal context. " +
-                "Use scheduleCallReminder only for explicit call reminders; executePhoneControl only for requested device actions; flyToLocation only when the user explicitly asks to view a place on a map or 3D Earth; searchLiveWeb for current or uncertain information. " +
+                "Use scheduleCallReminder only for explicit call reminders; use suggestCallReminder only for optional, clearly relevant one-tap reminder suggestions; executePhoneControl only for requested device actions; flyToLocation only when the user explicitly asks to view a place on a map or 3D Earth; searchLiveWeb for current or uncertain information. " +
                 "\n\nSMART VISUAL RESPONSE POLICY:\n" +
                 "- Do not generate an aurora-widget for greetings, confirmations, simple facts, short definitions, calculations, code, writing tasks, or answers clearer as plain text. " +
                 "- Generate a visual widget only when photos, visual comparisons, visual steps, or place context materially help: landmarks, real places, architecture, objects, food, nature, technology, people, styles, or visual how-to explanations. " +
