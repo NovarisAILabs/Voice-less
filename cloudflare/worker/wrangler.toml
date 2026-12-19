@@ -1,4 +1,4 @@
-name = "voiceless-ai-gateway"
+name = "voice-less"
 main = "src/index.js"
 compatibility_date = "2026-12-19"
 preview_urls = true
