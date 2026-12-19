@@ -358,7 +358,7 @@ private fun SpatialMapCard(
                         modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
                     ) {
                         Text(
-                            text = "$distText · $etaText",
+                            text = routeSummary,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
