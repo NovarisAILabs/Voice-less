@@ -553,7 +553,7 @@ class VoiceAssistantEngine(
         neuralSpeechJob?.cancel()
         neuralSpeechJob = scope.launch {
             val generated = withContext(Dispatchers.IO) {
-                generateWithVoiceFallbacks(next.text, next.voiceName, next.voiceId, next.speed)
+                generateWithVoiceFallbacks(next.text, next.voiceName, next.voiceId, next.speed, next.mood)
             }
             if (generation != speechGeneration) return@launch
             withContext(Dispatchers.Main) {
@@ -665,7 +665,8 @@ class VoiceAssistantEngine(
         text: String,
         voiceName: String,
         voiceId: Int,
-        speed: Float
+        speed: Float,
+        mood: VoiceProsodyPolicy.Mood
     ): File? {
         val voiceIndex = resolveVoiceIndex(voiceName)
 
@@ -680,7 +681,7 @@ class VoiceAssistantEngine(
 
         // Tier 2: ElevenLabs (eleven_flash_v2_5 stream) — skipped immediately if unset or exhausted
         if (!tier2ElevenLabsExhausted && elevenLabsVoice.isConfigured()) {
-            when (val res = elevenLabsVoice.synthesizeStream(text = text, voiceIndex = voiceIndex)) {
+            when (val res = elevenLabsVoice.synthesizeStream(text = text, voiceIndex = voiceIndex, mood = mood.name.lowercase(Locale.ROOT))) {
                 is CloudTtsResult.Success -> return res.audioFile
                 is CloudTtsResult.Exhausted -> tier2ElevenLabsExhausted = true
                 is CloudTtsResult.Unavailable -> Unit
@@ -693,7 +694,14 @@ class VoiceAssistantEngine(
                 kokoroVoice.synthesize(
                     text = text,
                     voiceId = voiceId,
-                    style = AuroraKokoroVoiceEngine.Style.NATURAL,
+                    style = when (mood) {
+                        VoiceProsodyPolicy.Mood.LAUGHING,
+                        VoiceProsodyPolicy.Mood.CELEBRATORY,
+                        VoiceProsodyPolicy.Mood.SURPRISED -> AuroraKokoroVoiceEngine.Style.ENERGETIC
+                        VoiceProsodyPolicy.Mood.CURIOUS,
+                        VoiceProsodyPolicy.Mood.EMPATHETIC -> AuroraKokoroVoiceEngine.Style.CALM
+                        VoiceProsodyPolicy.Mood.NEUTRAL -> AuroraKokoroVoiceEngine.Style.NATURAL
+                    },
                     speedMultiplier = speed
                 ).getOrThrow()
             }.getOrNull()
