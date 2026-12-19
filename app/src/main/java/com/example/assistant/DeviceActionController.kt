@@ -182,6 +182,7 @@ class DeviceActionController(context: Context) {
             PhoneActionType.OPEN_CAMERA -> openCamera()
             PhoneActionType.SET_TIMER -> startSystemTimer(request.intParam.coerceAtLeast(10), request.stringParam.ifBlank { "AURORA Timer" })
             PhoneActionType.SET_ALARM -> startSystemAlarm(request.intParam, request.secondIntParam, request.stringParam.ifBlank { "AURORA Alarm" })
+            PhoneActionType.PLACE_CALL -> openDirectCallConfirmation(request.stringParam)
             PhoneActionType.DIAL_NUMBER -> openDialer(request.stringParam)
             PhoneActionType.COMPOSE_SMS -> composeSms(request.stringParam)
             PhoneActionType.CREATE_CALENDAR_EVENT -> createCalendarEvent(request.stringParam)
@@ -338,6 +339,22 @@ class DeviceActionController(context: Context) {
             PhoneActionOutcome(true, "Alarm set for $timeText", "Opening Clock to confirm your $timeText alarm.")
         } else {
             PhoneActionOutcome(false, "Clock app unavailable", "No Clock app found to set alarm for $timeText.")
+        }
+    }
+
+    private fun openDirectCallConfirmation(target: String): PhoneActionOutcome {
+        val intent = Intent(appContext, DirectCallConfirmationActivity::class.java).apply {
+            putExtra(DirectCallConfirmationActivity.EXTRA_TARGET, target)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return if (runCatching { appContext.startActivity(intent) }.isSuccess) {
+            PhoneActionOutcome(
+                true,
+                "Call confirmation opened",
+                "Review the number in AURORA and tap Place call to continue."
+            )
+        } else {
+            PhoneActionOutcome(false, "Unable to open call confirmation", "I couldn't open AURORA's call confirmation screen.")
         }
     }
 
