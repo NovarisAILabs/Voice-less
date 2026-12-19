@@ -1,6 +1,8 @@
 name = "voiceless-ai-gateway"
 main = "src/index.js"
 compatibility_date = "2026-12-19"
+preview_urls = true
+previews = {}
 
 [observability]
 enabled = true
