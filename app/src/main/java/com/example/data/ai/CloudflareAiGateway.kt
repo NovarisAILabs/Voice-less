@@ -20,7 +20,7 @@ import kotlin.coroutines.resumeWithException
  *
  * Provider credentials deliberately never enter the Android application.
  */
-internal class CloudflareAiGateway(
+class CloudflareAiGateway(
     private val endpoint: String = DEFAULT_ENDPOINT,
     private val client: OkHttpClient = OkHttpClient.Builder()
         .callTimeout(55, TimeUnit.SECONDS)
