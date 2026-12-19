@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import com.example.data.ai.RouteSummaryPolicy
 import com.example.data.ai.VeraGenerativeBlockAdapter
 import com.example.data.ai.VeraNativeRendererRegistry
 import com.example.domain.model.CanvasArtifact
@@ -195,17 +196,8 @@ private fun SpatialMapCard(
         }
     }
 
-    // Only the route provider's supplied mode has grounded distance/ETA data.
-    // Never fabricate flight or transit estimates from the driving route.
-    val routeSummary = if (transportMode == "drive") {
-        listOf(mapData.distance, mapData.eta).filter { it.isNotBlank() }.joinToString(" · ")
-    } else {
-        when (transportMode) {
-            "flight" -> "Flight estimate unavailable"
-            "transit" -> "Transit estimate unavailable"
-            else -> "Live route estimate unavailable"
-        }
-    }
+    // Only provider-supplied estimates for the selected mode are displayed.
+    val routeSummary = RouteSummaryPolicy.summarize(transportMode, mapData.distance, mapData.eta)
 
     Surface(
         shape = MaterialTheme.shapes.large,
