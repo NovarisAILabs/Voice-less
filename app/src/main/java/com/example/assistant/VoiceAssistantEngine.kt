@@ -562,7 +562,7 @@ class VoiceAssistantEngine(
                     return@withContext
                 }
                 if (generated != null) {
-                    playNeuralAudio(generated, next.text, next.speed, resolveVoiceIndex(next.voiceName), generation)
+                    playNeuralAudio(generated, next.text, next.speed, resolveVoiceIndex(next.voiceName), generation, next.mood)
                 } else {
                     speakWithAndroid(next.text, next.speed, resolveVoiceIndex(next.voiceName), generation, next.mood)
                 }
@@ -746,7 +746,8 @@ class VoiceAssistantEngine(
         fallbackText: String,
         speed: Float,
         voiceIndex: Int = 0,
-        generation: Long = speechGeneration
+        generation: Long = speechGeneration,
+        mood: VoiceProsodyPolicy.Mood = VoiceProsodyPolicy.Mood.NEUTRAL
     ) {
         if (generation != speechGeneration) {
             file.delete()
@@ -788,7 +789,7 @@ class VoiceAssistantEngine(
                 file.delete()
                 if (neuralAudioFile === file) neuralAudioFile = null
                 if (generation == speechGeneration) {
-                    speakWithAndroid(fallbackText, speed, voiceIndex, generation)
+                    speakWithAndroid(fallbackText, speed, voiceIndex, generation, mood)
                 }
                 true
             }
