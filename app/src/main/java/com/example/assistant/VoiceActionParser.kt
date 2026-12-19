@@ -207,8 +207,8 @@ object VoiceActionParser {
         if (callMatch != null) {
             val target = callMatch.groupValues[1].trim()
             if (target.isNotEmpty()) {
-                val isPhoneNumber = target.matches(Regex("""[+()\d\s.-]{5,}""")) &&
-                    target.count(Char::isDigit) >= 5
+                val normalizedNumberCharsOnly = target.all { it.isDigit() || it in "+() -." }
+                val isPhoneNumber = normalizedNumberCharsOnly && target.count(Char::isDigit) >= 5
                 val action = if (isPhoneNumber) PhoneActionType.DIAL_NUMBER else PhoneActionType.PLACE_CALL
                 val label = if (isPhoneNumber) "Dial $target" else "Call $target"
                 return PhoneActionRequest(action, stringParam = target, label = label)
