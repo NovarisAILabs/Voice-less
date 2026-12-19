@@ -39,7 +39,8 @@ class ElevenLabsVoiceEngine private constructor(context: Context) {
 
     suspend fun synthesizeStream(
         text: String,
-        voiceIndex: Int
+        voiceIndex: Int,
+        mood: String = "neutral"
     ): CloudTtsResult = withContext(Dispatchers.IO) {
         val apiKey = readApiKey() ?: return@withContext CloudTtsResult.Unavailable("Key unset")
         val cleanText = text.trim()
@@ -54,8 +55,16 @@ class ElevenLabsVoiceEngine private constructor(context: Context) {
                 put(
                     "voice_settings",
                     JSONObject().apply {
-                        put("stability", 0.55)
+                        val expressive = mood in setOf("laughing", "surprised", "celebratory", "curious")
+                        put("stability", if (mood == "empathetic") 0.72 else if (expressive) 0.42 else 0.55)
                         put("similarity_boost", 0.75)
+                        // ElevenLabs style is a supported 0..1 expressiveness control.
+                        put("style", when (mood) {
+                            "laughing", "celebratory" -> 0.55
+                            "surprised", "curious" -> 0.40
+                            "empathetic" -> 0.20
+                            else -> 0.0
+                        })
                     }
                 )
             }
