@@ -201,12 +201,17 @@ object VoiceActionParser {
             return PhoneActionRequest(PhoneActionType.OPEN_CAMERA, label = "Open Camera")
         }
 
-        // Direct calls require a separate in-app confirmation and CALL_PHONE permission.
+        // A phone number opens the system dialer; a named contact uses the app's
+        // confirmation flow before any call can be placed.
         val callMatch = Regex("""^(?:call|phone)\s+(.+)$""", RegexOption.IGNORE_CASE).find(raw.trim())
         if (callMatch != null) {
             val target = callMatch.groupValues[1].trim()
             if (target.isNotEmpty()) {
-                return PhoneActionRequest(PhoneActionType.PLACE_CALL, stringParam = target, label = "Call $target")
+                val isPhoneNumber = target.matches(Regex("""[+()\d\s.-]{5,}""")) &&
+                    target.count(Char::isDigit) >= 5
+                val action = if (isPhoneNumber) PhoneActionType.DIAL_NUMBER else PhoneActionType.PLACE_CALL
+                val label = if (isPhoneNumber) "Dial $target" else "Call $target"
+                return PhoneActionRequest(action, stringParam = target, label = label)
             }
         }
 
