@@ -22,6 +22,24 @@ class VoiceProsodyPolicyTest {
     }
 
     @Test
+    fun moodPlansAdjustPaceWithoutChangingDisplayText() {
+        val laugh = VoiceProsodyPolicy.createPlan("That is funny 😂", 1f)
+        assertEquals(VoiceProsodyPolicy.Mood.LAUGHING, laugh.mood)
+        assertEquals("That is funny Ha ha!", laugh.text)
+        assertTrue(laugh.speedMultiplier > 1f)
+
+        val thoughtful = VoiceProsodyPolicy.createPlan("🤔 Let me consider this.", 1f)
+        assertEquals(VoiceProsodyPolicy.Mood.CURIOUS, thoughtful.mood)
+        assertTrue(thoughtful.speedMultiplier < 1f)
+    }
+
+    @Test
+    fun emotionalPacingStaysWithinSafeSpeechRateBounds() {
+        assertTrue(VoiceProsodyPolicy.createPlan("😂", 2f).speedMultiplier <= 2f)
+        assertTrue(VoiceProsodyPolicy.createPlan("🤔", 0.1f).speedMultiplier >= 0.6f)
+    }
+
+    @Test
     fun textWithoutEmojiIsPreserved() {
         assertEquals("Hello there! How are you?", VoiceProsodyPolicy.toSpeechText("Hello there! How are you?"))
     }
