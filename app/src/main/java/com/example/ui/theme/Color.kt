@@ -100,3 +100,25 @@ object AuroraColors {
     val OrbCyan = Color(0xFF38BDF8)
     val OrbEmerald = Color(0xFF34D399)
 }
+
+data class ReplyColorOption(
+    val key: String,
+    val label: String,
+    val darkColor: Color,
+    val lightColor: Color
+)
+
+val ReplyColorOptions = listOf(
+    ReplyColorOption("default", "Adaptive", Color(0xFFE1E2ED), Color(0xFF191B23)),
+    ReplyColorOption("aurora_cyan", "Sky Cyan", Color(0xFF7DD3FC), Color(0xFF0369A1)),
+    ReplyColorOption("emerald_mint", "Mint Glow", Color(0xFF6EE7B7), Color(0xFF047857)),
+    ReplyColorOption("warm_amber", "Warm Gold", Color(0xFFFDE68A), Color(0xFFB45309)),
+    ReplyColorOption("soft_lavender", "Lavender", Color(0xFFD8B4FE), Color(0xFF6D28D9)),
+    ReplyColorOption("rose_coral", "Coral Rose", Color(0xFFFDA4AF), Color(0xFFBE123C))
+)
+
+fun resolveReplyTextColor(key: String, isDark: Boolean, fallback: Color): Color {
+    val option = ReplyColorOptions.firstOrNull { it.key == key } ?: return fallback
+    if (option.key == "default") return fallback
+    return if (isDark) option.darkColor else option.lightColor
+}

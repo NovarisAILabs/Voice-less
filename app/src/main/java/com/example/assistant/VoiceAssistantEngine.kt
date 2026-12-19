@@ -16,9 +16,13 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.example.data.engines.AuroraKokoroVoiceEngine
+import com.example.data.engines.AuroraVoiceProfiles
 import com.example.data.engines.CartesiaVoiceEngine
+import com.example.data.engines.ClonedVoiceProfile
 import com.example.data.engines.CloudTtsResult
 import com.example.data.engines.ElevenLabsVoiceEngine
+import com.example.data.engines.VoiceCloneEngine
+import com.example.data.engines.VoiceExpressionSegment
 import com.example.domain.model.OrbState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,8 +76,12 @@ class VoiceAssistantEngine(
     private data class QueuedSentence(
         val text: String,
         val speed: Float,
+        val pitchMultiplier: Float,
+        val kokoroStyle: AuroraKokoroVoiceEngine.Style,
         val voiceId: Int,
-        val voiceName: String
+        val voiceName: String,
+        val clonedProfile: ClonedVoiceProfile? = null,
+        val pauseAfterMs: Int = 90
     )
 
     private val speechQueueLock = Any()
@@ -105,6 +113,7 @@ class VoiceAssistantEngine(
     private val cartesiaVoice by lazy { CartesiaVoiceEngine.getInstance(appContext) }
     private val elevenLabsVoice by lazy { ElevenLabsVoiceEngine.getInstance(appContext) }
     private val kokoroVoice by lazy { AuroraKokoroVoiceEngine.getInstance(appContext) }
+    private val voiceCloneEngine by lazy { VoiceCloneEngine.getInstance(appContext) }
     val kokoroStatus get() = kokoroVoice.status
     @Volatile var preferredVoiceName: String = "Nova"
     private var neuralSpeechJob: Job? = null
@@ -504,11 +513,45 @@ class VoiceAssistantEngine(
         speed: Float = 1.0f,
         voiceName: String = preferredVoiceName
     ) {
-        val clean = sanitizeForSpeech(sentence)
-        if (clean.isBlank()) return
-        val voiceId = AuroraKokoroVoiceEngine.resolveVoiceIdForPreference(voiceName)
+        val clonedProfile = voiceCloneEngine.getProfileByToken(voiceName)
+        val basePersonaName = if (clonedProfile != null) "Nova" else voiceName
+        val expressiveSegments: List<VoiceExpressionSegment> =
+            AuroraVoiceProfiles.analyzeVoiceExpressionSegments(
+                rawText = sentence,
+                voiceName = basePersonaName,
+                userSpeed = speed
+            )
+        if (expressiveSegments.isEmpty()) return
+
+        val resolvedVoiceId = clonedProfile?.baseKokoroSpeakerId
+            ?: AuroraKokoroVoiceEngine.resolveVoiceIdForPreference(voiceName)
+
         val shouldStart = synchronized(speechQueueLock) {
-            speechQueue.addLast(QueuedSentence(clean, speed, voiceId, voiceName))
+            expressiveSegments.forEach { seg ->
+                val effectivePitch = if (clonedProfile != null) {
+                    val emotionDelta = seg.pitchMultiplier / AuroraVoiceProfiles.findBuiltIn(basePersonaName).basePitch
+                    (clonedProfile.pitchShiftRatio * emotionDelta).coerceIn(0.76f, 1.32f)
+                } else {
+                    seg.pitchMultiplier
+                }
+                val effectiveSpeed = if (clonedProfile != null) {
+                    (seg.speedMultiplier * clonedProfile.tempoRatio).coerceIn(0.65f, 1.75f)
+                } else {
+                    seg.speedMultiplier
+                }
+                speechQueue.addLast(
+                    QueuedSentence(
+                        text = seg.spokenText,
+                        speed = effectiveSpeed,
+                        pitchMultiplier = effectivePitch,
+                        kokoroStyle = seg.kokoroStyle,
+                        voiceId = resolvedVoiceId,
+                        voiceName = voiceName,
+                        clonedProfile = clonedProfile,
+                        pauseAfterMs = seg.pauseAfterMs
+                    )
+                )
+            }
             if (!isDrainingQueue) {
                 isDrainingQueue = true
                 true
@@ -551,28 +594,50 @@ class VoiceAssistantEngine(
         neuralSpeechJob?.cancel()
         neuralSpeechJob = scope.launch {
             val generated = withContext(Dispatchers.IO) {
-                generateWithVoiceFallbacks(next.text, next.voiceName, next.voiceId, next.speed)
+                generateWithVoiceFallbacks(next)
             }
-            if (generation != speechGeneration) return@launch
+            if (generation != speechGeneration) {
+                generated?.delete()
+                return@launch
+            }
             withContext(Dispatchers.Main) {
                 if (generation != speechGeneration) {
                     generated?.delete()
                     return@withContext
                 }
                 if (generated != null) {
-                    playNeuralAudio(generated, next.text, next.speed, resolveVoiceIndex(next.voiceName), generation)
+                    playNeuralAudio(
+                        file = generated,
+                        fallbackText = next.text,
+                        speed = next.speed,
+                        pitchMultiplier = next.pitchMultiplier,
+                        pauseAfterMs = next.pauseAfterMs,
+                        generation = generation
+                    )
                 } else {
-                    speakWithAndroid(next.text, next.speed, resolveVoiceIndex(next.voiceName), generation)
+                    speakWithAndroid(
+                        text = next.text,
+                        speed = next.speed,
+                        pitchMultiplier = next.pitchMultiplier,
+                        generation = generation
+                    )
                 }
             }
         }
     }
 
-    private fun onCurrentUtteranceFinished() {
+    private fun onCurrentUtteranceFinished(pauseAfterMs: Int = 0) {
         val gen = speechGeneration
         val hasMore = synchronized(speechQueueLock) { speechQueue.isNotEmpty() }
         if (hasMore) {
-            playNextQueuedSentence(gen)
+            if (pauseAfterMs > 20) {
+                scope.launch {
+                    delay(pauseAfterMs.toLong().coerceAtMost(320L))
+                    if (gen == speechGeneration) playNextQueuedSentence(gen)
+                }
+            } else {
+                playNextQueuedSentence(gen)
+            }
         } else {
             synchronized(speechQueueLock) { isDrainingQueue = false }
             if (!streamSpeechOpen) {
@@ -613,26 +678,13 @@ class VoiceAssistantEngine(
             return
         }
         stopSpeaking()
-        val clean = sanitizeForSpeech(text)
-        if (clean.isBlank()) return
+        if (text.isBlank()) return
         streamSpeechOpen = false
-        enqueueSpeechSentence(clean, speed, voiceName)
-    }
-
-    private fun sanitizeForSpeech(raw: String): String {
-        return raw
-            .replace(Regex("```[\\s\\S]*?```"), " Code block omitted. ")
-            .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
-            .replace(Regex("https?://\\S+"), "")
-            .replace(Regex("^\\s*\\|.*\\|\\s*$", RegexOption.MULTILINE), " ")
-            .replace(Regex("^\\s*[-*•]+\\s+", RegexOption.MULTILINE), "")
-            .replace(Regex("[*_`#>]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
+        enqueueSpeechSentence(text, speed, voiceName)
     }
 
     /**
-     * Unified 4-tier automatic TTS waterfall entry point using the selected front-end voice index (0..3).
+     * Unified 4-tier automatic TTS waterfall entry point using the selected front-end voice index (0..5).
      * Tier 1: Cartesia (sonic-3) -> Tier 2: ElevenLabs (eleven_flash_v2_5) ->
      * Tier 3: Existing offline neural voice -> Tier 4: Android TextToSpeech.
      */
@@ -645,54 +697,78 @@ class VoiceAssistantEngine(
         speak(text = text, speed = speed, autoRead = true, voiceName = voiceName)
     }
 
-    private fun resolveVoiceIndex(voiceName: String): Int = when (voiceName.trim().lowercase(Locale.ROOT)) {
-        "orion" -> 1
-        "lyra" -> 2
-        "atlas" -> 3
-        else -> 0
-    }
+    private fun resolveVoiceIndex(voiceName: String): Int =
+        AuroraVoiceProfiles.resolveVoiceIndex(voiceName)
 
-    private fun resolveVoiceName(selectedVoiceIndex: Int): String = when (selectedVoiceIndex.coerceIn(0, 3)) {
-        1 -> "Orion"
-        2 -> "Lyra"
-        3 -> "Atlas"
-        else -> "Nova"
-    }
+    private fun resolveVoiceName(selectedVoiceIndex: Int): String =
+        AuroraVoiceProfiles.resolveVoiceNameByIndex(selectedVoiceIndex)
 
-    private suspend fun generateWithVoiceFallbacks(
-        text: String,
-        voiceName: String,
-        voiceId: Int,
-        speed: Float
-    ): File? {
-        val voiceIndex = resolveVoiceIndex(voiceName)
+    private suspend fun generateWithVoiceFallbacks(next: QueuedSentence): File? {
+        val cloned = next.clonedProfile
+        val voiceIndex = resolveVoiceIndex(next.voiceName)
 
-        // Tier 1: Cartesia (sonic-3) — skipped immediately if unset or exhausted this session
-        if (!tier1CartesiaExhausted && cartesiaVoice.isConfigured()) {
-            when (val res = cartesiaVoice.synthesize(text = text, voiceIndex = voiceIndex)) {
-                is CloudTtsResult.Success -> return res.audioFile
-                is CloudTtsResult.Exhausted -> tier1CartesiaExhausted = true
-                is CloudTtsResult.Unavailable -> Unit
+        // When a cloned profile has an ElevenLabs instant clone ID, prioritize Tier 2 directly for authentic cloud cloning.
+        if (cloned?.elevenLabsVoiceId != null && !tier2ElevenLabsExhausted && elevenLabsVoice.isConfigured()) {
+            val stability = when (next.kokoroStyle) {
+                AuroraKokoroVoiceEngine.Style.ENERGETIC -> 0.36
+                AuroraKokoroVoiceEngine.Style.CALM -> 0.68
+                else -> 0.50
             }
-        }
-
-        // Tier 2: ElevenLabs (eleven_flash_v2_5 stream) — skipped immediately if unset or exhausted
-        if (!tier2ElevenLabsExhausted && elevenLabsVoice.isConfigured()) {
-            when (val res = elevenLabsVoice.synthesizeStream(text = text, voiceIndex = voiceIndex)) {
+            when (val res = elevenLabsVoice.synthesizeStream(
+                text = next.text,
+                voiceIndex = voiceIndex,
+                overrideVoiceId = cloned.elevenLabsVoiceId,
+                stability = stability
+            )) {
                 is CloudTtsResult.Success -> return res.audioFile
                 is CloudTtsResult.Exhausted -> tier2ElevenLabsExhausted = true
                 is CloudTtsResult.Unavailable -> Unit
             }
         }
 
-        // Tier 3: Existing offline neural model voice (Kokoro / Sherpa-ONNX)
+        // Tier 1: Cartesia (sonic-3) — for built-in voices when API key is configured
+        if (cloned == null && !tier1CartesiaExhausted && cartesiaVoice.isConfigured()) {
+            when (val res = cartesiaVoice.synthesize(text = next.text, voiceIndex = voiceIndex)) {
+                is CloudTtsResult.Success -> return res.audioFile
+                is CloudTtsResult.Exhausted -> tier1CartesiaExhausted = true
+                is CloudTtsResult.Unavailable -> Unit
+            }
+        }
+
+        // Tier 2: ElevenLabs (eleven_flash_v2_5 stream)
+        if (cloned == null && !tier2ElevenLabsExhausted && elevenLabsVoice.isConfigured()) {
+            val stability = when (next.kokoroStyle) {
+                AuroraKokoroVoiceEngine.Style.ENERGETIC -> 0.35
+                AuroraKokoroVoiceEngine.Style.CALM -> 0.72
+                else -> 0.50
+            }
+            when (val res = elevenLabsVoice.synthesizeStream(
+                text = next.text,
+                voiceIndex = voiceIndex,
+                stability = stability
+            )) {
+                is CloudTtsResult.Success -> return res.audioFile
+                is CloudTtsResult.Exhausted -> tier2ElevenLabsExhausted = true
+                is CloudTtsResult.Unavailable -> Unit
+            }
+        }
+
+        // Tier 3: Offline neural Kokoro / Sherpa-ONNX with expressive style + pitch adaptation (supports Cloned & Built-in voices!)
         if (kokoroVoice.isModelInstalled()) {
+            val baseProfile = AuroraVoiceProfiles.findBuiltIn(next.voiceName)
+            // Apply emoji prosody pitch modulation relative to natural voice pitch (or full clone pitch ratio)
+            val pitchRatio = if (cloned != null) {
+                next.pitchMultiplier
+            } else {
+                (next.pitchMultiplier / baseProfile.basePitch).coerceIn(0.86f, 1.16f)
+            }
             val audio = runCatching {
                 kokoroVoice.synthesize(
-                    text = text,
-                    voiceId = voiceId,
-                    style = AuroraKokoroVoiceEngine.Style.NATURAL,
-                    speedMultiplier = speed
+                    text = next.text,
+                    voiceId = next.voiceId,
+                    style = next.kokoroStyle,
+                    speedMultiplier = next.speed,
+                    pitchMultiplier = pitchRatio
                 ).getOrThrow()
             }.getOrNull()
             if (audio != null) return audio
@@ -705,18 +781,12 @@ class VoiceAssistantEngine(
     private fun speakWithAndroid(
         text: String,
         speed: Float,
-        voiceIndex: Int = 0,
+        pitchMultiplier: Float = 1.0f,
         generation: Long = speechGeneration
     ) {
         if (generation != speechGeneration) return
         if (ttsReady && tts != null) {
-            val pitch = when (voiceIndex.coerceIn(0, 3)) {
-                1 -> 0.90f
-                2 -> 1.08f
-                3 -> 0.96f
-                else -> 1.04f
-            }
-            tts?.setPitch(pitch)
+            tts?.setPitch(pitchMultiplier.coerceIn(0.75f, 1.35f))
             tts?.setSpeechRate(speed.coerceIn(0.6f, 2.0f))
             _orbState.value = OrbState.SPEAKING
             _statusMessage.value = "AURORA · Speaking"
@@ -735,7 +805,8 @@ class VoiceAssistantEngine(
         file: File,
         fallbackText: String,
         speed: Float,
-        voiceIndex: Int = 0,
+        pitchMultiplier: Float = 1.0f,
+        pauseAfterMs: Int = 90,
         generation: Long = speechGeneration
     ) {
         if (generation != speechGeneration) {
@@ -769,7 +840,7 @@ class VoiceAssistantEngine(
                 file.delete()
                 if (neuralAudioFile === file) neuralAudioFile = null
                 if (generation == speechGeneration) {
-                    onCurrentUtteranceFinished()
+                    onCurrentUtteranceFinished(pauseAfterMs)
                 }
             }
             player.setOnErrorListener { media, _, _ ->
@@ -778,7 +849,7 @@ class VoiceAssistantEngine(
                 file.delete()
                 if (neuralAudioFile === file) neuralAudioFile = null
                 if (generation == speechGeneration) {
-                    speakWithAndroid(fallbackText, speed, voiceIndex, generation)
+                    speakWithAndroid(fallbackText, speed, pitchMultiplier, generation)
                 }
                 true
             }
@@ -789,7 +860,7 @@ class VoiceAssistantEngine(
             file.delete()
             neuralAudioFile = null
             if (generation == speechGeneration) {
-                speakWithAndroid(fallbackText, speed, voiceIndex, generation)
+                speakWithAndroid(fallbackText, speed, pitchMultiplier, generation)
             }
         }
     }

@@ -10,6 +10,10 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Looper
+import android.view.ViewGroup
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -28,6 +32,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -83,12 +88,15 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -125,6 +133,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.example.domain.model.CanvasArtifact
 import com.example.domain.model.ChatMessage
@@ -144,6 +153,10 @@ import com.example.ui.components.WidgetGeneratingShimmerCard
 import com.example.ui.theme.AuroraColors
 import com.example.ui.theme.LocalAuroraColors
 import com.example.ui.theme.MonoTextStyle
+import com.example.ui.theme.ReplyColorOptions
+import com.example.ui.theme.ReplyFontOptions
+import com.example.ui.theme.resolveReplyFontFamily
+import com.example.ui.theme.resolveReplyTextColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -159,6 +172,12 @@ fun ChatWorkspaceScreen(
     orbState: OrbState,
     liveVoiceTranscript: String,
     liveVoiceModeEnabled: Boolean = false,
+    replyFontFamilyKey: String = "instrument_sans",
+    replyTextSizeSp: Float = 16.0f,
+    replyTextColorKey: String = "default",
+    onSetReplyFontFamily: (String) -> Unit = {},
+    onSetReplyTextSizeSp: (Float) -> Unit = {},
+    onSetReplyTextColorKey: (String) -> Unit = {},
     deviceTelemetry: com.example.domain.model.DeviceTelemetryState = com.example.domain.model.DeviceTelemetryState(),
     activeArtifact: CanvasArtifact?,
     isDrawerOpen: Boolean,
@@ -180,7 +199,9 @@ fun ChatWorkspaceScreen(
     onRegenerate: (String) -> Unit,
     onSpeakText: (String) -> Unit,
     onExecuteDeviceAction: (String, String) -> Unit = { _, _ -> },
-    onRefreshLiveCards: (String) -> Unit = {}
+    onRefreshLiveCards: (String) -> Unit = {},
+    slidesExportStatus: String? = null,
+    onExportSlides: (CanvasArtifact.SlidesArtifact, String) -> Unit = { _, _ -> }
 ) {
     val ext = LocalAuroraColors.current
 
@@ -209,6 +230,12 @@ fun ChatWorkspaceScreen(
                 } else {
                     MessageStreamList(
                         messages = messages,
+                        replyFontFamilyKey = replyFontFamilyKey,
+                        replyTextSizeSp = replyTextSizeSp,
+                        replyTextColorKey = replyTextColorKey,
+                        onSetReplyFontFamily = onSetReplyFontFamily,
+                        onSetReplyTextSizeSp = onSetReplyTextSizeSp,
+                        onSetReplyTextColorKey = onSetReplyTextColorKey,
                         deviceTelemetry = deviceTelemetry,
                         onOpenArtifact = onOpenArtifact,
                         onFollowUpPrompt = { onSendPrompt(it) },
@@ -259,7 +286,9 @@ fun ChatWorkspaceScreen(
                     onDeepDivePrompt = {
                         onCloseDrawer()
                         onSendPrompt(it)
-                    }
+                    },
+                    slidesExportStatus = slidesExportStatus,
+                    onExportSlides = onExportSlides
                 )
             }
         }
@@ -279,7 +308,9 @@ fun ChatWorkspaceScreen(
                 onDeepDivePrompt = {
                     onCloseDrawer()
                     onSendPrompt(it)
-                }
+                },
+                slidesExportStatus = slidesExportStatus,
+                onExportSlides = onExportSlides
             )
         }
     }
@@ -388,6 +419,12 @@ private fun WelcomeScreenContent(
 @Composable
 private fun MessageStreamList(
     messages: List<ChatMessage>,
+    replyFontFamilyKey: String,
+    replyTextSizeSp: Float,
+    replyTextColorKey: String,
+    onSetReplyFontFamily: (String) -> Unit,
+    onSetReplyTextSizeSp: (Float) -> Unit,
+    onSetReplyTextColorKey: (String) -> Unit,
     deviceTelemetry: com.example.domain.model.DeviceTelemetryState,
     onOpenArtifact: (CanvasArtifact) -> Unit,
     onFollowUpPrompt: (String) -> Unit,
@@ -400,6 +437,101 @@ private fun MessageStreamList(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val clipboard = LocalClipboardManager.current
+    var showReplyStyleDialog by remember { mutableStateOf(false) }
+    val resolvedReplyFont = remember(replyFontFamilyKey) { resolveReplyFontFamily(replyFontFamilyKey) }
+    val defaultTextColor = MaterialTheme.colorScheme.onSurface
+    val resolvedReplyColor = remember(replyTextColorKey, ext.isDark, defaultTextColor) {
+        resolveReplyTextColor(replyTextColorKey, ext.isDark, defaultTextColor)
+    }
+
+    if (showReplyStyleDialog) {
+        AlertDialog(
+            onDismissRequest = { showReplyStyleDialog = false },
+            containerColor = ext.surfaceHigh,
+            title = { Text("Reply Font, Size & Color", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Font Family", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ReplyFontOptions.forEach { opt ->
+                            val selected = replyFontFamilyKey == opt.key
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else ext.surfaceLow,
+                                border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSetReplyFontFamily(opt.key) }
+                            ) {
+                                Text(
+                                    text = opt.label,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = opt.fontFamily),
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Text Size", style = MaterialTheme.typography.labelLarge)
+                        Text("${replyTextSizeSp.toInt()} sp", style = MonoTextStyle, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Slider(
+                        value = replyTextSizeSp,
+                        onValueChange = onSetReplyTextSizeSp,
+                        valueRange = 13f..22f,
+                        steps = 8
+                    )
+                    Text("Reply Color", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ReplyColorOptions.forEach { opt ->
+                            val selected = replyTextColorKey == opt.key
+                            val swatch = if (ext.isDark) opt.darkColor else opt.lightColor
+                            Surface(
+                                shape = CircleShape,
+                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else ext.surfaceLow,
+                                border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable { onSetReplyTextColorKey(opt.key) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(swatch)
+                                    )
+                                    Text(opt.label, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showReplyStyleDialog = false }) { Text("Done") }
+            }
+        )
+    }
 
     LaunchedEffect(messages.size, messages.lastOrNull()?.text?.length) {
         if (messages.isNotEmpty()) {
@@ -517,12 +649,24 @@ private fun MessageStreamList(
                         }
 
                         AnimatedVisibility(visible = routeExpanded && msg.routeInfo != null) {
-                            Text(
-                                text = "Routed via ${msg.routeInfo?.routedVia ?: ""} (${msg.routeInfo?.modelName ?: ""})",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 32.dp)
-                            )
+                            Column(
+                                modifier = Modifier.padding(start = 32.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Routed via ${msg.routeInfo?.routedVia ?: ""} (${msg.routeInfo?.modelName ?: ""})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                msg.veraResponse?.let { vera ->
+                                    val qualityPct = (vera.metadata.qualityScore * 100).toInt()
+                                    Text(
+                                        text = "VERA · ${vera.metadata.intent.name} · ${vera.metadata.recommendedLayout} · $qualityPct% quality",
+                                        style = MonoTextStyle.copy(fontSize = 10.sp),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
                         }
 
                         // Hidden Function Call 3D Earth flyTo viewport (CesiumJS live flyTo while text streams!)
@@ -590,6 +734,9 @@ private fun MessageStreamList(
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 MarkdownRichText(
                                     markdown = msg.text,
+                                    textColor = resolvedReplyColor,
+                                    fontFamily = resolvedReplyFont,
+                                    baseFontSizeSp = replyTextSizeSp,
                                     isStreaming = msg.isStreaming,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -762,6 +909,17 @@ private fun MessageStreamList(
                                     Icon(
                                         imageVector = Icons.Default.Refresh,
                                         contentDescription = "Regenerate reply",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showReplyStyleDialog = true },
+                                    modifier = Modifier.testTag("style_msg_${msg.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.TextFields,
+                                        contentDescription = "Customize reply font, size and color",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(17.dp)
                                     )
@@ -968,10 +1126,11 @@ private fun AnchoredComposerDock(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                                 listOf(
+                                    Triple("/code ", "Coding Agent & live 3D/web sandbox", Icons.Default.Code),
+                                    Triple("/slides ", "Slides Agent with PPTX/PDF export", Icons.Default.Slideshow),
                                     Triple("/cards ", "Real-time connected AI cards", Icons.Default.AutoAwesome),
                                     Triple("/flashcards ", "Interactive study deck", Icons.Default.Layers),
                                     Triple("/chart ", "Visualize trends & table", Icons.Default.BarChart),
-                                    Triple("/slides ", "Open split-screen deck", Icons.Default.Slideshow),
                                     Triple("/imagine ", "2×2 Visual Studio grid", Icons.Default.Image)
                                 ).forEach { (cmd, desc, icon) ->
                                     Row(
@@ -1213,17 +1372,21 @@ fun CanvasArtifactDrawer(
     artifact: CanvasArtifact,
     onClose: () -> Unit,
     onRefineSlides: (String) -> Unit,
-    onDeepDivePrompt: (String) -> Unit
+    onDeepDivePrompt: (String) -> Unit,
+    slidesExportStatus: String? = null,
+    onExportSlides: (CanvasArtifact.SlidesArtifact, String) -> Unit = { _, _ -> }
 ) {
     val ext = LocalAuroraColors.current
     val clipboard = LocalClipboardManager.current
     var showCodeTab by remember { mutableStateOf(false) }
     var refineInput by remember { mutableStateOf("") }
+    var selectedCodeFileIndex by remember(artifact) { mutableIntStateOf(0) }
 
     val headerTitle = when (artifact) {
         is CanvasArtifact.SlidesArtifact -> artifact.title
         is CanvasArtifact.FlowCardDetail -> "${artifact.item.title} · ${artifact.item.source}"
         is CanvasArtifact.SpatialMapDetail -> artifact.data.title
+        is CanvasArtifact.CodeWorkspaceArtifact -> artifact.title
     }
 
     val codeString = when (artifact) {
@@ -1233,6 +1396,10 @@ fun CanvasArtifactDrawer(
         is CanvasArtifact.FlowCardDetail -> "${artifact.item.title}\nSource: ${artifact.item.source}\nPrice: ${artifact.item.price}\n${artifact.item.snippet}"
         is CanvasArtifact.SpatialMapDetail -> "${artifact.data.title}\n${artifact.data.distance} · ${artifact.data.eta}\n" +
             artifact.data.steps.joinToString("\n") { "${it.id}. ${it.title} (${it.distance})" }
+        is CanvasArtifact.CodeWorkspaceArtifact -> {
+            val activeFile = artifact.files.getOrNull(selectedCodeFileIndex)
+            activeFile?.content ?: artifact.previewHtml
+        }
     }
 
     Surface(
@@ -1319,6 +1486,31 @@ fun CanvasArtifactDrawer(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (showCodeTab) {
+                if (artifact is CanvasArtifact.CodeWorkspaceArtifact && artifact.files.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        artifact.files.forEachIndexed { idx, file ->
+                            val selected = idx == selectedCodeFileIndex
+                            Surface(
+                                shape = CircleShape,
+                                color = if (selected) MaterialTheme.colorScheme.primary else ext.surfaceHigh,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable { selectedCodeFileIndex = idx }
+                            ) {
+                                Text(
+                                    text = file.path,
+                                    style = MonoTextStyle.copy(fontSize = 11.sp),
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
                 Surface(
                     shape = MaterialTheme.shapes.medium,
                     color = ext.surfaceLowest,
@@ -1745,40 +1937,197 @@ fun CanvasArtifactDrawer(
                             }
                         }
                     }
+                    is CanvasArtifact.CodeWorkspaceArtifact -> {
+                        if (artifact.activeSkillBadges.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                artifact.activeSkillBadges.forEach { badge ->
+                                    Surface(shape = CircleShape, color = ext.surfaceHigh) {
+                                        Text(
+                                            text = badge,
+                                            style = MonoTextStyle.copy(fontSize = 10.sp),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        AuroraCodePreviewSandbox(
+                            html = artifact.previewHtml,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(420.dp)
+                        )
+                        if (artifact.files.isNotEmpty()) {
+                            Text(
+                                text = "WORKSPACE FILES (${artifact.files.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                artifact.files.forEachIndexed { idx, f ->
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = ext.surfaceContainer,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                selectedCodeFileIndex = idx
+                                                showCodeTab = true
+                                            }
+                                    ) {
+                                        Text(
+                                            text = f.path,
+                                            style = MonoTextStyle.copy(fontSize = 11.sp),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Button(
+                            onClick = { onDeepDivePrompt("/code Improve and enhance ${artifact.title}") },
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Iterate in Coding Agent")
+                        }
+                    }
                 }
             }
         }
 
         if (artifact is CanvasArtifact.SlidesArtifact) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(ext.surfaceContainer)
                     .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
-                    value = refineInput,
-                    onValueChange = { refineInput = it },
-                    placeholder = { Text("Refine artifact (e.g., Add GTM slide)...", style = MaterialTheme.typography.bodyMedium) },
-                    singleLine = true,
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = {
-                        onRefineSlides(refineInput)
-                        refineInput = ""
-                    },
-                    shape = CircleShape
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Refine")
+                    Button(
+                        onClick = { onExportSlides(artifact, "pptx") },
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f).testTag("export_slides_pptx_button")
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Export PPTX")
+                    }
+                    Button(
+                        onClick = { onExportSlides(artifact, "pdf") },
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f).testTag("export_slides_pdf_button")
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Export PDF")
+                    }
+                }
+                if (!slidesExportStatus.isNullOrBlank()) {
+                    Text(
+                        text = slidesExportStatus,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = refineInput,
+                        onValueChange = { refineInput = it },
+                        placeholder = { Text("Refine artifact (e.g., Add GTM slide)...", style = MaterialTheme.typography.bodyMedium) },
+                        singleLine = true,
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            onRefineSlides(refineInput)
+                            refineInput = ""
+                        },
+                        shape = CircleShape
+                    ) {
+                        Text("Refine")
+                    }
                 }
             }
         }
     }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun AuroraCodePreviewSandbox(
+    html: String,
+    modifier: Modifier = Modifier
+) {
+    var webViewRef by remember(html) { mutableStateOf<WebView?>(null) }
+    DisposableEffect(html) {
+        onDispose {
+            runCatching {
+                webViewRef?.apply {
+                    stopLoading()
+                    loadUrl("about:blank")
+                    removeAllViews()
+                    destroy()
+                }
+            }
+            webViewRef = null
+        }
+    }
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = Color(0xFF090D16),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.clip(MaterialTheme.shapes.large)
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    webViewClient = WebViewClient()
+                    loadDataWithBaseURL("https://aurora.local/", html, "text/html", "UTF-8", null)
+                    webViewRef = this
+                }
+            },
+            update = { view ->
+                if (view.tag != html) {
+                    view.tag = html
+                    view.loadDataWithBaseURL("https://aurora.local/", html, "text/html", "UTF-8", null)
+                }
+            }
+        )
     }
 }
 

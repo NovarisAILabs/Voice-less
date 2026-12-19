@@ -221,7 +221,10 @@ data class AuroraRuntimeContext(
     val activeOverlayStatus: String = "",
     val currentDateTimeIso: String = "",
     val screenContextEnabled: Boolean = true,
-    val savedMemoriesEnabled: Boolean = true
+    val savedMemoriesEnabled: Boolean = true,
+    val activeVoiceName: String = "Nova",
+    val activeVoicePersonalityPrompt: String = "",
+    val emojisEnabled: Boolean = true
 )
 
 sealed interface GenerativeBlock {
@@ -260,7 +263,20 @@ sealed interface GenerativeBlock {
         val html: String,
         val photoCount: Int = 0
     ) : GenerativeBlock
+    data class CodeWorkspace(
+        val title: String,
+        val entryFile: String,
+        val files: List<CodeWorkspaceFile>,
+        val previewHtml: String,
+        val activeSkillBadges: List<String> = emptyList()
+    ) : GenerativeBlock
 }
+
+data class CodeWorkspaceFile(
+    val path: String,
+    val language: String,
+    val content: String
+)
 
 sealed interface CanvasArtifact {
     data class SlidesArtifact(
@@ -274,6 +290,14 @@ sealed interface CanvasArtifact {
 
     data class SpatialMapDetail(
         val data: SpatialMapData
+    ) : CanvasArtifact
+
+    data class CodeWorkspaceArtifact(
+        val title: String,
+        val entryFile: String,
+        val files: List<CodeWorkspaceFile>,
+        val previewHtml: String,
+        val activeSkillBadges: List<String> = emptyList()
     ) : CanvasArtifact
 }
 
@@ -300,7 +324,8 @@ data class ChatMessage(
     val flyTarget: GlobeFlyTarget? = null,
     val followups: List<String> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
-    val researchInfo: ResearchInfo? = null
+    val researchInfo: ResearchInfo? = null,
+    val veraResponse: com.example.vera.contracts.VERAResponse? = null
 )
 
 data class ConversationSummary(

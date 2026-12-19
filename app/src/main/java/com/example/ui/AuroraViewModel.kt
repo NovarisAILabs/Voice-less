@@ -18,9 +18,18 @@ import com.example.data.ai.AiStreamEvent
 import com.example.data.engines.AuroraEngineId
 import com.example.data.engines.AuroraKokoroVoiceEngine
 import com.example.data.engines.AuroraReminderReceiver
+import com.example.data.engines.AuroraVoiceProfiles
+import com.example.data.engines.ClonedVoiceProfile
 import com.example.data.engines.KokoroVoiceStatus
+import com.example.data.engines.VoiceCloneEngine
+import com.example.data.engines.VoiceCloneRecorderState
+import com.example.data.mcp.EssentialMcpCatalog
+import com.example.data.mcp.EssentialMcpPreset
+import com.example.data.mcp.McpConnectOutcome
+import com.example.data.mcp.McpLoadingMode
 import com.example.data.mcp.McpServerRecord
 import com.example.data.mcp.McpToolSpec
+import com.example.data.mcp.WorkspaceFileEntry
 import com.example.data.preferences.UserSettings
 import com.example.data.remote.FirestoreMemory
 import com.example.di.AuroraAppContainer
@@ -54,6 +63,9 @@ import com.example.domain.model.UtilityCategory
 import com.example.domain.model.VoiceCallSession
 import com.example.domain.model.VoiceCallStatus
 import com.example.domain.model.VoiceCommandUiState
+import com.example.vera.engine.AuroraVeraInput
+import com.example.vera.engine.AuroraVeraOrchestrator
+import com.example.vera.engine.VeraEvidenceEngine
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
@@ -151,12 +163,33 @@ class AuroraViewModel(
 
     /** Shared native engine gateway for voice, vision, documents, research and device capabilities. */
     val engineSuite = container.engineSuite
+    private val veraOrchestrator = AuroraVeraOrchestrator()
 
     val mcpServers: StateFlow<List<McpServerRecord>> = container.mcpClient.servers
     val builtInMcpTools: List<McpToolSpec> = container.mcpClient.getBuiltInTools()
+    val essentialMcpPresets: List<EssentialMcpPreset> = EssentialMcpCatalog.presets
+
+    private val _workspaceFiles = MutableStateFlow(container.mcpClient.workspace.listFiles())
+    val workspaceFiles: StateFlow<List<WorkspaceFileEntry>> = _workspaceFiles.asStateFlow()
+
+    private val _mcpActionStatus = MutableStateFlow<String?>(null)
+    val mcpActionStatus: StateFlow<String?> = _mcpActionStatus.asStateFlow()
+
+    private val _pendingMcpOAuthLaunchUrl = MutableStateFlow<String?>(null)
+    val pendingMcpOAuthLaunchUrl: StateFlow<String?> = _pendingMcpOAuthLaunchUrl.asStateFlow()
+
+    private val _manualMcpAuthPrompt = MutableStateFlow<McpConnectOutcome.ManualAuthRequired?>(null)
+    val manualMcpAuthPrompt: StateFlow<McpConnectOutcome.ManualAuthRequired?> = _manualMcpAuthPrompt.asStateFlow()
+
+    private val _slidesExportStatus = MutableStateFlow<String?>(null)
+    val slidesExportStatus: StateFlow<String?> = _slidesExportStatus.asStateFlow()
 
     val kokoroVoiceStatus: StateFlow<KokoroVoiceStatus> =
         AuroraKokoroVoiceEngine.getInstance(applicationContext).status
+
+    private val voiceCloneEngine = VoiceCloneEngine.getInstance(applicationContext)
+    val clonedVoices: StateFlow<List<ClonedVoiceProfile>> = voiceCloneEngine.profiles
+    val voiceCloneRecorderState: StateFlow<VoiceCloneRecorderState> = voiceCloneEngine.recorderState
 
     val deviceTelemetry: StateFlow<DeviceTelemetryState> = container.deviceActionController.telemetry
 
@@ -267,6 +300,31 @@ class AuroraViewModel(
         if (currentUserId != null) {
             viewModelScope.launch {
                 container.firestoreRepository.seedInitialDataIfNeeded(currentUserId)
+            }
+            viewModelScope.launch {
+                container.firestoreRepository.observeMcpConnections(currentUserId)
+                    .catch { error ->
+                        val fsError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (fsError == null && error is CancellationException) throw error
+                    }
+                    .collect { synced ->
+                        synced.forEach { conn ->
+                            container.mcpClient.restoreSyncedConnection(
+                                provider = conn.provider.ifBlank { conn.id },
+                                displayName = conn.displayName,
+                                endpointUrl = conn.endpointUrl,
+                                clientInfoJson = conn.clientInfoJson,
+                                skillPackName = conn.skillPack,
+                                loadingModeName = conn.loadingMode,
+                                statusName = conn.status
+                            )
+                        }
+                    }
+            }
+            viewModelScope.launch {
+                container.mcpClient.syncBackendConnectionStatuses()
             }
         }
 
@@ -752,6 +810,34 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                         val slidesArtifact = (finalBlock as? GenerativeBlock.SlidesPreview)?.let {
                             CanvasArtifact.SlidesArtifact(it.artifactTitle, it.slides)
                         }
+                        val codeArtifact = (finalBlock as? GenerativeBlock.CodeWorkspace)?.let {
+                            CanvasArtifact.CodeWorkspaceArtifact(
+                                title = it.title,
+                                entryFile = it.entryFile,
+                                files = it.files,
+                                previewHtml = it.previewHtml,
+                                activeSkillBadges = it.activeSkillBadges
+                            )
+                        }
+                        val autoOpenedArtifact = codeArtifact ?: slidesArtifact
+                        refreshWorkspaceFiles()
+                        val combinedSources = (event.sources + researchSources)
+                            .filter { it.url.isBlank() || VeraEvidenceEngine.isAllowedSourceUrl(it.url) }
+                            .distinctBy { it.url.ifBlank { it.title }.lowercase() }
+                        val currentFlyTarget = event.flyTarget ?: _uiState.value.messages
+                            .find { it.id == assistantId }?.flyTarget
+                        val veraResponse = veraOrchestrator.process(
+                            AuroraVeraInput(
+                                responseId = assistantId,
+                                userRequest = raw,
+                                markdown = event.fullMarkdown,
+                                block = finalBlock,
+                                sources = combinedSources,
+                                flyTarget = currentFlyTarget,
+                                provider = event.route.label,
+                                model = event.route.modelName
+                            )
+                        )
                         _uiState.update { state ->
                             val updatedMessages = state.messages.map { msg ->
                                 if (msg.id == assistantId) {
@@ -762,13 +848,12 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                                         isStreaming = false,
                                         isWidgetStreaming = false,
                                         isSampleNotice = event.isSampleNotice,
-                                        sources = (event.sources + researchSources).distinctBy {
-                                            it.url.ifBlank { it.title }.lowercase()
-                                        },
+                                        sources = combinedSources,
                                         researchInfo = researchInfo,
                                         block = finalBlock,
                                         flyTarget = event.flyTarget ?: msg.flyTarget,
-                                        followups = event.followups
+                                        followups = event.followups,
+                                        veraResponse = veraResponse
                                     )
                                 } else msg
                             }
@@ -776,8 +861,8 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                                 messages = updatedMessages,
                                 isStreaming = false,
                                 showMemoryPill = settings.value.savedMemoriesEnabled,
-                                activeArtifact = slidesArtifact ?: state.activeArtifact,
-                                isDrawerOpen = if (slidesArtifact != null) true else state.isDrawerOpen
+                                activeArtifact = autoOpenedArtifact ?: state.activeArtifact,
+                                isDrawerOpen = if (autoOpenedArtifact != null) true else state.isDrawerOpen
                             )
                         }
                         persistChatStateAsync()
@@ -843,6 +928,13 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                 .joinToString(" · ")
         }.orEmpty()
         val nowFormatted = SimpleDateFormat("EEEE, MMM d, yyyy 'at' h:mm a z", Locale.getDefault()).format(Date())
+        val selectedVoice = settings.value.selectedVoice
+        val cloned = voiceCloneEngine.getProfileByToken(selectedVoice)
+        val personaPrompt = if (cloned != null) {
+            "Voice Persona — ${cloned.name} (Custom User Voice): Speak naturally as the user's personalized AURORA voice companion with warmth and expressive clarity."
+        } else {
+            AuroraVoiceProfiles.findBuiltIn(selectedVoice).personalitySystemPrompt
+        }
         return AuroraRuntimeContext(
             recentMessages = priorMessages
                 .filter { !it.isStreaming && it.text.isNotBlank() }
@@ -855,7 +947,10 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
             activeOverlayStatus = ov.lastPhoneActionStatus.orEmpty(),
             currentDateTimeIso = nowFormatted,
             screenContextEnabled = settings.value.screenContextEnabled,
-            savedMemoriesEnabled = settings.value.savedMemoriesEnabled
+            savedMemoriesEnabled = settings.value.savedMemoriesEnabled,
+            activeVoiceName = cloned?.name ?: selectedVoice,
+            activeVoicePersonalityPrompt = personaPrompt,
+            emojisEnabled = settings.value.emojisEnabled
         )
     }
 
@@ -1313,40 +1408,269 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         }
     }
 
-    fun addCustomMcp(name: String, url: String) {
+    fun addCustomMcp(
+        name: String,
+        url: String,
+        authToken: String = "",
+        loadingMode: McpLoadingMode = McpLoadingMode.ON_DEMAND
+    ) {
         val cleanName = name.trim().take(100)
         val cleanUrl = url.trim().take(300)
         if (cleanName.isEmpty() || cleanUrl.isEmpty()) return
         _uiState.update { it.copy(showMcpDialog = false) }
+        val headers = if (authToken.isNotBlank()) {
+            val cleanTok = authToken.trim()
+            mapOf("Authorization" to if (cleanTok.startsWith("Bearer ", ignoreCase = true)) cleanTok else "Bearer $cleanTok")
+        } else emptyMap()
         viewModelScope.launch {
-            val result = container.mcpClient.connectAndRegisterServer(cleanName, cleanUrl)
-            val uid = currentUserId
-            val summaryDesc = result.fold(
-                onSuccess = { rec -> "Connected (${rec.latencyMs}ms) · ${rec.tools.size} tool(s) ready" },
-                onFailure = { err -> err.message ?: "Saved; unable to verify endpoint yet" }
+            _mcpActionStatus.value = "Connecting to $cleanName..."
+            val outcome = container.mcpClient.connectServerSmart(
+                name = cleanName,
+                rawUrl = cleanUrl,
+                loadingMode = loadingMode,
+                headers = headers
             )
-            if (uid == null) {
-                val item = PluginItem(
-                    id = result.getOrNull()?.id ?: "guest_mcp_${System.currentTimeMillis()}",
-                    name = cleanName,
-                    category = "Developer",
-                    iconKey = "plug",
-                    description = summaryDesc,
-                    enabled = result.isSuccess,
-                    endpointUrl = cleanUrl
-                )
-                _guestPlugins.update { list ->
-                    if (list.any { it.endpointUrl == cleanUrl }) list else list + item
+            handleMcpConnectOutcome(cleanName, cleanUrl, outcome, persistPluginRecord = true)
+        }
+    }
+
+    fun connectMcpPreset(
+        preset: EssentialMcpPreset,
+        customUrl: String? = null,
+        bearerToken: String? = null
+    ) {
+        viewModelScope.launch {
+            _mcpActionStatus.value = "Connecting ${preset.name}..."
+            val outcome = container.mcpClient.connectPresetSmart(preset, customUrl, bearerToken)
+            handleMcpConnectOutcome(
+                fallbackName = preset.name,
+                fallbackUrl = customUrl?.trim()?.takeIf { it.isNotEmpty() } ?: preset.defaultUrl,
+                outcome = outcome,
+                persistPluginRecord = false
+            )
+        }
+    }
+
+    fun handleMcpOAuthCallback(callbackUriString: String) {
+        viewModelScope.launch {
+            _mcpActionStatus.value = "Completing sign-in..."
+            val outcome = container.mcpClient.completeOAuthCallback(callbackUriString)
+            handleMcpConnectOutcome(
+                fallbackName = "MCP Connector",
+                fallbackUrl = "",
+                outcome = outcome,
+                persistPluginRecord = false
+            )
+        }
+    }
+
+    fun consumePendingMcpOAuthLaunchUrl() {
+        _pendingMcpOAuthLaunchUrl.value = null
+    }
+
+    fun dismissManualMcpAuthPrompt() {
+        _manualMcpAuthPrompt.value = null
+    }
+
+    fun submitManualMcpAuthToken(token: String) {
+        val prompt = _manualMcpAuthPrompt.value ?: return
+        _manualMcpAuthPrompt.value = null
+        viewModelScope.launch {
+            _mcpActionStatus.value = "Signing in to ${prompt.serverName}..."
+            val outcome = container.mcpClient.completeManualTokenSignIn(
+                serverId = prompt.serverId,
+                serverName = prompt.serverName,
+                endpointUrl = prompt.endpointUrl,
+                token = token,
+                skillPack = prompt.skillPack,
+                loadingMode = prompt.loadingMode,
+                stdioCommand = prompt.stdioCommand
+            )
+            handleMcpConnectOutcome(prompt.serverName, prompt.endpointUrl, outcome, persistPluginRecord = false)
+        }
+    }
+
+    private suspend fun handleMcpConnectOutcome(
+        fallbackName: String,
+        fallbackUrl: String,
+        outcome: McpConnectOutcome,
+        persistPluginRecord: Boolean
+    ) {
+        when (outcome) {
+            is McpConnectOutcome.Connected -> {
+                val rec = outcome.record
+                _mcpActionStatus.value = "${rec.name} connected · ${rec.tools.size} tool(s) ready (${rec.loadingMode.label})"
+                val uid = currentUserId
+                if (uid != null) {
+                    container.firestoreRepository.upsertMcpConnection(
+                        userId = uid,
+                        provider = rec.id,
+                        displayName = rec.name,
+                        endpointUrl = rec.endpointUrl,
+                        clientInfoJson = container.mcpClient.oauthManager.getClientInfoJson(rec.id),
+                        hasTokens = container.mcpClient.oauthManager.hasStoredTokens(rec.id) ||
+                            com.example.data.mcp.AuroraMcpSecrets.hasConfiguredToken(rec.id),
+                        expiresAtMillis = container.mcpClient.oauthManager.getTokenExpiryMillis(rec.id),
+                        skillPack = rec.skillPack.name,
+                        loadingMode = rec.loadingMode.name,
+                        status = rec.status.name
+                    )
                 }
-            } else if (result.isSuccess) {
-                container.firestoreRepository.addCustomMcpPlugin(uid, cleanName, cleanUrl)
+                if (persistPluginRecord) {
+                    val desc = "Connected (${rec.latencyMs}ms) · ${rec.tools.size} tool(s) ready"
+                    if (uid == null) {
+                        val item = PluginItem(
+                            id = rec.id,
+                            name = rec.name,
+                            category = "Developer",
+                            iconKey = "plug",
+                            description = desc,
+                            enabled = true,
+                            endpointUrl = rec.endpointUrl
+                        )
+                        _guestPlugins.update { list ->
+                            if (list.any { it.endpointUrl == rec.endpointUrl }) list else list + item
+                        }
+                    } else {
+                        container.firestoreRepository.addCustomMcpPlugin(uid, rec.name, rec.endpointUrl)
+                    }
+                }
+            }
+            is McpConnectOutcome.OAuthBrowserRequired -> {
+                _mcpActionStatus.value = "Opening browser sign-in for ${outcome.serverName}..."
+                val uid = currentUserId
+                val rec = mcpServers.value.find { it.id == outcome.serverId }
+                if (uid != null && rec != null) {
+                    container.firestoreRepository.upsertMcpConnection(
+                        userId = uid,
+                        provider = rec.id,
+                        displayName = rec.name,
+                        endpointUrl = rec.endpointUrl,
+                        clientInfoJson = container.mcpClient.oauthManager.getClientInfoJson(rec.id),
+                        hasTokens = container.mcpClient.oauthManager.hasStoredTokens(rec.id),
+                        expiresAtMillis = container.mcpClient.oauthManager.getTokenExpiryMillis(rec.id),
+                        skillPack = rec.skillPack.name,
+                        loadingMode = rec.loadingMode.name,
+                        status = rec.status.name
+                    )
+                }
+                _pendingMcpOAuthLaunchUrl.value = outcome.authorizationUrl
+            }
+            is McpConnectOutcome.ManualAuthRequired -> {
+                _mcpActionStatus.value = "${outcome.serverName} requires an access token to sign in."
+                _manualMcpAuthPrompt.value = outcome
+            }
+            is McpConnectOutcome.Failed -> {
+                _mcpActionStatus.value = "$fallbackName: ${outcome.message}"
+                if (persistPluginRecord && currentUserId == null && fallbackUrl.isNotBlank()) {
+                    val item = PluginItem(
+                        id = outcome.record?.id ?: "guest_mcp_${System.currentTimeMillis()}",
+                        name = fallbackName,
+                        category = "Developer",
+                        iconKey = "plug",
+                        description = outcome.message,
+                        enabled = false,
+                        endpointUrl = fallbackUrl
+                    )
+                    _guestPlugins.update { list ->
+                        if (list.any { it.endpointUrl == fallbackUrl }) list else list + item
+                    }
+                }
             }
         }
     }
 
+    fun importMcpServersJson(rawJson: String) {
+        viewModelScope.launch {
+            _mcpActionStatus.value = "Importing mcpServers JSON..."
+            val result = container.mcpClient.importMcpServersJson(rawJson)
+            _mcpActionStatus.value = result.fold(
+                onSuccess = { recs ->
+                    val connected = recs.count { it.status == com.example.data.mcp.McpConnectionState.CONNECTED }
+                    "Imported ${recs.size} server(s) from mcpServers JSON ($connected live)."
+                },
+                onFailure = { err -> "JSON import error: ${err.message}" }
+            )
+        }
+    }
+
+    fun getExportedMcpServersJson(): String = container.mcpClient.exportMcpServersJson()
+
+    fun clearMcpActionStatus() {
+        _mcpActionStatus.value = null
+    }
+
+    fun setMcpLoadingMode(serverId: String, mode: McpLoadingMode) {
+        container.mcpClient.setServerLoadingMode(serverId, mode)
+        val uid = currentUserId ?: return
+        viewModelScope.launch {
+            container.firestoreRepository.updateMcpConnectionLoadingMode(uid, serverId, mode.name)
+        }
+    }
+
+    fun refreshWorkspaceFiles() {
+        _workspaceFiles.value = container.mcpClient.workspace.listFiles()
+    }
+
+    fun openWorkspacePreview() {
+        val entries = container.mcpClient.workspace.listFiles()
+        if (entries.isEmpty()) return
+        val entry = entries.firstOrNull { it.path.endsWith(".html", ignoreCase = true) }?.path ?: entries.first().path
+        val bundle = container.mcpClient.workspace.collectPreviewBundle("Coding Workspace", entry)
+        val files = entries.take(12).mapNotNull { e ->
+            container.mcpClient.workspace.readFileContentForBundle(e.path)?.let { body ->
+                com.example.domain.model.CodeWorkspaceFile(e.path, e.path.substringAfterLast('.', "txt"), body)
+            }
+        }
+        openCanvasArtifact(
+            CanvasArtifact.CodeWorkspaceArtifact(
+                title = bundle.title,
+                entryFile = bundle.entryFile,
+                files = files,
+                previewHtml = bundle.html,
+                activeSkillBadges = listOf("Coding Agent")
+            )
+        )
+    }
+
+    fun clearWorkspace() {
+        container.mcpClient.workspace.listFiles().forEach {
+            container.mcpClient.workspace.deleteFile(it.path)
+        }
+        refreshWorkspaceFiles()
+    }
+
+    fun exportSlidesDeck(artifact: CanvasArtifact.SlidesArtifact, format: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _slidesExportStatus.value = "Exporting ${format.uppercase()}..."
+            val res = if (format.equals("pptx", ignoreCase = true)) {
+                container.engineSuite.exportPresentationPptx(artifact.title, artifact.slides)
+            } else {
+                container.engineSuite.exportPresentationPdf(artifact.title, artifact.slides)
+            }
+            val fileName = (res.payload as? String)?.substringAfterLast('/')
+            _slidesExportStatus.value = if (res.success && fileName != null) {
+                "Exported $fileName (${res.text})"
+            } else {
+                res.text
+            }
+        }
+    }
+
+    fun clearSlidesExportStatus() {
+        _slidesExportStatus.value = null
+    }
+
     fun testMcpServer(serverId: String) {
         viewModelScope.launch {
-            container.mcpClient.testExistingServer(serverId)
+            _mcpActionStatus.value = "Testing connection..."
+            val outcome = container.mcpClient.testExistingServerSmart(serverId)
+            handleMcpConnectOutcome(
+                fallbackName = "MCP Server",
+                fallbackUrl = "",
+                outcome = outcome,
+                persistPluginRecord = false
+            )
         }
     }
 
@@ -1356,6 +1680,13 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
 
     fun removeMcpServer(serverId: String) {
         container.mcpClient.removeServer(serverId)
+        viewModelScope.launch {
+            container.mcpClient.disconnectBackendServerIfNeeded(serverId)
+        }
+        val uid = currentUserId ?: return
+        viewModelScope.launch {
+            container.firestoreRepository.deleteMcpConnection(uid, serverId)
+        }
     }
 
     // Settings & Accessibility Preferences
@@ -1399,6 +1730,55 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         viewModelScope.launch { container.preferencesRepository.setSpeechSpeed(speed) }
     }
 
+    fun setReplyFontFamily(fontKey: String) {
+        viewModelScope.launch { container.preferencesRepository.setReplyFontFamily(fontKey) }
+    }
+
+    fun setReplyTextSizeSp(sizeSp: Float) {
+        viewModelScope.launch { container.preferencesRepository.setReplyTextSizeSp(sizeSp) }
+    }
+
+    fun setReplyTextColorKey(colorKey: String) {
+        viewModelScope.launch { container.preferencesRepository.setReplyTextColorKey(colorKey) }
+    }
+
+    fun setEmojisEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.preferencesRepository.setEmojisEnabled(enabled) }
+    }
+
+    fun startVoiceCloneRecording() {
+        voiceEngine.stopSpeaking()
+        voiceCloneEngine.startRecordingSample()
+    }
+
+    fun stopVoiceCloneRecordingAndSave(profileName: String, selectAfterSave: Boolean = true) {
+        viewModelScope.launch {
+            val result = voiceCloneEngine.stopRecordingAndSave(profileName)
+            result.onSuccess { profile ->
+                if (selectAfterSave) {
+                    setSelectedVoice(profile.preferenceToken)
+                }
+            }
+        }
+    }
+
+    fun cancelVoiceCloneRecording() {
+        voiceCloneEngine.cancelRecording()
+    }
+
+    fun deleteClonedVoice(profileId: String) {
+        val wasSelected = settings.value.selectedVoice == "clone:$profileId"
+        voiceCloneEngine.deleteProfile(profileId)
+        if (wasSelected) {
+            setSelectedVoice("Nova")
+        }
+    }
+
+    fun previewClonedVoiceSample(profile: ClonedVoiceProfile) {
+        voiceEngine.stopSpeaking()
+        voiceCloneEngine.playRecordedSample(profile)
+    }
+
     private var kokoroPrepareJob: Job? = null
 
     fun prepareKokoroVoice() {
@@ -1428,8 +1808,25 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
 
     fun testKokoroVoice() {
         val current = settings.value
+        val cloned = voiceCloneEngine.getProfileByToken(current.selectedVoice)
+        val demoSentence = when {
+            cloned != null ->
+                "✨ Hey! This is AURORA speaking in your ${cloned.name} cloned voice! 🚀 Wait until you hear how expressive emojis sound! 😊"
+            current.selectedVoice.equals("Jarvis", ignoreCase = true) ->
+                "Quite right. ✨ All systems are calibrated and ready at your command, sir! 🚀 Shall we begin? 🤔"
+            current.selectedVoice.equals("Bella", ignoreCase = true) ->
+                "Ooh, I love that! ✨ Let's dive right in and make something unforgettable today! 🎉😊"
+            current.selectedVoice.equals("Orion", ignoreCase = true) ->
+                "Everything is aligned and calm. 🌙 Let's think through this clearly together! 💡"
+            current.selectedVoice.equals("Lyra", ignoreCase = true) ->
+                "Ooh, what a spark of an idea! ✨ Let's explore something brilliant right now! 🚀"
+            current.selectedVoice.equals("Atlas", ignoreCase = true) ->
+                "Systems locked in. 🎯 Give me the objective and I'll execute cleanly! ⚡"
+            else ->
+                "✨ Hello! I'm AURORA, ready to brighten your day and help out! 😊🚀"
+        }
         voiceEngine.speak(
-            text = "Hello! AURORA neural voice is active using the ${current.selectedVoice} speaker profile.",
+            text = demoSentence,
             speed = current.speechSpeed,
             autoRead = true,
             voiceName = current.selectedVoice

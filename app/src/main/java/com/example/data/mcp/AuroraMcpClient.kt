@@ -57,12 +57,43 @@ data class McpServerRecord(
     val latencyMs: Long = 0L,
     val lastError: String? = null,
     val tools: List<McpToolSpec> = emptyList(),
-    val sessionId: String? = null
+    val sessionId: String? = null,
+    val skillPack: AgentSkillPack = AgentSkillPack.CORE_DOCS,
+    val loadingMode: McpLoadingMode = McpLoadingMode.ALWAYS_ON,
+    val headers: Map<String, String> = emptyMap(),
+    val stdioCommand: String = ""
 )
+
+sealed interface McpConnectOutcome {
+    data class Connected(val record: McpServerRecord) : McpConnectOutcome
+    data class OAuthBrowserRequired(
+        val serverId: String,
+        val serverName: String,
+        val authorizationUrl: String
+    ) : McpConnectOutcome
+    data class ManualAuthRequired(
+        val serverId: String,
+        val serverName: String,
+        val endpointUrl: String,
+        val skillPack: AgentSkillPack,
+        val loadingMode: McpLoadingMode,
+        val stdioCommand: String,
+        val reason: String,
+        val signInAssistUrl: String?
+    ) : McpConnectOutcome
+    data class Failed(val message: String, val record: McpServerRecord? = null) : McpConnectOutcome
+}
+
+private class McpHttpAuthException(
+    val httpCode: Int,
+    val wwwAuthenticate: String?,
+    message: String
+) : IOException(message)
 
 /**
  * Real Model Context Protocol (MCP) Streamable HTTP JSON-RPC 2.0 client plus built-in
- * keyless Jarvis tool connectors (Device Diagnostics, Live Weather, Markets, World Time, Web Search).
+ * keyless Jarvis tool connectors, OAuth 2.1 + PKCE sign-in flow, standard `mcpServers` JSON config
+ * import/export, dynamic skill-based tool filtering, and on-device Coding Workspace sandbox.
  */
 class AuroraMcpClient(
     context: Context,
@@ -72,6 +103,7 @@ class AuroraMcpClient(
     private val deviceActionController: DeviceActionController
 ) {
     private val registryFile = File(context.applicationContext.filesDir, "aurora_mcp_servers.json")
+    val workspace = AuroraCodingWorkspace(File(context.applicationContext.filesDir, "aurora/agent_workspace"))
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val rpcId = AtomicInteger(1)
 
@@ -81,6 +113,13 @@ class AuroraMcpClient(
         .writeTimeout(8, TimeUnit.SECONDS)
         .build()
 
+    val oauthManager = AuroraMcpOAuthManager(
+        storeFile = File(context.applicationContext.filesDir, "aurora_mcp_oauth.json"),
+        httpClient = httpClient
+    )
+
+    val backendProxy = AuroraMcpBackendProxyClient(httpClient = httpClient)
+
     private val _servers = MutableStateFlow<List<McpServerRecord>>(emptyList())
     val servers: StateFlow<List<McpServerRecord>> = _servers.asStateFlow()
 
@@ -89,6 +128,12 @@ class AuroraMcpClient(
     }
 
     fun getBuiltInTools(): List<McpToolSpec> = listOf(
+        McpToolSpec("workspaceListFiles", "List files inside AURORA's sandboxed coding workspace.", "builtin_workspace"),
+        McpToolSpec("workspaceReadFile", "Read source code or docs from the coding workspace.", "builtin_workspace"),
+        McpToolSpec("workspaceWriteFile", "Create or update HTML, JS, Three.js, Python, Kotlin, or Cloudflare Worker files.", "builtin_workspace"),
+        McpToolSpec("workspacePatchFile", "Apply targeted find/replace edits to existing workspace files.", "builtin_workspace"),
+        McpToolSpec("openCodePreview", "Launch interactive web app or Three.js 3D scene live in Canvas Drawer.", "builtin_workspace"),
+        McpToolSpec("generateSlidesDeck", "Slides Agent: synthesize a multi-slide presentation deck with PPTX/PDF export.", "builtin_slides"),
         McpToolSpec("getSystemDiagnostics", "Live battery, network, volume, torch, storage, and OS telemetry.", "builtin_device"),
         McpToolSpec("getLiveWeather", "Live weather conditions, humidity, wind, and air quality for any city.", "builtin_weather"),
         McpToolSpec("getWorldTime", "Accurate local date and time for any city or IANA timezone.", "builtin_time"),
@@ -103,16 +148,37 @@ class AuroraMcpClient(
             .filter { it.enabled && it.status == McpConnectionState.CONNECTED }
             .flatMap { it.tools }
 
+    fun getDynamicConnectedRemoteTools(activePacks: Set<AgentSkillPack>): List<McpToolSpec> =
+        _servers.value
+            .filter { srv ->
+                srv.enabled &&
+                    srv.status == McpConnectionState.CONNECTED &&
+                    (srv.loadingMode == McpLoadingMode.ALWAYS_ON || srv.skillPack in activePacks)
+            }
+            .flatMap { it.tools }
+
     fun hasEnabledRemoteTools(): Boolean = getAllConnectedRemoteTools().isNotEmpty()
 
-    fun buildRemoteToolsContextSummary(): String {
-        val activeTools = getAllConnectedRemoteTools()
+    fun hasEnabledRemoteToolsFor(activePacks: Set<AgentSkillPack>): Boolean =
+        getDynamicConnectedRemoteTools(activePacks).isNotEmpty()
+
+    fun buildRemoteToolsContextSummary(): String =
+        buildDynamicRemoteToolsContextSummary(AgentSkillPack.entries.toSet())
+
+    fun buildDynamicRemoteToolsContextSummary(activePacks: Set<AgentSkillPack>): String {
+        val eligibleServers = _servers.value.filter { srv ->
+            srv.enabled &&
+                srv.status == McpConnectionState.CONNECTED &&
+                (srv.loadingMode == McpLoadingMode.ALWAYS_ON || srv.skillPack in activePacks)
+        }
+        val activeTools = eligibleServers.flatMap { it.tools }
         if (activeTools.isEmpty()) return ""
+        val serverSummary = eligibleServers.joinToString(", ") { "${it.name} (${it.loadingMode.label})" }
         val lines = activeTools.take(24).joinToString("\n") { t ->
             val argsHint = if (t.inputSummary.isNotBlank()) " args: ${t.inputSummary}" else ""
             "- serverId='${t.serverId}' toolName='${t.name}': ${t.description}$argsHint"
         }
-        return "\n\n[CONNECTED REMOTE MCP TOOLS — invoke via callMcpTool(serverId, toolName, argumentsJson)]\n$lines"
+        return "\n\n[CONNECTED REMOTE MCP TOOLS — Dynamically Loaded: $serverSummary — invoke via callMcpTool(serverId, toolName, argumentsJson)]\n$lines"
     }
 
     fun validateEndpointUrl(rawUrl: String): String? {
@@ -127,15 +193,489 @@ class AuroraMcpClient(
         return null
     }
 
+    suspend fun connectPreset(
+        preset: EssentialMcpPreset,
+        customUrl: String? = null,
+        bearerToken: String? = null
+    ): Result<McpServerRecord> {
+        val url = customUrl?.trim()?.takeIf { it.isNotEmpty() } ?: preset.defaultUrl
+        val existingId = _servers.value.find {
+            it.id == preset.id || it.name.equals(preset.name, ignoreCase = true)
+        }?.id ?: preset.id
+        val headers = if (!bearerToken.isNullOrBlank()) {
+            oauthManager.saveManualToken(existingId, bearerToken)
+            val cleanTok = bearerToken.trim()
+            val value = if (cleanTok.startsWith("Bearer ", ignoreCase = true)) cleanTok else "Bearer $cleanTok"
+            mapOf("Authorization" to value)
+        } else {
+            emptyMap()
+        }
+        return connectAndRegisterServer(
+            name = preset.name,
+            rawUrl = url,
+            existingId = existingId,
+            skillPack = preset.skillPack,
+            loadingMode = preset.defaultLoadingMode,
+            headers = headers,
+            stdioCommand = preset.stdioCommandHint
+        )
+    }
+
+    suspend fun connectPresetSmart(
+        preset: EssentialMcpPreset,
+        customUrl: String? = null,
+        bearerToken: String? = null
+    ): McpConnectOutcome {
+        val url = customUrl?.trim()?.takeIf { it.isNotEmpty() } ?: preset.defaultUrl
+        val existingId = _servers.value.find {
+            it.id == preset.id || it.name.equals(preset.name, ignoreCase = true)
+        }?.id ?: preset.id
+        val headers = if (!bearerToken.isNullOrBlank()) {
+            oauthManager.saveManualToken(existingId, bearerToken)
+            val cleanTok = bearerToken.trim()
+            val value = if (cleanTok.startsWith("Bearer ", ignoreCase = true)) cleanTok else "Bearer $cleanTok"
+            mapOf("Authorization" to value)
+        } else {
+            emptyMap()
+        }
+        return connectServerSmart(
+            name = preset.name,
+            rawUrl = url,
+            existingId = existingId,
+            skillPack = preset.skillPack,
+            loadingMode = preset.defaultLoadingMode,
+            headers = headers,
+            stdioCommand = preset.stdioCommandHint,
+            signInAssistUrl = preset.signInAssistUrl
+        )
+    }
+
+    suspend fun connectServerSmart(
+        name: String,
+        rawUrl: String,
+        existingId: String? = null,
+        skillPack: AgentSkillPack? = null,
+        loadingMode: McpLoadingMode? = null,
+        headers: Map<String, String> = emptyMap(),
+        stdioCommand: String = "",
+        signInAssistUrl: String? = null
+    ): McpConnectOutcome {
+        val cleanName = name.trim().take(80).ifBlank { "Custom MCP Server" }
+        val resolvedSkill = skillPack ?: AuroraAgentToolRouter.inferSkillPackForName(cleanName, "$rawUrl $stdioCommand")
+        val resolvedLoading = loadingMode ?: if (
+            resolvedSkill == AgentSkillPack.CORE_DOCS || resolvedSkill == AgentSkillPack.CODING_WORKSPACE
+        ) McpLoadingMode.ALWAYS_ON else McpLoadingMode.ON_DEMAND
+        val serverId = existingId ?: "mcp_${System.currentTimeMillis()}"
+
+        val validUrl = validateEndpointUrl(rawUrl)
+            ?: return McpConnectOutcome.Failed("Use a valid HTTPS MCP endpoint URL (HTTP allowed only for localhost / 10.0.2.2).")
+
+        // Backend-managed OAuth providers (e.g., GitHub): end users only sign in via browser
+        val backendProvider = backendProxy.providerKeyForServerId(serverId)
+        val hasLocalOverride = headers.keys.any { it.equals("Authorization", ignoreCase = true) } ||
+            oauthManager.hasStoredTokens(serverId) ||
+            AuroraMcpSecrets.hasConfiguredToken(serverId)
+        if (backendProvider != null && !hasLocalOverride) {
+            if (!backendProxy.isConfigured()) {
+                val preset = EssentialMcpCatalog.findByIdOrName(serverId, cleanName)
+                val failedRec = McpServerRecord(
+                    id = serverId,
+                    name = cleanName,
+                    endpointUrl = validUrl,
+                    enabled = true,
+                    status = McpConnectionState.ERROR,
+                    lastError = "GitHub sign-in is not yet enabled on the server.",
+                    skillPack = preset?.skillPack ?: resolvedSkill,
+                    loadingMode = resolvedLoading,
+                    stdioCommand = stdioCommand
+                )
+                upsertServer(failedRec)
+                saveCustomServers()
+                return McpConnectOutcome.Failed(
+                    message = "GitHub sign-in is not yet enabled on the server. Set MCP_OAUTH_BACKEND_URL in the Secrets panel to activate one-tap GitHub login.",
+                    record = failedRec
+                )
+            }
+            val startMs = System.currentTimeMillis()
+            val statusList = backendProxy.fetchConnectionStatuses().getOrNull().orEmpty()
+            val alreadyConnected = statusList.any { it.provider.equals(backendProvider, ignoreCase = true) && it.connected }
+            if (alreadyConnected) {
+                val toolsRes = backendProxy.listToolsViaProxy(serverId, backendProvider)
+                if (toolsRes.isSuccess) {
+                    val rec = McpServerRecord(
+                        id = serverId,
+                        name = cleanName,
+                        endpointUrl = validUrl,
+                        enabled = true,
+                        status = McpConnectionState.CONNECTED,
+                        latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L),
+                        tools = toolsRes.getOrThrow(),
+                        skillPack = resolvedSkill,
+                        loadingMode = resolvedLoading,
+                        stdioCommand = stdioCommand
+                    )
+                    upsertServer(rec)
+                    saveCustomServers()
+                    return McpConnectOutcome.Connected(rec)
+                }
+            }
+            val authUrlRes = backendProxy.startGithubConnect()
+            return authUrlRes.fold(
+                onSuccess = { authUrl ->
+                    upsertServer(
+                        McpServerRecord(
+                            id = serverId,
+                            name = cleanName,
+                            endpointUrl = validUrl,
+                            enabled = true,
+                            status = McpConnectionState.TESTING,
+                            lastError = "Complete GitHub sign-in in your browser...",
+                            skillPack = resolvedSkill,
+                            loadingMode = resolvedLoading,
+                            stdioCommand = stdioCommand
+                        )
+                    )
+                    saveCustomServers()
+                    McpConnectOutcome.OAuthBrowserRequired(
+                        serverId = serverId,
+                        serverName = cleanName,
+                        authorizationUrl = authUrl
+                    )
+                },
+                onFailure = { err ->
+                    val failedRec = McpServerRecord(
+                        id = serverId,
+                        name = cleanName,
+                        endpointUrl = validUrl,
+                        enabled = true,
+                        status = McpConnectionState.ERROR,
+                        lastError = err.message?.take(140),
+                        skillPack = resolvedSkill,
+                        loadingMode = resolvedLoading,
+                        stdioCommand = stdioCommand
+                    )
+                    upsertServer(failedRec)
+                    saveCustomServers()
+                    McpConnectOutcome.Failed(err.message ?: "Unable to start GitHub sign-in.", failedRec)
+                }
+            )
+        }
+
+        // Inject stored OAuth/manual bearer token or optional Secrets panel BuildConfig token
+        val mergedHeaders = headers.toMutableMap()
+        if (!mergedHeaders.keys.any { it.equals("Authorization", ignoreCase = true) }) {
+            val storedBundle = oauthManager.getTokenBundle(serverId)
+            if (storedBundle != null && storedBundle.accessToken.isNotBlank()) {
+                mergedHeaders["Authorization"] = "${storedBundle.tokenType} ${storedBundle.accessToken}"
+            } else {
+                AuroraMcpSecrets.resolveTokenForPreset(serverId)?.let { preconfiguredToken ->
+                    mergedHeaders["Authorization"] = "Bearer $preconfiguredToken"
+                }
+            }
+        }
+
+        val firstAttempt = connectAndRegisterServer(
+            name = cleanName,
+            rawUrl = validUrl,
+            existingId = serverId,
+            skillPack = resolvedSkill,
+            loadingMode = resolvedLoading,
+            headers = mergedHeaders,
+            stdioCommand = stdioCommand
+        )
+        if (firstAttempt.isSuccess) {
+            return McpConnectOutcome.Connected(firstAttempt.getOrThrow())
+        }
+
+        val failure = firstAttempt.exceptionOrNull()
+        val authErr = generateSequence(failure) { it.cause }
+            .filterIsInstance<McpHttpAuthException>()
+            .firstOrNull()
+        if (authErr == null) {
+            val rec = _servers.value.find { it.id == serverId }
+            return McpConnectOutcome.Failed(failure?.message ?: "Unable to connect to $cleanName", rec)
+        }
+
+        // Try refresh token once if we had one
+        val refreshed = oauthManager.refreshAccessToken(serverId).getOrNull()
+        if (refreshed != null) {
+            mergedHeaders["Authorization"] = "${refreshed.tokenType} ${refreshed.accessToken}"
+            val retryResult = connectAndRegisterServer(
+                name = cleanName,
+                rawUrl = validUrl,
+                existingId = serverId,
+                skillPack = resolvedSkill,
+                loadingMode = resolvedLoading,
+                headers = mergedHeaders,
+                stdioCommand = stdioCommand
+            )
+            if (retryResult.isSuccess) {
+                return McpConnectOutcome.Connected(retryResult.getOrThrow())
+            }
+        }
+
+        // Start full MCP OAuth 2.1 Discovery + Dynamic Client Registration + PKCE flow
+        val oauthStart = oauthManager.startOAuthFlow(
+            serverId = serverId,
+            serverName = cleanName,
+            mcpEndpointUrl = validUrl,
+            skillPack = resolvedSkill,
+            loadingMode = resolvedLoading,
+            stdioCommand = stdioCommand,
+            wwwAuthenticateHeader = authErr.wwwAuthenticate,
+            signInAssistUrl = signInAssistUrl
+        )
+        return when (oauthStart) {
+            is McpOAuthStartResult.LaunchBrowser -> {
+                upsertServer(
+                    McpServerRecord(
+                        id = serverId,
+                        name = cleanName,
+                        endpointUrl = validUrl,
+                        enabled = true,
+                        status = McpConnectionState.TESTING,
+                        lastError = "Complete sign-in in your browser...",
+                        skillPack = resolvedSkill,
+                        loadingMode = resolvedLoading,
+                        headers = mergedHeaders,
+                        stdioCommand = stdioCommand
+                    )
+                )
+                saveCustomServers()
+                McpConnectOutcome.OAuthBrowserRequired(
+                    serverId = serverId,
+                    serverName = cleanName,
+                    authorizationUrl = oauthStart.authorizationUrl
+                )
+            }
+            is McpOAuthStartResult.NeedsManualTokenAssist -> {
+                McpConnectOutcome.ManualAuthRequired(
+                    serverId = serverId,
+                    serverName = cleanName,
+                    endpointUrl = validUrl,
+                    skillPack = resolvedSkill,
+                    loadingMode = resolvedLoading,
+                    stdioCommand = stdioCommand,
+                    reason = oauthStart.reason,
+                    signInAssistUrl = oauthStart.signInAssistUrl
+                )
+            }
+        }
+    }
+
+    suspend fun completeOAuthCallback(callbackUriString: String): McpConnectOutcome {
+        val backendCb = AuroraMcpBackendProxyClient.parseBackendCallback(callbackUriString)
+        if (backendCb.isBackendCallback) {
+            val providerKey = backendCb.provider.orEmpty()
+            val serverId = backendProxy.serverIdForProviderKey(providerKey)
+            val preset = EssentialMcpCatalog.findByIdOrName(serverId, providerKey)
+            val serverName = preset?.name ?: providerKey.replaceFirstChar { it.uppercase() }
+            val endpointUrl = preset?.defaultUrl ?: "https://api.githubcopilot.com/mcp/"
+            if (!backendCb.error.isNullOrBlank() || backendCb.status != "connected") {
+                return McpConnectOutcome.Failed(
+                    backendCb.error ?: "$serverName sign-in was cancelled."
+                )
+            }
+            val startMs = System.currentTimeMillis()
+            val toolsRes = backendProxy.listToolsViaProxy(serverId, providerKey)
+            return toolsRes.fold(
+                onSuccess = { tools ->
+                    val rec = McpServerRecord(
+                        id = serverId,
+                        name = serverName,
+                        endpointUrl = endpointUrl,
+                        enabled = true,
+                        status = McpConnectionState.CONNECTED,
+                        latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L),
+                        tools = tools,
+                        skillPack = preset?.skillPack ?: AgentSkillPack.GITHUB_VCS,
+                        loadingMode = preset?.defaultLoadingMode ?: McpLoadingMode.ON_DEMAND,
+                        stdioCommand = preset?.stdioCommandHint.orEmpty()
+                    )
+                    upsertServer(rec)
+                    saveCustomServers()
+                    McpConnectOutcome.Connected(rec)
+                },
+                onFailure = { err ->
+                    val failedRec = McpServerRecord(
+                        id = serverId,
+                        name = serverName,
+                        endpointUrl = endpointUrl,
+                        enabled = true,
+                        status = McpConnectionState.ERROR,
+                        lastError = err.message?.take(140),
+                        skillPack = preset?.skillPack ?: AgentSkillPack.GITHUB_VCS,
+                        loadingMode = preset?.defaultLoadingMode ?: McpLoadingMode.ON_DEMAND
+                    )
+                    upsertServer(failedRec)
+                    saveCustomServers()
+                    McpConnectOutcome.Failed(
+                        err.message ?: "Signed in to $serverName, but loading tools failed.",
+                        failedRec
+                    )
+                }
+            )
+        }
+
+        val completed = oauthManager.completeOAuthCallback(callbackUriString).getOrElse { err ->
+            return McpConnectOutcome.Failed(err.message ?: "OAuth sign-in did not complete.")
+        }
+        val headers = mapOf(
+            "Authorization" to "${completed.tokens.tokenType} ${completed.tokens.accessToken}"
+        )
+        val connResult = connectAndRegisterServer(
+            name = completed.serverName,
+            rawUrl = completed.mcpEndpointUrl,
+            existingId = completed.serverId,
+            skillPack = completed.skillPack,
+            loadingMode = completed.loadingMode,
+            headers = headers,
+            stdioCommand = completed.stdioCommand
+        )
+        return connResult.fold(
+            onSuccess = { McpConnectOutcome.Connected(it) },
+            onFailure = { err ->
+                McpConnectOutcome.Failed(
+                    message = err.message ?: "Signed in, but MCP handshake failed.",
+                    record = _servers.value.find { it.id == completed.serverId }
+                )
+            }
+        )
+    }
+
+    suspend fun syncBackendConnectionStatuses() {
+        if (!backendProxy.isConfigured()) return
+        val statuses = backendProxy.fetchConnectionStatuses().getOrNull() ?: return
+        statuses.forEach { st ->
+            if (!st.connected) return@forEach
+            val serverId = backendProxy.serverIdForProviderKey(st.provider)
+            val existing = _servers.value.find { it.id == serverId }
+            if (existing?.status == McpConnectionState.CONNECTED && existing.tools.isNotEmpty()) return@forEach
+            val preset = EssentialMcpCatalog.findByIdOrName(serverId, st.provider) ?: return@forEach
+            val tools = backendProxy.listToolsViaProxy(serverId, st.provider).getOrNull().orEmpty()
+            upsertServer(
+                McpServerRecord(
+                    id = serverId,
+                    name = preset.name,
+                    endpointUrl = preset.defaultUrl,
+                    enabled = existing?.enabled ?: true,
+                    status = McpConnectionState.CONNECTED,
+                    tools = tools,
+                    skillPack = preset.skillPack,
+                    loadingMode = existing?.loadingMode ?: preset.defaultLoadingMode,
+                    stdioCommand = preset.stdioCommandHint
+                )
+            )
+            saveCustomServers()
+        }
+    }
+
+    suspend fun disconnectBackendServerIfNeeded(serverId: String) {
+        val provider = backendProxy.providerKeyForServerId(serverId) ?: return
+        if (backendProxy.isConfigured()) {
+            backendProxy.disconnectProvider(provider)
+        }
+    }
+
+    suspend fun completeManualTokenSignIn(
+        serverId: String,
+        serverName: String,
+        endpointUrl: String,
+        token: String,
+        skillPack: AgentSkillPack,
+        loadingMode: McpLoadingMode,
+        stdioCommand: String = ""
+    ): McpConnectOutcome {
+        val cleanTok = token.trim()
+        if (cleanTok.isEmpty()) {
+            return McpConnectOutcome.Failed("Enter a valid access token to connect $serverName.")
+        }
+        oauthManager.saveManualToken(serverId, cleanTok)
+        val authVal = if (cleanTok.startsWith("Bearer ", ignoreCase = true)) cleanTok else "Bearer $cleanTok"
+        val res = connectAndRegisterServer(
+            name = serverName,
+            rawUrl = endpointUrl,
+            existingId = serverId,
+            skillPack = skillPack,
+            loadingMode = loadingMode,
+            headers = mapOf("Authorization" to authVal),
+            stdioCommand = stdioCommand
+        )
+        return res.fold(
+            onSuccess = { McpConnectOutcome.Connected(it) },
+            onFailure = { err ->
+                McpConnectOutcome.Failed(
+                    message = err.message ?: "Unable to connect to $serverName",
+                    record = _servers.value.find { it.id == serverId }
+                )
+            }
+        )
+    }
+
+    suspend fun importMcpServersJson(rawJson: String): Result<List<McpServerRecord>> {
+        val parsed = McpConfigCodec.parseMcpServersJson(rawJson).getOrElse {
+            return Result.failure(it)
+        }
+        val updated = mutableListOf<McpServerRecord>()
+        for (cfg in parsed) {
+            val existing = _servers.value.find { it.name.equals(cfg.name, ignoreCase = true) }
+            val cmdLine = listOfNotNull(cfg.command, cfg.args.joinToString(" ").takeIf { it.isNotBlank() })
+                .joinToString(" ")
+            if (!cfg.endpointUrl.isNullOrBlank()) {
+                val res = connectAndRegisterServer(
+                    name = cfg.name,
+                    rawUrl = cfg.endpointUrl,
+                    existingId = existing?.id,
+                    skillPack = cfg.skillPack,
+                    loadingMode = cfg.loadingMode,
+                    headers = cfg.headers,
+                    stdioCommand = cmdLine
+                )
+                res.getOrNull()?.let { updated.add(it) }
+                    ?: _servers.value.find { it.name.equals(cfg.name, ignoreCase = true) }?.let { updated.add(it) }
+            } else {
+                val serverId = existing?.id ?: "mcp_${System.currentTimeMillis()}_${cfg.name.hashCode().toUInt()}"
+                val bridgeRecord = McpServerRecord(
+                    id = serverId,
+                    name = cfg.name,
+                    endpointUrl = "stdio://${cfg.name}",
+                    enabled = true,
+                    status = McpConnectionState.ERROR,
+                    lastError = "Stdio server ($cmdLine) requires a Streamable HTTP bridge URL on desktop/host.",
+                    tools = emptyList(),
+                    skillPack = cfg.skillPack,
+                    loadingMode = cfg.loadingMode,
+                    headers = cfg.headers,
+                    stdioCommand = cmdLine
+                )
+                upsertServer(bridgeRecord)
+                saveCustomServers()
+                updated.add(bridgeRecord)
+            }
+        }
+        return Result.success(updated)
+    }
+
+    fun exportMcpServersJson(): String = McpConfigCodec.exportMcpServersJson(_servers.value)
+
     suspend fun connectAndRegisterServer(
         name: String,
         rawUrl: String,
-        existingId: String? = null
+        existingId: String? = null,
+        skillPack: AgentSkillPack? = null,
+        loadingMode: McpLoadingMode? = null,
+        headers: Map<String, String> = emptyMap(),
+        stdioCommand: String = ""
     ): Result<McpServerRecord> = withContext(Dispatchers.IO) {
         val cleanName = name.trim().take(80).ifBlank { "Custom MCP Server" }
+        val resolvedSkill = skillPack ?: AuroraAgentToolRouter.inferSkillPackForName(cleanName, "$rawUrl $stdioCommand")
+        val resolvedLoading = loadingMode ?: if (
+            resolvedSkill == AgentSkillPack.CORE_DOCS || resolvedSkill == AgentSkillPack.CODING_WORKSPACE
+        ) McpLoadingMode.ALWAYS_ON else McpLoadingMode.ON_DEMAND
+
         val validUrl = validateEndpointUrl(rawUrl)
             ?: return@withContext Result.failure(
-                IllegalArgumentException("Use a valid HTTPS MCP endpoint URL (HTTP allowed only for localhost).")
+                IllegalArgumentException("Use a valid HTTPS MCP endpoint URL (HTTP allowed only for localhost / 10.0.2.2).")
             )
 
         val serverId = existingId ?: "mcp_${System.currentTimeMillis()}"
@@ -144,7 +684,11 @@ class AuroraMcpClient(
             name = cleanName,
             endpointUrl = validUrl,
             enabled = true,
-            status = McpConnectionState.TESTING
+            status = McpConnectionState.TESTING,
+            skillPack = resolvedSkill,
+            loadingMode = resolvedLoading,
+            headers = headers,
+            stdioCommand = stdioCommand
         )
         upsertServer(testingRecord)
 
@@ -153,6 +697,7 @@ class AuroraMcpClient(
             val initResult = sendJsonRpc(
                 url = validUrl,
                 sessionId = null,
+                headers = headers,
                 method = "initialize",
                 params = JSONObject().apply {
                     put("protocolVersion", MCP_PROTOCOL_VERSION)
@@ -161,21 +706,21 @@ class AuroraMcpClient(
                         "clientInfo",
                         JSONObject().apply {
                             put("name", "AURORA-Android")
-                            put("version", "2.0")
+                            put("version", "2.1")
                         }
                     )
                 }
             )
             val sessionId = initResult.sessionId
 
-            // Send best-effort notifications/initialized (some servers expect it before tools/list)
             runCatching {
-                sendNotification(validUrl, sessionId, "notifications/initialized")
+                sendNotification(validUrl, sessionId, headers, "notifications/initialized")
             }
 
             val toolsResp = sendJsonRpc(
                 url = validUrl,
                 sessionId = sessionId,
+                headers = headers,
                 method = "tools/list",
                 params = JSONObject()
             )
@@ -191,14 +736,39 @@ class AuroraMcpClient(
                 latencyMs = latency,
                 lastError = null,
                 tools = discovered,
-                sessionId = sessionId
+                sessionId = sessionId,
+                skillPack = resolvedSkill,
+                loadingMode = resolvedLoading,
+                headers = headers,
+                stdioCommand = stdioCommand
             )
             upsertServer(connected)
             saveCustomServers()
             Result.success(connected)
+        } catch (authEx: McpHttpAuthException) {
+            val latency = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+            val errMsg = authEx.message ?: "Sign-in required (HTTP ${authEx.httpCode})"
+            Log.w(TAG, "MCP server requires authorization ($validUrl): HTTP ${authEx.httpCode}")
+            val failed = McpServerRecord(
+                id = serverId,
+                name = cleanName,
+                endpointUrl = validUrl,
+                enabled = true,
+                status = McpConnectionState.ERROR,
+                latencyMs = latency,
+                lastError = errMsg,
+                tools = emptyList(),
+                skillPack = resolvedSkill,
+                loadingMode = resolvedLoading,
+                headers = headers,
+                stdioCommand = stdioCommand
+            )
+            upsertServer(failed)
+            saveCustomServers()
+            Result.failure(authEx)
         } catch (e: Exception) {
             val latency = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
-            val errMsg = e.message?.take(120) ?: "Unable to reach MCP endpoint"
+            val errMsg = e.message?.take(140) ?: "Unable to reach MCP endpoint"
             Log.w(TAG, "MCP handshake failed for $validUrl: $errMsg")
             val failed = McpServerRecord(
                 id = serverId,
@@ -208,7 +778,11 @@ class AuroraMcpClient(
                 status = McpConnectionState.ERROR,
                 latencyMs = latency,
                 lastError = errMsg,
-                tools = emptyList()
+                tools = emptyList(),
+                skillPack = resolvedSkill,
+                loadingMode = resolvedLoading,
+                headers = headers,
+                stdioCommand = stdioCommand
             )
             upsertServer(failed)
             saveCustomServers()
@@ -219,7 +793,40 @@ class AuroraMcpClient(
     suspend fun testExistingServer(serverId: String): Result<McpServerRecord> {
         val current = _servers.value.find { it.id == serverId }
             ?: return Result.failure(IllegalArgumentException("Server not found"))
-        return connectAndRegisterServer(current.name, current.endpointUrl, existingId = current.id)
+        val preset = EssentialMcpCatalog.findByIdOrName(current.id, current.name)
+        return when (val outcome = connectServerSmart(
+            name = current.name,
+            rawUrl = current.endpointUrl,
+            existingId = current.id,
+            skillPack = current.skillPack,
+            loadingMode = current.loadingMode,
+            headers = current.headers,
+            stdioCommand = current.stdioCommand,
+            signInAssistUrl = preset?.signInAssistUrl
+        )) {
+            is McpConnectOutcome.Connected -> Result.success(outcome.record)
+            is McpConnectOutcome.Failed -> Result.failure(IOException(outcome.message))
+            is McpConnectOutcome.OAuthBrowserRequired ->
+                Result.failure(IOException("Sign-in required in browser for ${outcome.serverName}"))
+            is McpConnectOutcome.ManualAuthRequired ->
+                Result.failure(IOException(outcome.reason))
+        }
+    }
+
+    suspend fun testExistingServerSmart(serverId: String): McpConnectOutcome {
+        val current = _servers.value.find { it.id == serverId }
+            ?: return McpConnectOutcome.Failed("Server not found")
+        val preset = EssentialMcpCatalog.findByIdOrName(current.id, current.name)
+        return connectServerSmart(
+            name = current.name,
+            rawUrl = current.endpointUrl,
+            existingId = current.id,
+            skillPack = current.skillPack,
+            loadingMode = current.loadingMode,
+            headers = current.headers,
+            stdioCommand = current.stdioCommand,
+            signInAssistUrl = preset?.signInAssistUrl
+        )
     }
 
     fun setServerEnabled(serverId: String, enabled: Boolean) {
@@ -229,8 +836,73 @@ class AuroraMcpClient(
         saveCustomServers()
     }
 
+    fun setServerLoadingMode(serverId: String, mode: McpLoadingMode) {
+        _servers.value = _servers.value.map {
+            if (it.id == serverId) it.copy(loadingMode = mode) else it
+        }
+        saveCustomServers()
+    }
+
     fun removeServer(serverId: String) {
+        oauthManager.clearServerAuth(serverId)
         _servers.value = _servers.value.filterNot { it.id == serverId }
+        saveCustomServers()
+    }
+
+    /**
+     * Hydrates a user's cloud-synced MCP connection metadata and non-secret dynamic
+     * client registration from Firestore without overwriting active local encrypted tokens.
+     */
+    fun restoreSyncedConnection(
+        provider: String,
+        displayName: String,
+        endpointUrl: String,
+        clientInfoJson: String?,
+        skillPackName: String,
+        loadingModeName: String,
+        statusName: String
+    ) {
+        val cleanId = provider.trim()
+        val cleanUrl = endpointUrl.trim()
+        if (cleanId.isEmpty() || cleanUrl.isEmpty()) return
+        oauthManager.restoreClientInfoJson(cleanId, clientInfoJson)
+
+        val current = _servers.value
+        val existing = current.find { it.id == cleanId }
+        val resolvedSkill = runCatching { AgentSkillPack.valueOf(skillPackName) }
+            .getOrElse { AuroraAgentToolRouter.inferSkillPackForName(displayName, cleanUrl) }
+        val resolvedMode = runCatching { McpLoadingMode.valueOf(loadingModeName) }
+            .getOrDefault(McpLoadingMode.ON_DEMAND)
+        if (existing != null) {
+            // Keep live local tool list/status, only align loading mode/skill pack if idle
+            val updated = existing.copy(
+                name = displayName.ifBlank { existing.name },
+                endpointUrl = cleanUrl,
+                skillPack = resolvedSkill,
+                loadingMode = resolvedMode
+            )
+            if (updated != existing) {
+                upsertServer(updated)
+                saveCustomServers()
+            }
+            return
+        }
+        val restoredStatus = if (oauthManager.hasStoredTokens(cleanId) || AuroraMcpSecrets.hasConfiguredToken(cleanId)) {
+            runCatching { McpConnectionState.valueOf(statusName) }.getOrDefault(McpConnectionState.IDLE)
+        } else {
+            McpConnectionState.IDLE
+        }
+        upsertServer(
+            McpServerRecord(
+                id = cleanId,
+                name = displayName.ifBlank { cleanId },
+                endpointUrl = cleanUrl,
+                enabled = true,
+                status = restoredStatus,
+                skillPack = resolvedSkill,
+                loadingMode = resolvedMode
+            )
+        )
         saveCustomServers()
     }
 
@@ -241,16 +913,39 @@ class AuroraMcpClient(
     ): String = withContext(Dispatchers.IO) {
         val server = _servers.value.find { it.id == serverId && it.enabled }
             ?: return@withContext "Error: MCP server '$serverId' is not connected or is disabled."
+
+        val backendProvider = backendProxy.providerKeyForServerId(server.id)
+        val hasLocalToken = server.headers.keys.any { it.equals("Authorization", ignoreCase = true) } ||
+            oauthManager.hasStoredTokens(server.id) ||
+            AuroraMcpSecrets.hasConfiguredToken(server.id)
+        if (backendProvider != null && !hasLocalToken && backendProxy.isConfigured()) {
+            return@withContext backendProxy.callToolViaProxy(backendProvider, toolName, argumentsJson)
+                .getOrElse { err ->
+                    "Error calling MCP tool '$toolName': ${err.message?.take(160) ?: "backend proxy error"}"
+                }
+        }
+
         val argsObj = runCatching {
             if (argumentsJson.isBlank()) JSONObject() else JSONObject(argumentsJson)
         }.getOrElse {
             return@withContext "Error: Invalid JSON arguments for tool '$toolName'."
         }
 
+        val effectiveHeaders = server.headers.toMutableMap().apply {
+            if (!keys.any { it.equals("Authorization", ignoreCase = true) }) {
+                oauthManager.getTokenBundle(server.id)?.takeIf { it.accessToken.isNotBlank() }?.let { bundle ->
+                    put("Authorization", "${bundle.tokenType} ${bundle.accessToken}")
+                } ?: AuroraMcpSecrets.resolveTokenForPreset(server.id)?.let { preconfiguredToken ->
+                    put("Authorization", "Bearer $preconfiguredToken")
+                }
+            }
+        }
+
         return@withContext try {
             val resp = sendJsonRpc(
                 url = server.endpointUrl,
                 sessionId = server.sessionId,
+                headers = effectiveHeaders,
                 method = "tools/call",
                 params = JSONObject().apply {
                     put("name", toolName)
@@ -258,6 +953,31 @@ class AuroraMcpClient(
                 }
             )
             extractToolCallText(resp.json)
+        } catch (authEx: McpHttpAuthException) {
+            val refreshed = oauthManager.refreshAccessToken(server.id).getOrNull()
+            if (refreshed != null) {
+                val updatedHeaders = server.headers.toMutableMap().apply {
+                    put("Authorization", "${refreshed.tokenType} ${refreshed.accessToken}")
+                }
+                upsertServer(server.copy(headers = updatedHeaders))
+                saveCustomServers()
+                return@withContext runCatching {
+                    val retryResp = sendJsonRpc(
+                        url = server.endpointUrl,
+                        sessionId = server.sessionId,
+                        headers = updatedHeaders,
+                        method = "tools/call",
+                        params = JSONObject().apply {
+                            put("name", toolName)
+                            put("arguments", argsObj)
+                        }
+                    )
+                    extractToolCallText(retryResp.json)
+                }.getOrElse { retryErr ->
+                    "Error calling MCP tool '$toolName': ${retryErr.message?.take(160) ?: "request failed"}"
+                }
+            }
+            "Authorization expired for ${server.name}. Open Agent & MCP Studio and tap Connect to sign in again."
         } catch (e: Exception) {
             Log.w(TAG, "MCP tools/call failed ($toolName): ${e.message}")
             "Error calling MCP tool '$toolName': ${e.message?.take(160) ?: "request failed"}"
@@ -283,6 +1003,7 @@ class AuroraMcpClient(
             put("deviceModel", "${Build.MANUFACTURER} ${Build.MODEL}")
             put("connectedMcpServers", _servers.value.count { it.enabled && it.status == McpConnectionState.CONNECTED })
             put("activeRemoteTools", getAllConnectedRemoteTools().size)
+            put("workspaceFilesCount", workspace.listFiles().size)
         }
     }
 
@@ -347,6 +1068,7 @@ class AuroraMcpClient(
     private fun sendJsonRpc(
         url: String,
         sessionId: String?,
+        headers: Map<String, String>,
         method: String,
         params: JSONObject
     ): RpcResponse {
@@ -361,12 +1083,24 @@ class AuroraMcpClient(
             .addHeader("Content-Type", "application/json")
             .addHeader("Accept", "application/json, text/event-stream")
             .post(bodyJson.toString().toRequestBody(jsonMediaType))
+        headers.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) {
+                reqBuilder.header(k, v)
+            }
+        }
         if (!sessionId.isNullOrBlank()) {
             reqBuilder.addHeader("Mcp-Session-Id", sessionId)
         }
 
         httpClient.newCall(reqBuilder.build()).execute().use { resp ->
             val nextSessionId = resp.header("Mcp-Session-Id") ?: sessionId
+            if (resp.code == 401 || (resp.code == 403 && !resp.header("WWW-Authenticate").isNullOrBlank())) {
+                throw McpHttpAuthException(
+                    httpCode = resp.code,
+                    wwwAuthenticate = resp.header("WWW-Authenticate"),
+                    message = "Sign-in required (HTTP ${resp.code})"
+                )
+            }
             if (!resp.isSuccessful) {
                 throw IOException("MCP server returned HTTP ${resp.code}")
             }
@@ -385,7 +1119,6 @@ class AuroraMcpClient(
                 return RpcResponse(JSONObject(), nextSessionId)
             }
 
-            // Support both plain JSON and SSE (text/event-stream) MCP responses
             val jsonPayload = if (rawBytes.startsWith("{")) {
                 JSONObject(rawBytes)
             } else {
@@ -406,7 +1139,12 @@ class AuroraMcpClient(
         }
     }
 
-    private fun sendNotification(url: String, sessionId: String?, method: String) {
+    private fun sendNotification(
+        url: String,
+        sessionId: String?,
+        headers: Map<String, String>,
+        method: String
+    ) {
         val bodyJson = JSONObject().apply {
             put("jsonrpc", "2.0")
             put("method", method)
@@ -416,6 +1154,11 @@ class AuroraMcpClient(
             .addHeader("Content-Type", "application/json")
             .addHeader("Accept", "application/json, text/event-stream")
             .post(bodyJson.toString().toRequestBody(jsonMediaType))
+        headers.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) {
+                reqBuilder.header(k, v)
+            }
+        }
         if (!sessionId.isNullOrBlank()) {
             reqBuilder.addHeader("Mcp-Session-Id", sessionId)
         }
@@ -485,7 +1228,29 @@ class AuroraMcpClient(
                     put("enabled", s.enabled)
                     put("status", s.status.name)
                     put("latencyMs", s.latencyMs)
+                    put("skillPack", s.skillPack.name)
+                    put("loadingMode", s.loadingMode.name)
+                    if (s.stdioCommand.isNotBlank()) put("stdioCommand", s.stdioCommand)
                     if (s.lastError != null) put("lastError", s.lastError)
+                    if (s.headers.isNotEmpty()) {
+                        val hdrObj = JSONObject()
+                        s.headers.forEach { (k, v) ->
+                            val lowerKey = k.lowercase(Locale.US)
+                            val isSensitive = lowerKey == "authorization" ||
+                                lowerKey == "proxy-authorization" ||
+                                lowerKey == "cookie" ||
+                                lowerKey.contains("token") ||
+                                lowerKey.contains("secret") ||
+                                lowerKey.contains("api-key") ||
+                                lowerKey.contains("apikey")
+                            if (!isSensitive) {
+                                hdrObj.put(k, v)
+                            }
+                        }
+                        if (hdrObj.length() > 0) {
+                            put("headers", hdrObj)
+                        }
+                    }
                     val toolsArr = JSONArray()
                     s.tools.forEach { t ->
                         toolsArr.put(
@@ -529,9 +1294,33 @@ class AuroraMcpClient(
                         )
                     }
                 }
+                val headersMap = linkedMapOf<String, String>()
+                obj.optJSONObject("headers")?.let { hObj ->
+                    val keys = hObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = hObj.optString(k)
+                        if (k.isNotBlank() && v.isNotBlank()) headersMap[k] = v
+                    }
+                }
+                if (!headersMap.keys.any { it.equals("Authorization", ignoreCase = true) }) {
+                    oauthManager.getTokenBundle(id)?.let { bundle ->
+                        if (bundle.accessToken.isNotBlank()) {
+                            headersMap["Authorization"] = "${bundle.tokenType} ${bundle.accessToken}"
+                        }
+                    }
+                }
                 val state = runCatching {
                     McpConnectionState.valueOf(obj.optString("status", "IDLE"))
                 }.getOrDefault(McpConnectionState.IDLE)
+                val skillPack = runCatching {
+                    AgentSkillPack.valueOf(obj.optString("skillPack", "CORE_DOCS"))
+                }.getOrElse {
+                    AuroraAgentToolRouter.inferSkillPackForName(obj.optString("name"), url)
+                }
+                val loadingMode = runCatching {
+                    McpLoadingMode.valueOf(obj.optString("loadingMode", "ALWAYS_ON"))
+                }.getOrDefault(McpLoadingMode.ALWAYS_ON)
                 out.add(
                     McpServerRecord(
                         id = id,
@@ -541,7 +1330,11 @@ class AuroraMcpClient(
                         status = state,
                         latencyMs = obj.optLong("latencyMs", 0L),
                         lastError = obj.optString("lastError").takeIf { it.isNotBlank() },
-                        tools = tools
+                        tools = tools,
+                        skillPack = skillPack,
+                        loadingMode = loadingMode,
+                        headers = headersMap,
+                        stdioCommand = obj.optString("stdioCommand")
                     )
                 )
             }

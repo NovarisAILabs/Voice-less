@@ -7,9 +7,16 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -22,6 +29,12 @@ data class ExtractedWidgetResult(
     val isWidgetStreaming: Boolean,
     val widgetTitle: String = "Visual Breakdown",
     val widgetHtml: String? = null
+)
+
+data class HydratedGalleryItem(
+    val url: String,
+    val caption: String,
+    val source: String = "Wikimedia Commons"
 )
 
 private val OPEN_WIDGET_REGEX = Regex("""<aurora-widget\b([^>]*)>""", RegexOption.IGNORE_CASE)
@@ -37,6 +50,10 @@ private val IMG_QUERY_TAG_REGEX = Regex(
 )
 private val EXISTING_SRC_REGEX = Regex("""\bsrc\s*=\s*["'][^"']*["']""", RegexOption.IGNORE_CASE)
 private val ALT_ATTR_REGEX = Regex("""\balt\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE)
+private val GALLERY_JSON_COMMENT_REGEX = Regex(
+    """<!--\s*AURORA_GALLERY:([\s\S]*?)-->""",
+    RegexOption.IGNORE_CASE
+)
 private val DANGEROUS_TAG_REGEX = Regex(
     """<\s*(iframe|frame|object|embed|form|base|meta|link|applet)\b[^>]*>[\s\S]*?</\s*\1\s*>|<\s*(iframe|frame|object|embed|form|base|meta|link|applet)\b[^>]*?/?>""",
     RegexOption.IGNORE_CASE
@@ -57,7 +74,7 @@ fun extractAuroraWidget(rawText: String): ExtractedWidgetResult {
     val attrs = openMatch.groupValues.getOrNull(1).orEmpty()
     val title = TITLE_ATTR_REGEX.find(attrs)?.groupValues?.getOrNull(1)?.trim()
         ?.takeIf { it.isNotBlank() }
-        ?: "Visual Guide"
+        ?: "Visual Breakdown"
 
     val afterOpen = rawText.substring(openMatch.range.last + 1)
     val closeMatch = CLOSE_WIDGET_REGEX.find(afterOpen)
@@ -96,17 +113,45 @@ fun stripAuroraWidgets(text: String): String {
     }
 }
 
+fun extractHydratedGalleryItems(hydratedHtml: String): List<HydratedGalleryItem> {
+    val match = GALLERY_JSON_COMMENT_REGEX.find(hydratedHtml) ?: return emptyList()
+    return runCatching {
+        val arr = Json.parseToJsonElement(match.groupValues[1].trim()).jsonArray
+        buildList {
+            arr.forEachIndexed { i, element ->
+                val obj = element.jsonObject
+                val url = obj["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (isSafeHttpsImageUrl(url)) {
+                    val caption = obj["caption"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        .ifBlank { "Subject photo ${i + 1}" }
+                    val source = obj["source"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        .ifBlank { "Wikimedia Commons" }
+                    add(
+                        HydratedGalleryItem(
+                            url = url,
+                            caption = caption,
+                            source = source
+                        )
+                    )
+                }
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
 /**
- * Resolves `<img data-img-query="..."/>` tags using ultra-specific Wikimedia Commons subject queries.
+ * Resolves `<img data-img-query="..."/>` tags using ultra-specific Wikimedia Commons +
+ * Wikipedia page image queries, collecting up to 8 gallery photos so the `+N photos`
+ * badge opens a rich full-screen swipeable photo gallery.
  */
 class WikimediaPhotoHydrator(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
-        .callTimeout(7, TimeUnit.SECONDS)
+        .callTimeout(8, TimeUnit.SECONDS)
         .build()
 ) {
-    private val cache = ConcurrentHashMap<String, String>()
+    private val cache = ConcurrentHashMap<String, List<HydratedGalleryItem>>()
 
     suspend fun hydrateHtml(rawHtml: String): Pair<String, Int> = withContext(Dispatchers.IO) {
         val sanitized = sanitizeWidgetFragment(rawHtml)
@@ -117,21 +162,25 @@ class WikimediaPhotoHydrator(
             .map { it.groupValues[2].trim() }
             .filter { it.isNotEmpty() }
             .distinct()
-            .take(10)
+            .take(8)
 
         val resolvedMap = coroutineScope {
             uniqueQueries.map { query ->
                 async {
-                    val url = withTimeoutOrNull(6_500L) { resolvePhotoUrl(query) }
-                    query to url
+                    val urls = withTimeoutOrNull(7_000L) { resolvePhotoCandidates(query) }.orEmpty()
+                    query to urls
                 }
             }.awaitAll().toMap()
         }
 
+        val usedUrls = LinkedHashSet<String>()
+        val allGalleryItems = mutableListOf<HydratedGalleryItem>()
+        val seenGalleryUrls = LinkedHashSet<String>()
+
         var hydratedCount = 0
-        val out = StringBuilder(sanitized.length + 512)
+        val out = StringBuilder(sanitized.length + 1024)
         var cursor = 0
-        for (match in matches) {
+        matches.forEachIndexed { idx, match ->
             out.append(sanitized, cursor, match.range.first)
             val beforeAttrs = match.groupValues[1]
             val query = match.groupValues[2].trim()
@@ -143,11 +192,21 @@ class WikimediaPhotoHydrator(
                 ?.takeIf { it.isNotBlank() }
                 ?: query
 
-            val resolvedUrl = resolvedMap[query]
+            val candidates = resolvedMap[query].orEmpty()
+            val chosen = candidates.firstOrNull { it.url !in usedUrls } ?: candidates.firstOrNull()
+            if (chosen != null) {
+                usedUrls.add(chosen.url)
+            }
+            candidates.forEach { item ->
+                if (seenGalleryUrls.add(item.url)) {
+                    allGalleryItems.add(item.copy(caption = item.caption.ifBlank { altText }))
+                }
+            }
+
             val fallbackDataUri = buildSvgGradientFallbackDataUri(altText)
-            val finalSrc = if (resolvedUrl != null && isSafeHttpsImageUrl(resolvedUrl)) {
+            val finalSrc = if (chosen != null && isSafeHttpsImageUrl(chosen.url)) {
                 hydratedCount++
-                escapeHtmlAttr(resolvedUrl)
+                escapeHtmlAttr(chosen.url)
             } else {
                 fallbackDataUri
             }
@@ -157,97 +216,140 @@ class WikimediaPhotoHydrator(
                 out.append(cleanTrailing).append(' ')
             }
             out.append("src=\"").append(finalSrc).append("\" ")
+            out.append("data-gallery-index=\"").append(idx).append("\" ")
             out.append("loading=\"lazy\" referrerpolicy=\"no-referrer\" ")
-            out.append("onclick=\"openLightbox(this.src, this.getAttribute('alt') || '')\" ")
+            out.append("onclick=\"openAuroraGallery(").append(idx).append(", this.src, this.getAttribute('alt') || '')\" ")
             out.append("onerror=\"this.onerror=null;this.src='").append(fallbackDataUri).append("';\" ")
             out.append("/>")
             cursor = match.range.last + 1
         }
         out.append(sanitized, cursor, sanitized.length)
-        out.toString() to hydratedCount
+
+        val galleryJson = buildJsonArray {
+            allGalleryItems.take(10).forEach { item ->
+                add(
+                    buildJsonObject {
+                        put("url", item.url)
+                        put("caption", item.caption)
+                        put("source", item.source)
+                    }
+                )
+            }
+        }.toString().replace("--", "- -")
+
+        val finalHtml = "${out}<!--AURORA_GALLERY:$galleryJson-->"
+        finalHtml to maxOf(hydratedCount, allGalleryItems.size)
     }
 
-    private fun resolvePhotoUrl(query: String): String? {
+    private fun resolvePhotoCandidates(query: String): List<HydratedGalleryItem> {
         val cacheKey = query.lowercase(Locale.US).trim()
         cache[cacheKey]?.let { cached ->
-            return cached.takeIf { it.isNotEmpty() }
+            if (cached.isNotEmpty()) return cached
         }
 
-        val commonsUrl = fetchFromWikimediaCommons(query)
-            ?: fetchFromWikipediaPageImages(query)
-        cache[cacheKey] = commonsUrl.orEmpty()
-        return commonsUrl
+        val combined = buildList {
+            addAll(fetchFromWikipediaPageImages(query))
+            addAll(fetchFromWikimediaCommons(query))
+        }.distinctBy { it.url }.take(6)
+
+        cache[cacheKey] = combined
+        return combined
     }
 
-    private fun fetchFromWikimediaCommons(query: String): String? {
+    private fun fetchFromWikimediaCommons(query: String): List<HydratedGalleryItem> {
         return runCatching {
             val encoded = URLEncoder.encode(query, "UTF-8")
-            val endpoint = "https://en.wikipedia.org/w/api.php" +
+            val endpoint = "https://commons.wikimedia.org/w/api.php" +
                 "?action=query&generator=search&gsrsearch=$encoded" +
-                "&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=900&format=json&origin=*"
+                "&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|mime|extmetadata&iiurlwidth=960&format=json&origin=*"
             val request = Request.Builder()
                 .url(endpoint)
                 .header("User-Agent", "AuroraAndroidAssistant/2.0 (ChatGPT-style visual layout)")
                 .build()
             httpClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching null
+                if (!resp.isSuccessful) return@runCatching emptyList()
                 val body = resp.body?.string().orEmpty()
-                if (body.isBlank()) return@runCatching null
-                val pages = JSONObject(body).optJSONObject("query")?.optJSONObject("pages")
-                    ?: return@runCatching null
-                val keys = pages.keys()
-                while (keys.hasNext()) {
-                    val page = pages.optJSONObject(keys.next()) ?: continue
-                    val title = page.optString("title").lowercase(Locale.US)
-                    if (title.contains("icon") || title.contains("logo") || title.contains("flag_of")) {
+                if (body.isBlank()) return@runCatching emptyList()
+                val pages = Json.parseToJsonElement(body).jsonObject["query"]
+                    ?.jsonObject?.get("pages")?.jsonObject
+                    ?: return@runCatching emptyList()
+                val items = mutableListOf<HydratedGalleryItem>()
+                for ((_, pageElement) in pages) {
+                    val page = pageElement.jsonObject
+                    val rawTitle = page["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val titleLower = rawTitle.lowercase(Locale.US)
+                    if (titleLower.contains("icon") || titleLower.contains("logo") ||
+                        titleLower.contains("flag_of") || titleLower.contains("coat_of_arms")
+                    ) {
                         continue
                     }
-                    val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
-                    val mime = info.optString("mime").lowercase(Locale.US)
+                    val info = page["imageinfo"]?.jsonArray?.firstOrNull()?.jsonObject ?: continue
+                    val mime = info["mime"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase(Locale.US)
                     if (mime != "image/jpeg" && mime != "image/png" && mime != "image/webp") {
                         continue
                     }
-                    val url = info.optString("thumburl").ifBlank { info.optString("url") }
-                    if (isSafeHttpsImageUrl(url)) return@runCatching url
+                    val url = info["thumburl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        .ifBlank { info["url"]?.jsonPrimitive?.contentOrNull.orEmpty() }
+                    if (isSafeHttpsImageUrl(url)) {
+                        val cleanTitle = rawTitle.removePrefix("File:")
+                            .substringBeforeLast('.')
+                            .replace('_', ' ')
+                            .take(70)
+                        items.add(
+                            HydratedGalleryItem(
+                                url = url,
+                                caption = cleanTitle.ifBlank { query },
+                                source = "Wikimedia Commons"
+                            )
+                        )
+                    }
                 }
-                null
+                items
             }
         }.onFailure {
             Log.d(TAG, "Wikimedia Commons lookup failed for '$query': ${it.message}")
-        }.getOrNull()
+        }.getOrDefault(emptyList())
     }
 
-    private fun fetchFromWikipediaPageImages(query: String): String? {
+    private fun fetchFromWikipediaPageImages(query: String): List<HydratedGalleryItem> {
         return runCatching {
             val encoded = URLEncoder.encode(query, "UTF-8")
             val endpoint = "https://en.wikipedia.org/w/api.php" +
                 "?action=query&generator=search&gsrsearch=$encoded" +
-                "&gsrlimit=5&prop=pageimages&piprop=thumbnail|original&pithumbsize=900&format=json&origin=*"
+                "&gsrlimit=5&prop=pageimages&piprop=thumbnail|original&pithumbsize=960&format=json&origin=*"
             val request = Request.Builder()
                 .url(endpoint)
                 .header("User-Agent", "AuroraAndroidAssistant/2.0 (ChatGPT-style visual layout)")
                 .build()
             httpClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching null
+                if (!resp.isSuccessful) return@runCatching emptyList()
                 val body = resp.body?.string().orEmpty()
-                if (body.isBlank()) return@runCatching null
-                val pages = JSONObject(body).optJSONObject("query")?.optJSONObject("pages")
-                    ?: return@runCatching null
-                val keys = pages.keys()
-                while (keys.hasNext()) {
-                    val page = pages.optJSONObject(keys.next()) ?: continue
-                    val thumb = page.optJSONObject("thumbnail")?.optString("source").orEmpty()
-                    val orig = page.optJSONObject("original")?.optString("source").orEmpty()
+                if (body.isBlank()) return@runCatching emptyList()
+                val pages = Json.parseToJsonElement(body).jsonObject["query"]
+                    ?.jsonObject?.get("pages")?.jsonObject
+                    ?: return@runCatching emptyList()
+                val items = mutableListOf<HydratedGalleryItem>()
+                for ((_, pageElement) in pages) {
+                    val page = pageElement.jsonObject
+                    val title = page["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val thumb = page["thumbnail"]?.jsonObject?.get("source")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val orig = page["original"]?.jsonObject?.get("source")?.jsonPrimitive?.contentOrNull.orEmpty()
                     val url = thumb.ifBlank { orig }
                     if (isSafeHttpsImageUrl(url) && !url.endsWith(".svg", ignoreCase = true)) {
-                        return@runCatching url
+                        items.add(
+                            HydratedGalleryItem(
+                                url = url,
+                                caption = title.ifBlank { query },
+                                source = "Wikipedia"
+                            )
+                        )
                     }
                 }
-                null
+                items
             }
         }.onFailure {
             Log.d(TAG, "Wikipedia pageimage lookup failed for '$query': ${it.message}")
-        }.getOrNull()
+        }.getOrDefault(emptyList())
     }
 }
 
@@ -293,25 +395,37 @@ private fun buildSvgGradientFallbackDataUri(label: String): String {
         """<circle cx='520' cy='90' r='70' fill='#38bdf8' fill-opacity='0.18'/>""" +
         """<circle cx='120' cy='280' r='90' fill='#a78bfa' fill-opacity='0.16'/>""" +
         """<text x='50%' y='52%' dominant-baseline='middle' text-anchor='middle' """ +
-        """fill='#f8fafc' font-family='system-ui,sans-serif' font-size='26' font-weight='600'>$cleanLabel</text>""" +
+        """fill='#f8fafc' font-family='system-ui,sans-serif' font-size='24' font-weight='600'>$cleanLabel</text>""" +
         """</svg>"""
     return "data:image/svg+xml;charset=UTF-8," + URLEncoder.encode(svg, "UTF-8").replace("+", "%20")
 }
 
 /**
- * Wraps hydrated widget HTML in a mobile-first CSP-hardened document featuring:
- * - ChatGPT-style 2-column left-hero + 2-stacked-right photo collage (no wrapper box)
- * - Structured editorial facts & Location lines
- * - Dark mode mini-map card streaming Google Maps & Nominatim navigation
- * - Full-screen lightbox gallery
+ * Wraps hydrated widget HTML in a clean inline CSP-hardened document with zero outer wrapper box:
+ * - ChatGPT-style 2-column left-hero + 2-stacked-right photo collage (inline, borderless)
+ * - Structured editorial facts (bold underlined title, bulleted facts, 📍 Location:)
+ * - Dark-mode Leaflet + CartoDB Dark Matter Mini-Map Card with Nominatim geocoding & native ↗ expansion
  */
 fun buildSandboxedWidgetDocument(hydratedFragment: String, isDark: Boolean): String {
-    val safeFragment = sanitizeWidgetFragment(hydratedFragment)
-    val bg = if (isDark) "#111625" else "#FFFFFF"
+    val galleryItems = extractHydratedGalleryItems(hydratedFragment)
+    val strippedComment = GALLERY_JSON_COMMENT_REGEX.replace(hydratedFragment, "").trim()
+    val safeFragment = sanitizeWidgetFragment(strippedComment)
     val textMain = if (isDark) "#F1F5F9" else "#0F172A"
     val textMuted = if (isDark) "#94A3B8" else "#475569"
     val borderCol = if (isDark) "rgba(148,163,184,0.22)" else "rgba(15,23,42,0.12)"
     val accent = if (isDark) "#38BDF8" else "#2563EB"
+    val mapCardBg = if (isDark) "#111827" else "#0F172A"
+    val galleryJsonLiteral = buildJsonArray {
+        galleryItems.forEach { item ->
+            add(
+                buildJsonObject {
+                    put("url", item.url)
+                    put("caption", item.caption)
+                    put("source", item.source)
+                }
+            )
+        }
+    }.toString().replace("</", "<\\/")
 
     return """
 <!DOCTYPE html>
@@ -332,7 +446,6 @@ fun buildSandboxedWidgetDocument(hydratedFragment: String, isDark: Boolean): Str
 </script>
 <style>
   :root {
-    --aurora-bg: $bg;
     --aurora-text: $textMain;
     --aurora-muted: $textMuted;
     --aurora-border: $borderCol;
@@ -349,13 +462,21 @@ fun buildSandboxedWidgetDocument(hydratedFragment: String, isDark: Boolean): Str
     color: var(--aurora-text);
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 14.5px;
-    line-height: 1.5;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
   }
   #aurora-root {
-    padding: 2px 0;
+    padding: 0;
     width: 100%;
     max-width: 100%;
+  }
+  #aurora-root ul {
+    margin: 6px 0 10px 18px;
+    padding: 0;
+    list-style-type: disc;
+  }
+  #aurora-root li {
+    margin-bottom: 5px;
   }
   img {
     max-width: 100%;
@@ -367,7 +488,7 @@ fun buildSandboxedWidgetDocument(hydratedFragment: String, isDark: Boolean): Str
   img:active {
     transform: scale(0.99);
   }
-  /* ChatGPT-style clean inline 3-photo collage layout */
+  /* ChatGPT-style clean inline left-hero + 2-stacked-right photo collage */
   .chatgpt-photo-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -375,33 +496,34 @@ fun buildSandboxedWidgetDocument(hydratedFragment: String, isDark: Boolean): Str
     border-radius: 16px;
     overflow: hidden;
     margin-bottom: 14px;
-    background: rgba(0,0,0,0.04);
+    background: transparent;
   }
   .chatgpt-hero-img {
     grid-row: span 2;
-    height: 236px;
+    height: 224px;
     width: 100%;
     object-fit: cover;
   }
   .chatgpt-stack-img {
-    height: 115px;
+    height: 109px;
     width: 100%;
     object-fit: cover;
   }
   .chatgpt-stack-badge-wrap {
     position: relative;
-    height: 115px;
+    height: 109px;
     width: 100%;
+    cursor: pointer;
   }
   .chatgpt-stack-badge-wrap img {
-    height: 115px;
+    height: 109px;
     width: 100%;
     object-fit: cover;
   }
   .chatgpt-more-badge {
     position: absolute;
     inset: 0;
-    background: rgba(3, 7, 18, 0.55);
+    background: rgba(3, 7, 18, 0.56);
     backdrop-filter: blur(2px);
     color: #FFFFFF;
     display: flex;
@@ -409,75 +531,88 @@ fun buildSandboxedWidgetDocument(hydratedFragment: String, isDark: Boolean): Str
     justify-content: center;
     font-size: 15px;
     font-weight: 600;
-    border-radius: 0 0 12px 0;
     cursor: pointer;
   }
-  /* Dark mode minimap card */
+  /* Sleek dark mode mini-map card matching ChatGPT places UI */
   .aurora-minimap-card {
+    position: relative;
     border-radius: 16px;
     overflow: hidden;
-    border: 1px solid var(--aurora-border);
-    background: ${if (isDark) "#182036" else "#FFFFFF"};
-    margin-top: 14px;
-    margin-bottom: 8px;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    background: $mapCardBg;
+    margin-top: 12px;
+    margin-bottom: 4px;
+    color: #F8FAFC;
   }
   #aurora-map-container {
-    height: 170px;
+    height: 178px;
     width: 100%;
-    background: #0f172a;
+    background: #0b1120;
     z-index: 1;
   }
-  /* Lightbox overlay */
+  .aurora-minimap-expand {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 400;
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    color: #F8FAFC;
+    font-size: 16px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .aurora-minimap-overlay {
+    padding: 11px 13px;
+    background: rgba(15, 23, 42, 0.94);
+    border-top: 1px solid rgba(148, 163, 184, 0.18);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  /* Fallback DOM Lightbox if native bridge is absent */
   #aurora-lightbox {
     position: fixed;
     inset: 0;
     z-index: 9999;
-    background: rgba(3, 7, 18, 0.92);
-    backdrop-filter: blur(8px);
+    background: rgba(3, 7, 18, 0.94);
     display: none;
     align-items: center;
     justify-content: center;
     padding: 16px;
-    opacity: 0;
-    transition: opacity 0.25s ease;
   }
   #aurora-lightbox.active {
     display: flex;
-    opacity: 1;
   }
   #aurora-lightbox img {
-    max-width: 95vw;
+    max-width: 94vw;
     max-height: 78vh;
-    border-radius: 16px;
-    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
-    cursor: default;
+    border-radius: 14px;
   }
   #aurora-lightbox-caption {
-    position: absolute;
-    bottom: 24px;
-    left: 20px;
-    right: 20px;
+    margin-top: 10px;
     text-align: center;
     color: #F8FAFC;
-    font-size: 15px;
-    font-weight: 500;
-    text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+    font-size: 13px;
   }
   #aurora-lightbox-close {
     position: absolute;
-    top: 20px;
-    right: 20px;
+    top: 16px;
+    right: 16px;
     background: rgba(255,255,255,0.2);
     border: none;
     color: white;
-    width: 40px;
-    height: 40px;
+    width: 38px;
+    height: 38px;
     border-radius: 50%;
     font-size: 20px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     cursor: pointer;
   }
 </style>
@@ -496,49 +631,121 @@ $safeFragment
 </div>
 
 <script>
-  function openLightbox(src, alt) {
+  window.__AURORA_GALLERY_ITEMS__ = $galleryJsonLiteral;
+  var currentPlaceState = { name: 'Selected Place', lat: 0, lng: 0 };
+
+  function openAuroraGallery(index, fallbackSrc, fallbackAlt) {
+    try {
+      var list = Array.isArray(window.__AURORA_GALLERY_ITEMS__) ? window.__AURORA_GALLERY_ITEMS__ : [];
+      if (list.length === 0) {
+        document.querySelectorAll('#aurora-root img').forEach(function(im) {
+          if (im.src) list.push({ url: im.src, caption: im.getAttribute('alt') || '', source: 'Wikimedia Commons' });
+        });
+      }
+      if (window.AuroraWidgetBridge && typeof window.AuroraWidgetBridge.openGallery === 'function') {
+        window.AuroraWidgetBridge.openGallery(JSON.stringify(list), Number(index) || 0);
+        return;
+      }
+    } catch (e) {}
     var lb = document.getElementById('aurora-lightbox');
     var img = document.getElementById('aurora-lightbox-img');
     var cap = document.getElementById('aurora-lightbox-caption');
-    if (!lb || !img) return;
-    img.src = src;
-    cap.innerText = alt || '';
-    lb.classList.add('active');
+    if (lb && img && fallbackSrc) {
+      img.src = fallbackSrc;
+      if (cap) cap.innerText = fallbackAlt || '';
+      lb.classList.add('active');
+    }
+  }
+  function openLightbox(src, alt) {
+    openAuroraGallery(0, src, alt);
   }
   function closeLightbox() {
     var lb = document.getElementById('aurora-lightbox');
     if (lb) lb.classList.remove('active');
   }
 
-  // Initialize Leaflet map if container exists
+  window.expandMap = function(customName, customLat, customLng) {
+    var name = customName || currentPlaceState.name || 'Selected Place';
+    var lat = (typeof customLat === 'number' && Number.isFinite(customLat)) ? customLat : currentPlaceState.lat;
+    var lng = (typeof customLng === 'number' && Number.isFinite(customLng)) ? customLng : currentPlaceState.lng;
+    if (window.AuroraWidgetBridge && typeof window.AuroraWidgetBridge.expandMap === 'function') {
+      window.AuroraWidgetBridge.expandMap(String(name), Number(lat) || 0, Number(lng) || 0);
+    }
+  };
+
   document.addEventListener('DOMContentLoaded', function() {
-    document.querySelectorAll('img').forEach(function(img) {
+    document.querySelectorAll('#aurora-root img').forEach(function(img, i) {
       if (!img.hasAttribute('onclick')) {
-        img.setAttribute('onclick', "openLightbox(this.src, this.getAttribute('alt') || '')");
+        img.setAttribute('onclick', 'openAuroraGallery(' + i + ', this.src, this.getAttribute("alt") || "")');
+      }
+    });
+    document.querySelectorAll('.chatgpt-more-badge').forEach(function(badge) {
+      if (!badge.hasAttribute('onclick')) {
+        badge.setAttribute('onclick', 'openAuroraGallery(2, "", "")');
+      }
+      var extraCount = Math.max(2, (window.__AURORA_GALLERY_ITEMS__ || []).length - 3);
+      if (window.__AURORA_GALLERY_ITEMS__ && window.__AURORA_GALLERY_ITEMS__.length > 3) {
+        badge.textContent = '+' + extraCount + ' photos';
       }
     });
 
     var mapEl = document.getElementById('aurora-map-container');
-    if (mapEl && typeof L !== 'undefined') {
-      var lat = parseFloat(mapEl.getAttribute('data-lat')) || 6.3350;
-      var lng = parseFloat(mapEl.getAttribute('data-lng')) || 5.6037;
+    if (mapEl) {
+      var lat = parseFloat(mapEl.getAttribute('data-lat'));
+      var lng = parseFloat(mapEl.getAttribute('data-lng'));
       var placeName = mapEl.getAttribute('data-place') || 'Location';
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        lat = 6.3350;
+        lng = 5.6037;
+      }
+      currentPlaceState = { name: placeName, lat: lat, lng: lng };
 
-      var map = L.map(mapEl, {
-        zoomControl: false,
-        attributionControl: false
-      }).setView([lat, lng], 14);
+      var card = mapEl.closest('.aurora-minimap-card');
+      if (card) {
+        if (!card.querySelector('.aurora-minimap-expand')) {
+          var btn = document.createElement('button');
+          btn.className = 'aurora-minimap-expand';
+          btn.setAttribute('aria-label', 'Expand map');
+          btn.innerHTML = '&#8599;';
+          btn.onclick = function() { window.expandMap(); };
+          card.appendChild(btn);
+        }
+        card.querySelectorAll('button').forEach(function(b) {
+          if (b.textContent.indexOf('↗') >= 0 || b.classList.contains('aurora-minimap-expand')) {
+            b.onclick = function(ev) { ev.stopPropagation(); window.expandMap(); };
+          }
+        });
+      }
 
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        maxZoom: 19
-      }).addTo(map);
+      if (typeof L !== 'undefined') {
+        var map = L.map(mapEl, {
+          zoomControl: false,
+          attributionControl: false
+        }).setView([lat, lng], 14);
 
-      L.marker([lat, lng]).addTo(map);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+          maxZoom: 19
+        }).addTo(map);
 
-      window.expandMap = function() {
-        var gmapsUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(placeName + ' (' + lat + ',' + lng + ')');
-        window.open(gmapsUrl, '_blank');
-      };
+        var marker = L.marker([lat, lng]).addTo(map);
+
+        // Live Nominatim refinement if data-place is provided
+        if (placeName && placeName !== 'Location') {
+          fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(placeName))
+            .then(function(r) { return r.json(); })
+            .then(function(arr) {
+              if (Array.isArray(arr) && arr.length > 0) {
+                var nLat = parseFloat(arr[0].lat);
+                var nLon = parseFloat(arr[0].lon);
+                if (Number.isFinite(nLat) && Number.isFinite(nLon)) {
+                  currentPlaceState = { name: placeName, lat: nLat, lng: nLon };
+                  map.setView([nLat, nLon], 14);
+                  marker.setLatLng([nLat, nLon]);
+                }
+              }
+            }).catch(function(){});
+        }
+      }
     }
   });
 </script>

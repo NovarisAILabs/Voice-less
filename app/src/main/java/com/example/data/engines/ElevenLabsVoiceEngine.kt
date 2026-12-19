@@ -39,13 +39,15 @@ class ElevenLabsVoiceEngine private constructor(context: Context) {
 
     suspend fun synthesizeStream(
         text: String,
-        voiceIndex: Int
+        voiceIndex: Int,
+        overrideVoiceId: String? = null,
+        stability: Double = 0.50
     ): CloudTtsResult = withContext(Dispatchers.IO) {
         val apiKey = readApiKey() ?: return@withContext CloudTtsResult.Unavailable("Key unset")
         val cleanText = text.trim()
         if (cleanText.isEmpty()) return@withContext CloudTtsResult.Unavailable("Blank text")
 
-        val voiceId = resolveVoiceId(voiceIndex)
+        val voiceId = overrideVoiceId?.takeIf { it.isNotBlank() } ?: resolveVoiceId(voiceIndex)
         var outFile: File? = null
         try {
             val payload = JSONObject().apply {
@@ -54,8 +56,9 @@ class ElevenLabsVoiceEngine private constructor(context: Context) {
                 put(
                     "voice_settings",
                     JSONObject().apply {
-                        put("stability", 0.55)
-                        put("similarity_boost", 0.75)
+                        put("stability", stability.coerceIn(0.2, 0.9))
+                        put("similarity_boost", 0.78)
+                        put("style", 0.35)
                     }
                 )
             }
@@ -113,12 +116,7 @@ class ElevenLabsVoiceEngine private constructor(context: Context) {
     }
 
     companion object {
-        private val VOICE_IDS = listOf(
-            "21m00Tcm4TlvDq8ikWAM", // Voice 1 (Nova)
-            "EXAVITQu4vr4xnSDxMaL", // Voice 2 (Orion)
-            "TxGEqnHWrfWFTfGW9XjX", // Voice 3 (Lyra)
-            "pNInz6obpgDQGcFmaJgB"  // Voice 4 (Atlas)
-        )
+        private val VOICE_IDS = AuroraVoiceProfiles.builtInVoices.map { it.elevenLabsVoiceId }
 
         @Volatile private var instance: ElevenLabsVoiceEngine? = null
 

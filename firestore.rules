@@ -51,6 +51,22 @@ service cloud.firestore {
              data.text is string && data.text.size() >= 1 && data.text.size() <= 400;
     }
 
+    function isValidMcpConnection(data, providerId) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.provider is string && data.provider == providerId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.endpointUrl is string && data.endpointUrl.size() >= 1 && data.endpointUrl.size() <= 300 &&
+             data.hasTokens is bool &&
+             data.skillPack is string && data.skillPack in [
+               'CORE_DOCS', 'CODING_WORKSPACE', 'BLENDER_3D', 'BROWSER_TEST',
+               'GITHUB_VCS', 'CLOUDFLARE_EDGE', 'CLOUD_APPS', 'SLIDES_DECK', 'SPATIAL_DEVICE'
+             ] &&
+             data.loadingMode is string && data.loadingMode in ['ALWAYS_ON', 'ON_DEMAND'] &&
+             data.status is string && data.status in ['IDLE', 'TESTING', 'CONNECTED', 'ERROR'] &&
+             (!('clientInfoJson' in data) || (data.clientInfoJson is string && data.clientInfoJson.size() <= 4096)) &&
+             (!('expiresAtMillis' in data) || (data.expiresAtMillis is int && data.expiresAtMillis >= 0));
+    }
+
     match /users/{userId}/conversations/{conversationId} {
       allow list: if isOwner(userId);
       allow get, delete: if isOwner(userId) && isValidId(conversationId);
@@ -118,6 +134,48 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt']);
+    }
+
+    match /users/{userId}/mcpConnections/{provider} {
+      allow list: if isOwner(userId);
+      allow get, delete: if isOwner(userId) && isValidId(provider);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(provider) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'provider', 'displayName', 'endpointUrl',
+                         'hasTokens', 'skillPack', 'loadingMode', 'status',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'provider', 'displayName', 'endpointUrl',
+                         'clientInfoJson', 'hasTokens', 'expiresAtMillis',
+                         'skillPack', 'loadingMode', 'status',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidMcpConnection(incoming(), provider);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(provider) &&
+                       isValidMcpConnection(incoming(), provider) &&
+                       incoming().userId == existing().userId &&
+                       incoming().provider == existing().provider &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().keys().hasOnly([
+                         'userId', 'provider', 'displayName', 'endpointUrl',
+                         'clientInfoJson', 'hasTokens', 'expiresAtMillis',
+                         'skillPack', 'loadingMode', 'status',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'endpointUrl', 'clientInfoJson',
+                         'hasTokens', 'expiresAtMillis', 'skillPack',
+                         'loadingMode', 'status', 'updatedAt'
+                       ]);
     }
   }
 }

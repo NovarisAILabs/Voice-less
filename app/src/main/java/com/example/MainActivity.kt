@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private var pendingHandoffPrompt by mutableStateOf<String?>(null)
+    private var pendingMcpOAuthCallbackUri by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -200,6 +202,13 @@ class MainActivity : ComponentActivity() {
                                 viewModel.sendPrompt(prompt)
                             }
                         }
+                        val oauthCallbackUri = pendingMcpOAuthCallbackUri
+                        LaunchedEffect(vmKey, oauthCallbackUri) {
+                            if (!oauthCallbackUri.isNullOrBlank()) {
+                                pendingMcpOAuthCallbackUri = null
+                                viewModel.handleMcpOAuthCallback(oauthCallbackUri)
+                            }
+                        }
                         AuroraApp(
                             viewModel = viewModel,
                             userDisplayName = if (user != null) {
@@ -225,6 +234,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun extractHandoffPrompt(intent: Intent?) {
+        val dataUri = intent?.data
+        if (dataUri != null &&
+            dataUri.scheme.equals("aurora", ignoreCase = true) &&
+            dataUri.host.equals("mcp-oauth", ignoreCase = true)
+        ) {
+            pendingMcpOAuthCallbackUri = dataUri.toString()
+            intent.data = null
+        }
         val handoffPrompt = intent?.getStringExtra(EXTRA_HANDOFF_PROMPT)?.trim().orEmpty()
         if (handoffPrompt.isNotEmpty()) {
             intent?.removeExtra(EXTRA_HANDOFF_PROMPT)
@@ -257,6 +274,23 @@ fun AuroraApp(
     val audioLevel by viewModel.voiceEngine.audioLevel.collectAsStateWithLifecycle()
     val liveTranscript by viewModel.voiceEngine.liveTranscript.collectAsStateWithLifecycle()
     val kokoroStatus by viewModel.kokoroVoiceStatus.collectAsStateWithLifecycle()
+    val clonedVoices by viewModel.clonedVoices.collectAsStateWithLifecycle()
+    val voiceCloneRecorderState by viewModel.voiceCloneRecorderState.collectAsStateWithLifecycle()
+    val pendingOAuthUrl by viewModel.pendingMcpOAuthLaunchUrl.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pendingOAuthUrl) {
+        val targetUrl = pendingOAuthUrl
+        if (!targetUrl.isNullOrBlank()) {
+            viewModel.consumePendingMcpOAuthLaunchUrl()
+            val parsed = runCatching { Uri.parse(targetUrl) }.getOrNull()
+            if (parsed != null && (parsed.scheme == "https" || parsed.scheme == "http")) {
+                val browserIntent = Intent(Intent.ACTION_VIEW, parsed).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { context.startActivity(browserIntent) }
+            }
+        }
+    }
 
     val allProviders = listOf(
         com.example.domain.model.AiProviderSpec("auto", "Auto-Route", "Adaptive Router", "Smart routing across Google Gemini, live cards & device tools", true)
@@ -361,6 +395,12 @@ fun AuroraApp(
                                     orbState = orbState,
                                     liveVoiceTranscript = liveTranscript,
                                     liveVoiceModeEnabled = uiState.liveVoiceModeEnabled,
+                                    replyFontFamilyKey = settings.replyFontFamily,
+                                    replyTextSizeSp = settings.replyTextSizeSp,
+                                    replyTextColorKey = settings.replyTextColorKey,
+                                    onSetReplyFontFamily = viewModel::setReplyFontFamily,
+                                    onSetReplyTextSizeSp = viewModel::setReplyTextSizeSp,
+                                    onSetReplyTextColorKey = viewModel::setReplyTextColorKey,
                                     deviceTelemetry = telemetry,
                                     activeArtifact = uiState.activeArtifact,
                                     isDrawerOpen = uiState.isDrawerOpen,
@@ -395,7 +435,9 @@ fun AuroraApp(
                                     onExecuteDeviceAction = { cmd, param ->
                                         viewModel.executeDeviceCommand(cmd, param, speakResult = true)
                                     },
-                                    onRefreshLiveCards = { msgId -> viewModel.refreshChatLiveCards(msgId) }
+                                    onRefreshLiveCards = { msgId -> viewModel.refreshChatLiveCards(msgId) },
+                                    slidesExportStatus = viewModel.slidesExportStatus.collectAsStateWithLifecycle().value,
+                                    onExportSlides = viewModel::exportSlidesDeck
                                 )
                             }
 
@@ -413,10 +455,17 @@ fun AuroraApp(
 
                             WorkspaceView.PLUGINS -> {
                                 val mcpServers by viewModel.mcpServers.collectAsStateWithLifecycle()
+                                val workspaceFiles by viewModel.workspaceFiles.collectAsStateWithLifecycle()
+                                val mcpActionStatus by viewModel.mcpActionStatus.collectAsStateWithLifecycle()
+                                val manualAuthPrompt by viewModel.manualMcpAuthPrompt.collectAsStateWithLifecycle()
                                 PluginsScreen(
                                     plugins = plugins,
                                     mcpServers = mcpServers,
                                     builtInTools = viewModel.builtInMcpTools,
+                                    essentialPresets = viewModel.essentialMcpPresets,
+                                    workspaceFiles = workspaceFiles,
+                                    mcpActionStatus = mcpActionStatus,
+                                    manualAuthPrompt = manualAuthPrompt,
                                     searchQuery = uiState.pluginsSearchQuery,
                                     activeCategory = uiState.activePluginCategory,
                                     showMcpDialog = uiState.showMcpDialog,
@@ -426,6 +475,15 @@ fun AuroraApp(
                                     onOpenMcpDialog = { viewModel.setMcpDialogVisible(true) },
                                     onCloseMcpDialog = { viewModel.setMcpDialogVisible(false) },
                                     onAddCustomMcp = viewModel::addCustomMcp,
+                                    onConnectPreset = viewModel::connectMcpPreset,
+                                    onImportMcpJson = viewModel::importMcpServersJson,
+                                    onExportMcpJson = viewModel::getExportedMcpServersJson,
+                                    onSetMcpLoadingMode = viewModel::setMcpLoadingMode,
+                                    onOpenWorkspacePreview = viewModel::openWorkspacePreview,
+                                    onClearWorkspace = viewModel::clearWorkspace,
+                                    onDismissMcpStatus = viewModel::clearMcpActionStatus,
+                                    onSubmitManualAuthToken = viewModel::submitManualMcpAuthToken,
+                                    onDismissManualAuthPrompt = viewModel::dismissManualMcpAuthPrompt,
                                     onTestMcpServer = viewModel::testMcpServer,
                                     onToggleMcpServer = viewModel::toggleMcpServer,
                                     onRemoveMcpServer = viewModel::removeMcpServer,
@@ -478,7 +536,18 @@ fun AuroraApp(
                                     kokoroStatus = kokoroStatus,
                                     onDownloadKokoroVoice = viewModel::prepareKokoroVoice,
                                     onRemoveKokoroVoice = viewModel::removeKokoroVoice,
-                                    onTestNeuralVoice = viewModel::testKokoroVoice
+                                    onTestNeuralVoice = viewModel::testKokoroVoice,
+                                    onSetReplyFontFamily = viewModel::setReplyFontFamily,
+                                    onSetReplyTextSizeSp = viewModel::setReplyTextSizeSp,
+                                    onSetReplyTextColorKey = viewModel::setReplyTextColorKey,
+                                    onSetEmojisEnabled = viewModel::setEmojisEnabled,
+                                    clonedVoices = clonedVoices,
+                                    voiceCloneRecorderState = voiceCloneRecorderState,
+                                    onStartVoiceCloneRecording = viewModel::startVoiceCloneRecording,
+                                    onStopVoiceCloneRecordingAndSave = { name -> viewModel.stopVoiceCloneRecordingAndSave(name) },
+                                    onCancelVoiceCloneRecording = viewModel::cancelVoiceCloneRecording,
+                                    onDeleteClonedVoice = viewModel::deleteClonedVoice,
+                                    onPreviewClonedVoice = viewModel::previewClonedVoiceSample
                                 )
                             }
                         }

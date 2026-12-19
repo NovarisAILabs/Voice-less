@@ -136,6 +136,75 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "McpConnection": {
+      "title": "McpConnection",
+      "description": "Per-user remote MCP OAuth connector record and dynamic client registration metadata (raw bearer/refresh tokens stay encrypted locally via Android Keystore).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "provider": {
+          "type": "string",
+          "description": "Stable provider/server identifier (1-128 chars, alphanumeric/underscore/hyphen)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the MCP service (e.g., Notion, Linear, Cloudflare)."
+        },
+        "endpointUrl": {
+          "type": "string",
+          "description": "Official hosted or bridge Streamable HTTP MCP endpoint URL."
+        },
+        "clientInfoJson": {
+          "type": "string",
+          "description": "Optional serialized RFC 7591 dynamic client registration metadata (non-secret)."
+        },
+        "hasTokens": {
+          "type": "boolean",
+          "description": "Whether encrypted OAuth/access credentials are stored for this connector on-device."
+        },
+        "expiresAtMillis": {
+          "type": "integer",
+          "description": "Optional access token expiration epoch timestamp in milliseconds."
+        },
+        "skillPack": {
+          "type": "string",
+          "description": "AgentSkillPack enum name used for dynamic tool routing."
+        },
+        "loadingMode": {
+          "type": "string",
+          "description": "McpLoadingMode enum name (ALWAYS_ON or ON_DEMAND)."
+        },
+        "status": {
+          "type": "string",
+          "description": "McpConnectionState enum name (IDLE, TESTING, CONNECTED, ERROR)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "provider",
+        "displayName",
+        "endpointUrl",
+        "hasTokens",
+        "skillPack",
+        "loadingMode",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -156,6 +225,12 @@
         "$ref": "#/entities/Memory"
       },
       "description": "User-scoped saved workspace memories."
+    },
+    "/users/{userId}/mcpConnections/{provider}": {
+      "schema": {
+        "$ref": "#/entities/McpConnection"
+      },
+      "description": "User-scoped remote MCP OAuth connection metadata and dynamic client registrations."
     }
   }
 }

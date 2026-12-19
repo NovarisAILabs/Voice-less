@@ -36,6 +36,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalAuroraColors
 import com.example.ui.theme.MonoTextStyle
 import com.example.ui.theme.RedHatMonoFontFamily
@@ -65,11 +67,15 @@ fun MarkdownRichText(
     markdown: String,
     modifier: Modifier = Modifier,
     textColor: Color = MaterialTheme.colorScheme.onSurface,
+    fontFamily: FontFamily = InstrumentSansFontFamily,
+    baseFontSizeSp: Float = 15.5f,
     isStreaming: Boolean = false
 ) {
     val ext = LocalAuroraColors.current
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBg = if (ext.isDark) Color(0xFF1F2437) else ext.surfaceHigh
+    val bodySp = baseFontSizeSp.coerceIn(13f, 24f)
+    val lineHeightSp = (bodySp * 1.48f)
 
     val sanitized = remember(markdown, isStreaming) {
         sanitizeMarkdownForDisplay(markdown, isStreaming)
@@ -97,12 +103,16 @@ fun MarkdownRichText(
                         text = annotated,
                         style = when (block.level) {
                             1 -> MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = fontFamily,
                                 fontWeight = FontWeight.SemiBold,
-                                lineHeight = 26.sp
+                                fontSize = (bodySp + 4.5f).sp,
+                                lineHeight = ((bodySp + 4.5f) * 1.32f).sp
                             )
                             else -> MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = fontFamily,
                                 fontWeight = FontWeight.SemiBold,
-                                lineHeight = 24.sp
+                                fontSize = (bodySp + 2f).sp,
+                                lineHeight = ((bodySp + 2f) * 1.35f).sp
                             )
                         },
                         color = textColor
@@ -116,8 +126,9 @@ fun MarkdownRichText(
                     Text(
                         text = annotated,
                         style = MaterialTheme.typography.bodyLarge.copy(
-                            fontSize = 15.5.sp,
-                            lineHeight = 23.sp
+                            fontFamily = fontFamily,
+                            fontSize = bodySp.sp,
+                            lineHeight = lineHeightSp.sp
                         ),
                         color = textColor
                     )
@@ -135,8 +146,9 @@ fun MarkdownRichText(
                         Text(
                             text = block.marker,
                             style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = 15.5.sp,
-                                lineHeight = 23.sp,
+                                fontFamily = fontFamily,
+                                fontSize = bodySp.sp,
+                                lineHeight = lineHeightSp.sp,
                                 fontWeight = FontWeight.Medium
                             ),
                             color = MaterialTheme.colorScheme.primary
@@ -144,8 +156,9 @@ fun MarkdownRichText(
                         Text(
                             text = annotated,
                             style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = 15.5.sp,
-                                lineHeight = 23.sp
+                                fontFamily = fontFamily,
+                                fontSize = bodySp.sp,
+                                lineHeight = lineHeightSp.sp
                             ),
                             color = textColor,
                             modifier = Modifier.weight(1f)

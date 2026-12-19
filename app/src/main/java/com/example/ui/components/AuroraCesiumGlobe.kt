@@ -14,7 +14,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,11 +24,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +42,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
@@ -52,6 +57,7 @@ import com.example.BuildConfig
 import com.example.domain.model.MapPoint
 import com.example.domain.model.SpatialMapData
 import com.example.domain.navigation.RouteCoordinate
+import com.example.ui.theme.AuroraColors
 import com.example.ui.theme.MonoTextStyle
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -110,9 +116,9 @@ internal fun resolveCesiumIonToken(): String =
         .orEmpty()
 
 /**
- * CesiumJS 3D Earth viewport for spatial route views and full Map Studio.
- * Uses Cesium ion satellite imagery, World Terrain and OSM 3D Buildings when configured;
- * retains OpenStreetMap cartography on a WGS84 ellipsoid when no ion token is present.
+ * Integrated 3D Earth viewport for spatial route views and full Map Studio.
+ * Runs Living Earth (NASA Blue & Black Marble WebGL shader with dynamic clouds & city lights)
+ * seamlessly alongside CesiumJS World Terrain / OSM 3D Buildings via a one-tap switch.
  */
 @Composable
 fun AuroraCesiumGlobeView(
@@ -144,21 +150,59 @@ fun AuroraCesiumGlobeView(
         }
     }
 
-    AuroraCesiumCoreView(
-        markers = markers,
-        routeCoords = routeCoords,
-        cameraTarget = cameraTarget,
-        flyAltitudeMeters = 18_000.0,
-        frameRouteBounds = cameraTarget == null,
-        liveLocation = liveLocation,
-        compactControls = compactControls,
-        autoRotate = autoRotate,
-        modifier = modifier
-    )
+    var useCesiumTerrain by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        if (useCesiumTerrain) {
+            AuroraCesiumCoreView(
+                markers = markers,
+                routeCoords = routeCoords,
+                cameraTarget = cameraTarget,
+                flyAltitudeMeters = 18_000.0,
+                frameRouteBounds = cameraTarget == null,
+                liveLocation = liveLocation,
+                compactControls = compactControls,
+                autoRotate = autoRotate,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            val focusPoint = cameraTarget ?: mapData.origin
+            AuroraLivingEarthView(
+                markers = markers,
+                routeCoords = routeCoords,
+                cameraTarget = focusPoint,
+                liveLocation = liveLocation,
+                autoRotate = autoRotate,
+                compactControls = compactControls,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        Surface(
+            shape = CircleShape,
+            color = Color(0xCC020617),
+            border = BorderStroke(1.dp, AuroraColors.OrbCyan.copy(alpha = 0.5f)),
+            modifier = Modifier
+                .align(if (useCesiumTerrain) Alignment.BottomEnd else Alignment.TopEnd)
+                .padding(8.dp)
+                .minimumInteractiveComponentSize()
+                .clip(CircleShape)
+                .testTag("toggle_earth_engine_button")
+                .clickable { useCesiumTerrain = !useCesiumTerrain }
+        ) {
+            Text(
+                text = if (useCesiumTerrain) "Living Earth" else "Cesium 3D",
+                style = MonoTextStyle.copy(fontSize = 9.5.sp),
+                color = Color.White,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+        }
+    }
 }
 
 /**
- * CesiumJS 3D Earth viewport for chat location previews, Live Cards, and city/globe fly-to views.
+ * Integrated 3D Earth viewport for chat location previews, Live Cards, and city/globe fly-to views.
+ * Uses Living Earth WebGL globe by default while keeping CesiumJS 3D one tap away.
  */
 @Composable
 fun AuroraCesiumEarthView(
@@ -202,17 +246,53 @@ fun AuroraCesiumEarthView(
         MapPoint(primaryName, latDeg, lonDeg)
     }
 
-    AuroraCesiumCoreView(
-        markers = markers,
-        routeCoords = routeCoords,
-        cameraTarget = target,
-        flyAltitudeMeters = altitudeMeters,
-        frameRouteBounds = routeArc != null && flyZoom <= 2.2f,
-        liveLocation = null,
-        compactControls = compactControls,
-        autoRotate = autoRotate,
-        modifier = modifier
-    )
+    var useCesiumTerrain by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        if (useCesiumTerrain) {
+            AuroraCesiumCoreView(
+                markers = markers,
+                routeCoords = routeCoords,
+                cameraTarget = target,
+                flyAltitudeMeters = altitudeMeters,
+                frameRouteBounds = routeArc != null && flyZoom <= 2.2f,
+                liveLocation = null,
+                compactControls = compactControls,
+                autoRotate = autoRotate,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            AuroraLivingEarthView(
+                markers = markers,
+                routeCoords = routeCoords,
+                cameraTarget = target,
+                liveLocation = null,
+                autoRotate = autoRotate,
+                compactControls = compactControls,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        Surface(
+            shape = CircleShape,
+            color = Color(0xCC020617),
+            border = BorderStroke(1.dp, AuroraColors.OrbCyan.copy(alpha = 0.5f)),
+            modifier = Modifier
+                .align(if (useCesiumTerrain) Alignment.BottomEnd else Alignment.TopEnd)
+                .padding(8.dp)
+                .minimumInteractiveComponentSize()
+                .clip(CircleShape)
+                .testTag("toggle_earth_engine_button")
+                .clickable { useCesiumTerrain = !useCesiumTerrain }
+        ) {
+            Text(
+                text = if (useCesiumTerrain) "Living Earth" else "Cesium 3D",
+                style = MonoTextStyle.copy(fontSize = 9.5.sp),
+                color = Color.White,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+        }
+    }
 }
 
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")

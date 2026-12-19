@@ -171,3 +171,87 @@ test("Plugin create with optional endpointUrl and toggle update succeed; invalid
     })
   );
 });
+
+test("MCP connections: owner CRUD works; cross-user, unauth, plaintext tokens, and invalid enums fail", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  const validPayload = {
+    userId: ALICE_UID,
+    provider: "preset_notion",
+    displayName: "Notion",
+    endpointUrl: "https://mcp.notion.com/mcp",
+    clientInfoJson: JSON.stringify({ client_id: "dcr_123", redirect_uris: ["aurora://mcp-oauth/callback"] }),
+    hasTokens: true,
+    expiresAtMillis: Date.now() + 3600000,
+    skillPack: "CLOUD_APPS",
+    loadingMode: "ON_DEMAND",
+    status: "CONNECTED",
+    createdAt: created,
+    updatedAt: created,
+  };
+
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/mcpConnections`).get());
+  await assertFails(unauthDb.doc(`users/${ALICE_UID}/mcpConnections/preset_notion`).set(validPayload));
+
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/mcpConnections/preset_notion`).set(validPayload)
+  );
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/mcpConnections`).get());
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/mcpConnections/preset_notion`).update({
+      loadingMode: "ALWAYS_ON",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Cross-user isolation
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/mcpConnections`).get());
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/mcpConnections/preset_notion`).get());
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/mcpConnections/preset_notion`).delete());
+
+  // Reject storing raw access tokens or unexpected keys in Firestore
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/mcpConnections/preset_linear`).set({
+      ...validPayload,
+      provider: "preset_linear",
+      displayName: "Linear",
+      endpointUrl: "https://mcp.linear.app/mcp",
+      accessToken: "lin_oauth_should_be_rejected",
+    })
+  );
+
+  // Reject provider ID mismatch and invalid enum values
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/mcpConnections/preset_vercel`).set({
+      ...validPayload,
+      provider: "wrong_id",
+      displayName: "Vercel",
+      endpointUrl: "https://mcp.vercel.com/mcp",
+    })
+  );
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/mcpConnections/preset_supabase`).set({
+      ...validPayload,
+      provider: "preset_supabase",
+      displayName: "Supabase",
+      endpointUrl: "https://mcp.supabase.com/mcp",
+      loadingMode: "INVALID_MODE",
+    })
+  );
+
+  // Reject immutable createdAt / provider mutation
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/mcpConnections/preset_notion`).update({
+      createdAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Owner can delete
+  await assertSucceeds(
+    aliceDb.doc(`users/${ALICE_UID}/mcpConnections/preset_notion`).delete()
+  );
+});

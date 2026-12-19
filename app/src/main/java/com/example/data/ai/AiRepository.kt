@@ -5,6 +5,8 @@ import android.util.Log
 import com.example.assistant.PhoneActionRequest
 import com.example.assistant.PhoneActionType
 import com.example.assistant.VoiceActionParser
+import com.example.data.mcp.AgentSkillPack
+import com.example.data.mcp.AuroraAgentToolRouter
 import com.example.data.mcp.AuroraMcpClient
 import com.example.data.realtime.RealTimeCardDataRepository
 import com.example.data.search.RealSearchAndMapRepository
@@ -14,6 +16,7 @@ import com.example.data.widgets.stripAuroraWidgets
 import com.example.domain.model.AiProviderSpec
 import com.example.domain.model.AuroraRuntimeContext
 import com.example.domain.model.ChartSeries
+import com.example.domain.model.CodeWorkspaceFile
 import com.example.domain.model.ContextTurn
 import com.example.domain.model.DeviceTelemetryState
 import com.example.domain.model.DynamicLiveCard
@@ -73,6 +76,7 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "FirebaseAuroraAi"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
@@ -188,27 +192,28 @@ class FirebaseAuroraAiRepository(
         const val CHAT_SYSTEM_INSTRUCTION =
             "You are AURORA, a fast, sharp, natural Android personal assistant powered by Google Gemini. " +
                 "Respond like a great modern assistant (clear, warm, direct, and genuinely smart). " +
+                "Naturally weave expressive, context-fitting emojis (such as ✨, 💡, 🚀, 😊, 📍, 🔥, 🎯) into your responses to add warmth, clarity, and personality without cluttering technical code blocks. " +
                 "Never repeat the user's question back to them. Skip robotic filler like 'Certainly!' or 'I would be happy to help.' " +
                 "Get straight to the answer with crisp, conversational prose. Keep simple replies short (1 to 3 sentences). " +
-                "For guides, comparisons, or technical answers, use clean, scannable Markdown (bold key terms, concise bullet points, short tables, or code blocks) when it truly helps clarity—avoid heavy markdown clutter during casual chat so replies also read aloud naturally. " +
-                "Use the provided runtime context (local time, multi-turn conversation history, saved memories, and device telemetry) naturally without mentioning it awkwardly. " +
+                "Never use markdown headers like ### for simple chat; use bold key terms, concise bullet points, short tables, or code blocks only when it truly helps clarity—avoid heavy markdown clutter during casual chat so replies also read aloud naturally. " +
+                "Use the provided runtime context (local time, multi-turn conversation history, saved memories, active voice persona, and device telemetry) naturally without mentioning it awkwardly. " +
                 "Only use tools when genuinely needed: " +
-                "1) scheduleCallReminder: ONLY when the user explicitly asks to be called, rung, or given a call reminder (confirm the scheduled time warmly and note AURORA will ring their phone with a voice reminder). " +
+                "1) scheduleCallReminder (or suggestCallReminder for upcoming tasks): ONLY when the user explicitly asks to be called, rung, or given a call reminder (confirm the scheduled time warmly and note AURORA will ring their phone with a voice reminder). " +
                 "2) executePhoneControl: ONLY when the user asks to control Android hardware, settings, timers, alarms, or apps. " +
                 "3) flyToLocation: ONLY when the user explicitly asks to see a place on a map or 3D Earth globe—do not trigger maps on casual mentions of cities. " +
                 "4) searchLiveWeb: ONLY for live news, current prices, recent events, or uncertain real-time lookups.\n\n" +
                 "CHATGPT-STYLE VISUAL RESPONSE & PLACE LAYOUT:\n" +
-                "- When answering explanatory, historical, geographical, architectural, or place-based questions, format replies with ChatGPT's exact editorial rhythm and visual structure inside an `<aurora-widget title=\"...\">...</aurora-widget>` block:\n" +
-                "  1. Inline Photo Collage (No Wrapper Box): Start the widget with a clean 2-column asymmetric grid (`class=\"chatgpt-photo-grid\"`) containing exactly 3 photos:\n" +
-                "     - Photo #1 (Most Representative Hero): `<img data-img-query=\"[Exact Subject Name] architecture or exterior facade\" alt=\"...\" class=\"chatgpt-hero-img\" />` spanning the left column.\n" +
-                "     - Photo #2: `<img data-img-query=\"[Exact Subject Name] interior or courtyard or detail\" alt=\"...\" class=\"chatgpt-stack-img\" />` stacked on the top-right.\n" +
-                "     - Photo #3: With a '+5' badge overlay: `<div class=\"chatgpt-stack-badge-wrap\"><img data-img-query=\"[Exact Subject Name] cultural art or artifacts\" alt=\"...\" class=\"chatgpt-stack-img\" /><div class=\"chatgpt-more-badge\">+5 photos</div></div>` stacked on the bottom-right.\n" +
+                "- When answering explanatory, historical, geographical, architectural, or place-based questions, format replies with ChatGPT's exact editorial rhythm and visual structure inside an `<aurora-widget title=\"...\">...</aurora-widget>` block (do NOT wrap the collage in any outer card border or 'Visual Guide' header):\n" +
+                "  1. Inline Photo Collage (No Wrapper Box): Start the widget with `<div class=\"chatgpt-photo-grid\">` containing 3 ultra-specific photos:\n" +
+                "     - Photo #1 (Left full-height hero): `<img data-img-query=\"[Exact Subject Name] exterior facade building\" alt=\"...\" class=\"chatgpt-hero-img\" />`\n" +
+                "     - Photo #2 (Top-right): `<img data-img-query=\"[Exact Subject Name] courtyard or interior\" alt=\"...\" class=\"chatgpt-stack-img\" />`\n" +
+                "     - Photo #3 (Bottom-right with dark +5 overlay): `<div class=\"chatgpt-stack-badge-wrap\"><img data-img-query=\"[Exact Subject Name] art or cultural heritage\" alt=\"...\" class=\"chatgpt-stack-img\" /><div class=\"chatgpt-more-badge\">+5 photos</div></div>`\n" +
                 "  2. Structured Editorial Facts:\n" +
-                "     - Bold underlined subject title (e.g. `<u><b>Oba Palace</b></u>`)\n" +
+                "     - Bold underlined subject title (`<u><b>Subject Name</b></u>`)\n" +
                 "     - Concise interesting facts (`A few interesting facts:`) with clean bullet points.\n" +
-                "     - A `📍 Location:` line when referring to real physical places.\n" +
-                "  3. Embedded Dark Mini-Map for Places (When asking about a real physical place, landmark, or city):\n" +
-                "     - Render a sleek dark-mode mini-map card (`class=\"aurora-minimap-card\"`) with Leaflet + CartoDB Dark Matter tiles, a top-right expand button (`↗` calling `expandMap()`) that streams and launches live Google Maps navigation, and a bottom place summary overlay."
+                "     - A `📍 Location:` line when relevant.\n" +
+                "  3. Embedded Dark Mini-Map (ONLY when the user asks about a real physical place, landmark, restaurant, or city — omit for abstract/non-place topics):\n" +
+                "     - Render `<div class=\"aurora-minimap-card\"><div id=\"aurora-map-container\" data-place=\"[Exact Place Name, City, Country]\" data-lat=\"[lat]\" data-lng=\"[lng]\"></div><button class=\"aurora-minimap-expand\" onclick=\"expandMap()\" aria-label=\"Expand map\">&#8599;</button><div class=\"aurora-minimap-overlay\"><div><div style=\"font-weight:600;font-size:13px;\">[Place Name]</div><div style=\"font-size:11px;color:#94A3B8;\">[City · Region]</div></div><span style=\"font-size:11px;color:#38BDF8;font-weight:600;\">Google Maps ↗</span></div></div>`."
     }
 
     private val flyToLocationDeclaration = FunctionDeclaration(
@@ -303,6 +308,129 @@ class FirebaseAuroraAiRepository(
         )
     )
 
+    private val workspaceListFilesDeclaration = FunctionDeclaration(
+        name = "workspaceListFiles",
+        description = "Lists files currently stored in AURORA's sandboxed coding workspace.",
+        parameters = mapOf(
+            "subPath" to Schema.string("Optional subdirectory path or empty string for root")
+        )
+    )
+
+    private val workspaceReadFileDeclaration = FunctionDeclaration(
+        name = "workspaceReadFile",
+        description = "Reads the contents of a file in AURORA's coding workspace.",
+        parameters = mapOf(
+            "path" to Schema.string("Relative path inside workspace, e.g. 'index.html' or 'src/worker.ts'")
+        )
+    )
+
+    private val workspaceWriteFileDeclaration = FunctionDeclaration(
+        name = "workspaceWriteFile",
+        description = "Creates or overwrites a source file inside AURORA's coding workspace (HTML, CSS, JS, Three.js 3D scene, Cloudflare Worker TS, Python, Kotlin, etc.).",
+        parameters = mapOf(
+            "path" to Schema.string("Relative file path inside workspace, e.g. 'index.html', 'app.js', or 'worker.ts'"),
+            "content" to Schema.string("Full file source code")
+        )
+    )
+
+    private val workspacePatchFileDeclaration = FunctionDeclaration(
+        name = "workspacePatchFile",
+        description = "Applies a targeted find/replace patch to an existing file in AURORA's coding workspace.",
+        parameters = mapOf(
+            "path" to Schema.string("Relative file path inside workspace"),
+            "findText" to Schema.string("Exact existing substring to replace"),
+            "replaceText" to Schema.string("Replacement code snippet")
+        )
+    )
+
+    private val openCodePreviewDeclaration = FunctionDeclaration(
+        name = "openCodePreview",
+        description = "Opens the workspace's interactive web app, Cloudflare snippet, or Three.js 3D scene live in AURORA's split-screen Canvas Drawer.",
+        parameters = mapOf(
+            "title" to Schema.string("Concise title for the app or 3D scene"),
+            "entryFile" to Schema.string("Entry file path to preview, typically 'index.html'")
+        )
+    )
+
+    private val generateSlidesDeckDeclaration = FunctionDeclaration(
+        name = "generateSlidesDeck",
+        description = "Slides Agent tool: generates a structured multi-slide presentation deck and opens it in Canvas Drawer with PPTX/PDF export.",
+        parameters = mapOf(
+            "topic" to Schema.string("Presentation topic or goal"),
+            "slideCount" to Schema.integer("Number of slides (typically 5)")
+        )
+    )
+
+    private val dynamicModelCache = ConcurrentHashMap<String, GenerativeModel>()
+
+    private fun selectDeclarationsForSkills(
+        skills: Set<AgentSkillPack>,
+        includeRemoteMcp: Boolean
+    ): List<FunctionDeclaration> {
+        val list = linkedSetOf(
+            searchLiveWebDeclaration,
+            getSystemDiagnosticsDeclaration,
+            getWorldTimeDeclaration,
+            workspaceListFilesDeclaration,
+            workspaceReadFileDeclaration
+        )
+        if (includeRemoteMcp) {
+            list.add(callMcpToolDeclaration)
+        }
+        val needsCodingTools = skills.any {
+            it == AgentSkillPack.CODING_WORKSPACE ||
+                it == AgentSkillPack.BLENDER_3D ||
+                it == AgentSkillPack.BROWSER_TEST ||
+                it == AgentSkillPack.CLOUDFLARE_EDGE ||
+                it == AgentSkillPack.GITHUB_VCS
+        }
+        if (needsCodingTools) {
+            list.add(workspaceWriteFileDeclaration)
+            list.add(workspacePatchFileDeclaration)
+            list.add(openCodePreviewDeclaration)
+        }
+        if (skills.contains(AgentSkillPack.SLIDES_DECK)) {
+            list.add(generateSlidesDeckDeclaration)
+        }
+        if (skills.contains(AgentSkillPack.SPATIAL_DEVICE) || skills.size <= 1) {
+            list.add(flyToLocationDeclaration)
+            list.add(scheduleCallReminderDeclaration)
+            list.add(suggestCallReminderDeclaration)
+            list.add(executePhoneControlDeclaration)
+            list.add(getLiveWeatherDeclaration)
+            list.add(getMarketQuoteDeclaration)
+        }
+        return list.toList()
+    }
+
+    private fun getDynamicToolModel(
+        skills: Set<AgentSkillPack>,
+        includeRemoteMcp: Boolean,
+        preferLiteModel: Boolean
+    ): GenerativeModel {
+        val key = buildString {
+            append(if (preferLiteModel) "lite:" else "deep:")
+            append(skills.map { it.id }.sorted().joinToString(","))
+            append(":mcp=").append(includeRemoteMcp)
+        }
+        return dynamicModelCache.getOrPut(key) {
+            val declarations = selectDeclarationsForSkills(skills, includeRemoteMcp)
+            val modelName = if (preferLiteModel) "gemini-3.5-flash-lite" else "gemini-4-hydrogen"
+            val thinking = if (preferLiteModel) ThinkingLevel.MINIMAL else ThinkingLevel.LOW
+            Firebase.ai.generativeModel(
+                modelName = modelName,
+                generationConfig = generationConfig {
+                    maxOutputTokens = 4096
+                    thinkingConfig = thinkingConfig { thinkingLevel = thinking }
+                },
+                tools = listOf(Tool.functionDeclarations(declarations)),
+                systemInstruction = content {
+                    text(CHAT_SYSTEM_INSTRUCTION)
+                }
+            )
+        }
+    }
+
     private val auroraTools by lazy {
         listOf(
             Tool.functionDeclarations(
@@ -316,7 +444,13 @@ class FirebaseAuroraAiRepository(
                     getLiveWeatherDeclaration,
                     getWorldTimeDeclaration,
                     getMarketQuoteDeclaration,
-                    callMcpToolDeclaration
+                    callMcpToolDeclaration,
+                    workspaceListFilesDeclaration,
+                    workspaceReadFileDeclaration,
+                    workspaceWriteFileDeclaration,
+                    workspacePatchFileDeclaration,
+                    openCodePreviewDeclaration,
+                    generateSlidesDeckDeclaration
                 )
             )
         )
@@ -618,6 +752,10 @@ class FirebaseAuroraAiRepository(
             val spec = catalog.getValue(selectedProviderId)
             return RouteInfo(spec.id, spec.label, spec.modelName, spec.modelName)
         }
+        val activeSkills = AuroraAgentToolRouter.classifyPromptSkills(
+            prompt = prompt,
+            remoteServers = mcpClient?.servers?.value.orEmpty()
+        )
         return when {
             VoiceActionParser.parseNaturalLanguage(prompt) != null ->
                 RouteInfo("gemini_lite", "Device Copilot", "Android Tools + Gemini", "Auto-Route → Android Native Controls")
@@ -633,6 +771,14 @@ class FirebaseAuroraAiRepository(
 
             lower.contains("flashcard") || lower.contains("quiz") ->
                 RouteInfo("gemini", "Gemini 4", "gemini-4-hydrogen", "Auto-Route → Gemini 4 Study Engine")
+
+            AuroraAgentToolRouter.isAgenticPrompt(activeSkills) ->
+                RouteInfo(
+                    providerId = "gemini",
+                    label = AuroraAgentToolRouter.formatActiveSkillBadge(activeSkills),
+                    modelName = "gemini-4-hydrogen",
+                    routedVia = "Dynamic MCP Agent → ${activeSkills.joinToString(" + ") { it.label }}"
+                )
 
             selectedProviderId == "gemini" ->
                 RouteInfo("gemini", "Gemini 4", "gemini-4-hydrogen", "Gemini 4 Hydrogen")
@@ -670,9 +816,14 @@ class FirebaseAuroraAiRepository(
         return Regex("\\bmap\\b").containsMatchIn(lower) && !wants3dEarth && !lower.contains("cards")
     }
 
-    private fun needsDeviceOrSpatialTools(prompt: String, lower: String): Boolean {
+    private fun needsDeviceOrSpatialTools(
+        prompt: String,
+        lower: String,
+        activeSkills: Set<AgentSkillPack> = emptySet()
+    ): Boolean {
         if (VoiceActionParser.parseNaturalLanguage(prompt) != null) return true
-        if (mcpClient?.hasEnabledRemoteTools() == true) return true
+        if (mcpClient?.hasEnabledRemoteToolsFor(activeSkills) == true) return true
+        if (AuroraAgentToolRouter.isAgenticPrompt(activeSkills) || activeSkills.contains(AgentSkillPack.SLIDES_DECK)) return true
         val toolKeywords = listOf(
             "call me", "ring me", "buzz me", "remind me",
             "flashlight", "torch", "volume", "mute", "unmute",
@@ -1040,16 +1191,31 @@ class FirebaseAuroraAiRepository(
                 return@flow
             }
 
-            // 6. Google Gemini Context-Aware Stream (Selective Live Web Search only when needed)
+            // 6. Google Gemini Context-Aware Stream (Selective Web Search + Dynamic MCP Tool Loading)
+            val activeSkills = AuroraAgentToolRouter.classifyPromptSkills(
+                prompt = prompt,
+                remoteServers = mcpClient?.servers?.value.orEmpty()
+            ).toMutableSet()
+            if (lower.startsWith("/code")) {
+                activeSkills.add(AgentSkillPack.CODING_WORKSPACE)
+            }
+            val isAgentic = AuroraAgentToolRouter.isAgenticPrompt(activeSkills)
             val autoSearch = shouldAutoSearchWeb(prompt, selectedProviderId)
             val thinkingText = when {
                 directAction?.type == PhoneActionType.TRIGGER_CALL_REMINDER -> "Scheduling voice call & thinking with Google Gemini..."
+                isAgentic -> "${AuroraAgentToolRouter.formatActiveSkillBadge(activeSkills)} · Loading tools..."
                 directAction != null -> "Connecting Android tools & Google Gemini..."
                 autoSearch -> "Searching live web & streaming Google Gemini..."
                 else -> "Thinking with Google Gemini..."
             }
             emit(AiStreamEvent.Thinking(route, thinkingText))
-            val cleanQuery = prompt.removePrefix("/imagine ").removePrefix("/search ").trim()
+            val cleanQuery = prompt
+                .removePrefix("/code ")
+                .removePrefix("/code")
+                .removePrefix("/imagine ")
+                .removePrefix("/search ")
+                .trim()
+                .ifEmpty { prompt }
             val preSearchSources = if (autoSearch) {
                 searchAndMapRepository.searchWeb(cleanQuery, limit = 4)
             } else {
@@ -1061,6 +1227,34 @@ class FirebaseAuroraAiRepository(
                 }
             } else ""
 
+            val dynamicRuntimeBlock = buildRuntimeContextBlock(
+                ctx = runtimeContext,
+                attachments = attachments,
+                includeTurnSummary = false,
+                activeSkills = activeSkills
+            )
+            val agentDirective = if (isAgentic) {
+                val wsTree = mcpClient?.workspace?.buildTreeSummary().orEmpty()
+                buildString {
+                    append("\n\n[AURORA AGENTIC WORKSPACE MODE — ${AuroraAgentToolRouter.formatActiveSkillBadge(activeSkills)}]")
+                    append("\nYou have real workspace file tools (`workspaceListFiles`, `workspaceReadFile`, `workspaceWriteFile`, `workspacePatchFile`, `openCodePreview`)")
+                    if (activeSkills.contains(AgentSkillPack.SLIDES_DECK)) {
+                        append(" and `generateSlidesDeck`")
+                    }
+                    append(".")
+                    if (wsTree.isNotBlank()) {
+                        append("\nCurrent sandbox workspace files:\n$wsTree")
+                    }
+                    if (activeSkills.contains(AgentSkillPack.BLENDER_3D)) {
+                        append("\n3D / Blender Task: If a connected Blender MCP tool is listed above, call `callMcpTool` to drive live Blender. Also write a self-contained interactive Three.js 3D WebGL `index.html` (using OrbitControls, real PBR lighting, meshes, shadows, and camera presets via ESM CDN) using `workspaceWriteFile` and call `openCodePreview` so the user gets an immediate live 3D viewport right on device.")
+                    } else if (activeSkills.contains(AgentSkillPack.CLOUDFLARE_EDGE)) {
+                        append("\nCloudflare Edge Task: If Cloudflare Docs MCP is connected above, query live docs via `callMcpTool`. Write clean TypeScript Worker / wrangler config or test harness files into the workspace and call `openCodePreview` if an interactive UI or inspectable code artifact is useful.")
+                    } else {
+                        append("\nWhen creating an app, website, interactive demo, or multi-file code project, write real runnable code via `workspaceWriteFile` (typically starting with `index.html` for UI/web apps) and call `openCodePreview(title, entryFile)` so it opens live in Canvas Drawer.")
+                    }
+                }
+            } else ""
+
             var latestFlyTarget: GlobeFlyTarget? = if (wants3dEarth) {
                 resolveQuickFlyTarget(cleanQuery).also { target ->
                     emit(AiStreamEvent.MapFlyTo(target))
@@ -1068,13 +1262,14 @@ class FirebaseAuroraAiRepository(
             } else {
                 null
             }
-            val useTools = needsDeviceOrSpatialTools(cleanQuery, lower) || directAction != null || wants3dEarth
-            val preferLite = selectedProviderId != "gemini"
+            val useTools = needsDeviceOrSpatialTools(cleanQuery, lower, activeSkills) || directAction != null || wants3dEarth
+            val preferLite = selectedProviderId != "gemini" && !isAgentic
             val outcome = streamTextWithFailover(
-                prompt = "User request: $cleanQuery\n$styleDirective$runtimeBlock$intentContext$webContext",
+                prompt = "User request: $cleanQuery\n$styleDirective$dynamicRuntimeBlock$intentContext$agentDirective$webContext",
                 runtimeContext = runtimeContext,
                 preferLiteModel = preferLite,
                 useTools = useTools,
+                activeSkills = activeSkills,
                 onFlyTo = { target ->
                     latestFlyTarget = target
                     emit(AiStreamEvent.MapFlyTo(target))
@@ -1139,6 +1334,8 @@ class FirebaseAuroraAiRepository(
             }
 
             val resultBlock: GenerativeBlock? = when {
+                outcome.codeWorkspaceBlock != null -> outcome.codeWorkspaceBlock
+                outcome.slidesBlock != null -> outcome.slidesBlock
                 actionCardsList.isNotEmpty() -> {
                     val blockTitle = if (finalPhoneAction?.type == PhoneActionType.TRIGGER_CALL_REMINDER) {
                         "Voice Call Reminder"
@@ -1470,7 +1667,8 @@ class FirebaseAuroraAiRepository(
             "search the web", "search online", "search for ", "look up ", "google ",
             "latest news", "today's news", "breaking news", "current news", "current price",
             "stock price", "bitcoin price", "btc price", "eth price", "exchange rate",
-            "who won ", "score today", "release date of", "trending now"
+            "who won ", "score today", "release date of", "trending now",
+            "under $", "best wireless", "best laptop", "best phone"
         )
         return searchTriggers.any { it in lower }
     }
@@ -1478,7 +1676,8 @@ class FirebaseAuroraAiRepository(
     private fun buildRuntimeContextBlock(
         ctx: AuroraRuntimeContext,
         attachments: List<String>,
-        includeTurnSummary: Boolean
+        includeTurnSummary: Boolean,
+        activeSkills: Set<AgentSkillPack> = AgentSkillPack.entries.toSet()
     ): String {
         val parts = mutableListOf<String>()
         if (ctx.currentDateTimeIso.isNotBlank()) {
@@ -1512,9 +1711,17 @@ class FirebaseAuroraAiRepository(
             }
             parts.add("Recent Conversation:\n$summary")
         }
-        val remoteMcpSummary = mcpClient?.buildRemoteToolsContextSummary().orEmpty()
+        val remoteMcpSummary = mcpClient?.buildDynamicRemoteToolsContextSummary(activeSkills).orEmpty()
         if (remoteMcpSummary.isNotBlank()) {
             parts.add(remoteMcpSummary.trim())
+        }
+        if (ctx.activeVoicePersonalityPrompt.isNotBlank()) {
+            parts.add("Active Persona Guidance: ${ctx.activeVoicePersonalityPrompt}")
+        }
+        if (ctx.emojisEnabled) {
+            parts.add("Emoji Style: Include expressive contextual emojis naturally in your prose (which AURORA's voice engine converts into realistic vocal tone).")
+        } else {
+            parts.add("Emoji Style: Avoid emojis in this reply.")
         }
         if (attachments.isNotEmpty()) {
             parts.add("User attached files: ${attachments.joinToString(", ")}")
@@ -1646,7 +1853,9 @@ class FirebaseAuroraAiRepository(
         val phoneAction: PhoneActionRequest? = null,
         val sources: List<SourceItem> = emptyList(),
         val actionCards: List<DynamicLiveCard> = emptyList(),
-        val followups: List<String> = emptyList()
+        val followups: List<String> = emptyList(),
+        val codeWorkspaceBlock: GenerativeBlock.CodeWorkspace? = null,
+        val slidesBlock: GenerativeBlock.SlidesPreview? = null
     )
 
     override suspend fun refreshCardsRealtime(
@@ -1842,22 +2051,23 @@ class FirebaseAuroraAiRepository(
         runtimeContext: AuroraRuntimeContext = AuroraRuntimeContext(),
         preferLiteModel: Boolean = true,
         useTools: Boolean = false,
+        activeSkills: Set<AgentSkillPack> = setOf(AgentSkillPack.CORE_DOCS),
         onFlyTo: (suspend (GlobeFlyTarget) -> Unit)? = null,
         onToolStatus: (suspend (String) -> Unit)? = null,
         onAccumulated: suspend (String) -> Unit
     ): TextStreamOutcome {
-        val primary = when {
-            useTools && preferLiteModel -> primaryTextModel
-            useTools -> fallbackTextModel
-            preferLiteModel -> fastChatNoToolsModel
-            else -> deepChatNoToolsModel
+        val includeRemoteMcp = mcpClient?.hasEnabledRemoteToolsFor(activeSkills) == true
+        val primary = if (useTools) {
+            getDynamicToolModel(activeSkills, includeRemoteMcp, preferLiteModel)
+        } else {
+            if (preferLiteModel) fastChatNoToolsModel else deepChatNoToolsModel
         }
-        val fallback = when {
-            useTools && preferLiteModel -> fallbackTextModel
-            useTools -> primaryTextModel
-            preferLiteModel -> deepChatNoToolsModel
-            else -> fastChatNoToolsModel
+        val fallback = if (useTools) {
+            getDynamicToolModel(activeSkills, includeRemoteMcp, !preferLiteModel)
+        } else {
+            if (preferLiteModel) deepChatNoToolsModel else fastChatNoToolsModel
         }
+        val maxRounds = if (AuroraAgentToolRouter.isAgenticPrompt(activeSkills)) 6 else 3
         return runWithFallback(primary, fallback) { model ->
             val chat = model.startChat(history = buildChatHistory(runtimeContext.recentMessages))
             val sb = StringBuilder()
@@ -1865,10 +2075,13 @@ class FirebaseAuroraAiRepository(
             val toolSources = mutableListOf<SourceItem>()
             val toolCards = mutableListOf<DynamicLiveCard>()
             val suggestedFollowups = mutableListOf<String>()
+            val touchedWorkspacePaths = linkedSetOf<String>()
+            var codePreviewBlock: GenerativeBlock.CodeWorkspace? = null
+            var slidesToolBlock: GenerativeBlock.SlidesPreview? = null
 
             var round = 0
             var nextMessage: Any = prompt
-            while (round < 3) {
+            while (round < maxRounds) {
                 val roundCalls = mutableListOf<FunctionCallPart>()
                 val roundSb = StringBuilder()
                 val flow = when (nextMessage) {
@@ -2071,6 +2284,129 @@ class FirebaseAuroraAiRepository(
                             }
                             responseParts.add(FunctionResponsePart("callMcpTool", fnResponse))
                         }
+                        "workspaceListFiles" -> {
+                            val subPath = call.args["subPath"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            onToolStatus?.invoke("Inspecting coding workspace...")
+                            val entries = mcpClient?.workspace?.listFiles(subPath).orEmpty()
+                            val fnResponse = buildJsonObject {
+                                put("fileCount", entries.size)
+                                put("files", entries.joinToString("\n") { "${it.path} (${it.sizeBytes} bytes)" }.ifBlank { "(empty)" })
+                            }
+                            responseParts.add(FunctionResponsePart("workspaceListFiles", fnResponse))
+                        }
+                        "workspaceReadFile" -> {
+                            val path = call.args["path"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            onToolStatus?.invoke("Reading $path...")
+                            val res = mcpClient?.workspace?.readFile(path)
+                            val fnResponse = buildJsonObject {
+                                put("path", path)
+                                put("ok", res?.isSuccess == true)
+                                put("content", res?.getOrNull() ?: res?.exceptionOrNull()?.message ?: "Workspace unavailable")
+                            }
+                            responseParts.add(FunctionResponsePart("workspaceReadFile", fnResponse))
+                        }
+                        "workspaceWriteFile" -> {
+                            val path = call.args["path"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val contentStr = call.args["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            onToolStatus?.invoke("Writing $path...")
+                            val res = mcpClient?.workspace?.writeFile(path, contentStr)
+                            if (res?.isSuccess == true) {
+                                touchedWorkspacePaths.add(res.getOrNull()?.path ?: path)
+                            }
+                            val fnResponse = buildJsonObject {
+                                put("path", path)
+                                put("ok", res?.isSuccess == true)
+                                put("bytes", res?.getOrNull()?.sizeBytes ?: 0)
+                                res?.exceptionOrNull()?.message?.let { put("error", it) }
+                            }
+                            responseParts.add(FunctionResponsePart("workspaceWriteFile", fnResponse))
+                        }
+                        "workspacePatchFile" -> {
+                            val path = call.args["path"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val findText = call.args["findText"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val replaceText = call.args["replaceText"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            onToolStatus?.invoke("Patching $path...")
+                            val res = mcpClient?.workspace?.patchFile(path, findText, replaceText)
+                            if (res?.isSuccess == true) {
+                                touchedWorkspacePaths.add(res.getOrNull()?.path ?: path)
+                            }
+                            val fnResponse = buildJsonObject {
+                                put("path", path)
+                                put("ok", res?.isSuccess == true)
+                                put("bytes", res?.getOrNull()?.sizeBytes ?: 0)
+                                res?.exceptionOrNull()?.message?.let { put("error", it) }
+                            }
+                            responseParts.add(FunctionResponsePart("workspacePatchFile", fnResponse))
+                        }
+                        "openCodePreview" -> {
+                            val title = call.args["title"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "AURORA Workspace Preview" }
+                            val entryFile = call.args["entryFile"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "index.html" }
+                            onToolStatus?.invoke("Building live preview: $title...")
+                            val ws = mcpClient?.workspace
+                            if (ws != null) {
+                                val bundle = ws.collectPreviewBundle(title, entryFile, touchedWorkspacePaths.toList())
+                                val filesList = (touchedWorkspacePaths.ifEmpty { ws.listFiles().map { it.path }.take(8) })
+                                    .mapNotNull { p ->
+                                        ws.readFileContentForBundle(p)?.let { body ->
+                                            CodeWorkspaceFile(
+                                                path = p,
+                                                language = p.substringAfterLast('.', "txt"),
+                                                content = body
+                                            )
+                                        }
+                                    }
+                                codePreviewBlock = GenerativeBlock.CodeWorkspace(
+                                    title = bundle.title,
+                                    entryFile = bundle.entryFile,
+                                    files = filesList,
+                                    previewHtml = bundle.html,
+                                    activeSkillBadges = activeSkills.filter { it != AgentSkillPack.SPATIAL_DEVICE }.map { it.label }
+                                )
+                            }
+                            val fnResponse = buildJsonObject {
+                                put("status", if (codePreviewBlock != null) "opened_in_canvas" else "workspace_unavailable")
+                                put("title", title)
+                                put("entryFile", entryFile)
+                            }
+                            responseParts.add(FunctionResponsePart("openCodePreview", fnResponse))
+                        }
+                        "generateSlidesDeck" -> {
+                            val topic = call.args["topic"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "Presentation" }
+                            val count = (call.args["slideCount"]?.jsonPrimitive?.intOrNull ?: 5).coerceIn(3, 8)
+                            onToolStatus?.invoke("Slides Agent · Drafting $count slides...")
+                            val deckJson = runCatching {
+                                generateJsonWithFailover(
+                                    primarySlidesModel,
+                                    fallbackSlidesModel,
+                                    "Draft a crisp $count-slide presentation deck for: $topic"
+                                )
+                            }.getOrNull()
+                            if (deckJson != null) {
+                                runCatching {
+                                    val json = JSONObject(deckJson)
+                                    val artifactTitle = json.optString("artifactTitle").ifBlank { topic }
+                                    val slidesArr = json.getJSONArray("slides")
+                                    val slides = (0 until slidesArr.length()).map { idx ->
+                                        val s = slidesArr.getJSONObject(idx)
+                                        val bArr = s.getJSONArray("bullets")
+                                        val bullets = (0 until bArr.length()).map { bArr.getString(it) }
+                                        SlideItem(
+                                            num = s.optString("num").ifBlank { (idx + 1).toString().padStart(2, '0') },
+                                            title = s.getString("title"),
+                                            subtitle = s.optString("subtitle"),
+                                            bullets = bullets
+                                        )
+                                    }
+                                    slidesToolBlock = GenerativeBlock.SlidesPreview(artifactTitle, slides)
+                                }
+                            }
+                            val fnResponse = buildJsonObject {
+                                put("status", if (slidesToolBlock != null) "slides_opened" else "failed")
+                                put("title", slidesToolBlock?.artifactTitle ?: topic)
+                                put("slideCount", slidesToolBlock?.slides?.size ?: 0)
+                            }
+                            responseParts.add(FunctionResponsePart("generateSlidesDeck", fnResponse))
+                        }
                         else -> {
                             val fnResponse = buildJsonObject { put("status", "ignored") }
                             responseParts.add(FunctionResponsePart(call.name, fnResponse))
@@ -2084,12 +2420,40 @@ class FirebaseAuroraAiRepository(
                 round++
             }
 
+            // If workspace files were written during the turn and openCodePreview wasn't explicitly called, build preview automatically
+            if (codePreviewBlock == null && touchedWorkspacePaths.isNotEmpty()) {
+                val ws = mcpClient?.workspace
+                if (ws != null) {
+                    val primaryFile = touchedWorkspacePaths.firstOrNull { it.endsWith(".html", ignoreCase = true) }
+                        ?: touchedWorkspacePaths.first()
+                    val bundle = ws.collectPreviewBundle(
+                        title = "Workspace Build (${touchedWorkspacePaths.size} files)",
+                        entryFile = primaryFile,
+                        referencedPaths = touchedWorkspacePaths.toList()
+                    )
+                    val filesList = touchedWorkspacePaths.mapNotNull { p ->
+                        ws.readFileContentForBundle(p)?.let { body ->
+                            CodeWorkspaceFile(p, p.substringAfterLast('.', "txt"), body)
+                        }
+                    }
+                    codePreviewBlock = GenerativeBlock.CodeWorkspace(
+                        title = bundle.title,
+                        entryFile = bundle.entryFile,
+                        files = filesList,
+                        previewHtml = bundle.html,
+                        activeSkillBadges = activeSkills.filter { it != AgentSkillPack.SPATIAL_DEVICE }.map { it.label }
+                    )
+                }
+            }
+
             TextStreamOutcome(
                 text = sb.toString().ifBlank { throw IllegalStateException("Model returned an empty response.") },
                 phoneAction = capturedPhoneAction,
                 sources = toolSources.distinctBy { it.url.ifBlank { it.title } },
                 actionCards = toolCards,
-                followups = suggestedFollowups
+                followups = suggestedFollowups,
+                codeWorkspaceBlock = codePreviewBlock,
+                slidesBlock = slidesToolBlock
             )
         }
     }

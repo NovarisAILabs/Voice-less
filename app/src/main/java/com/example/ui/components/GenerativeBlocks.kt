@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Download
@@ -127,7 +128,36 @@ fun GenerativeBlockView(
                 }
             }
         }
-        is GenerativeBlock.AutonomousWidget -> AuroraWidgetSandboxCard(block)
+        is GenerativeBlock.AutonomousWidget -> AuroraWidgetSandboxCard(
+            widget = block,
+            onOpenMapStudio = { placeName, lat, lng ->
+                onOpenArtifact(
+                    CanvasArtifact.SpatialMapDetail(
+                        com.example.domain.model.SpatialMapData(
+                            title = placeName,
+                            initialMode = "2d",
+                            origin = com.example.domain.model.MapPoint(placeName, lat, lng),
+                            destination = com.example.domain.model.MapPoint(placeName, lat, lng),
+                            distance = "Pinned Place",
+                            eta = "Ready to navigate",
+                            traffic = "Live",
+                            steps = listOf(
+                                com.example.domain.model.RouteStep(
+                                    id = 1,
+                                    title = "Explore $placeName",
+                                    distance = "%.4f, %.4f".format(lat, lng),
+                                    voiceGuidance = "Viewing $placeName on Aurora Map Studio."
+                                )
+                            ),
+                            pins = listOf(
+                                com.example.domain.model.MapPin(placeName, "Place", 0.5f, 0.5f)
+                            )
+                        )
+                    )
+                )
+            }
+        )
+        is GenerativeBlock.CodeWorkspace -> CodeWorkspaceCard(block, onOpenArtifact)
     }
 }
 
@@ -1047,6 +1077,101 @@ private fun SlidesPreviewCard(
                     shape = CircleShape
                 ) {
                     Text("Open in Canvas")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CodeWorkspaceCard(
+    block: GenerativeBlock.CodeWorkspace,
+    onOpenArtifact: (CanvasArtifact) -> Unit
+) {
+    val ext = LocalAuroraColors.current
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = ext.surfaceLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text(block.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(
+                    text = "${block.files.size} file(s)",
+                    style = MonoTextStyle.copy(fontSize = 11.sp),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            if (block.activeSkillBadges.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    block.activeSkillBadges.forEach { badge ->
+                        Surface(shape = CircleShape, color = ext.surfaceHigh) {
+                            Text(
+                                text = badge,
+                                style = MonoTextStyle.copy(fontSize = 10.sp),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (block.files.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    block.files.forEach { f ->
+                        Surface(shape = CircleShape, color = ext.surfaceContainer) {
+                            Text(
+                                text = f.path,
+                                style = MonoTextStyle.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Button(
+                    onClick = {
+                        onOpenArtifact(
+                            CanvasArtifact.CodeWorkspaceArtifact(
+                                title = block.title,
+                                entryFile = block.entryFile,
+                                files = block.files,
+                                previewHtml = block.previewHtml,
+                                activeSkillBadges = block.activeSkillBadges
+                            )
+                        )
+                    },
+                    shape = CircleShape
+                ) {
+                    Text("Open Live Preview")
                 }
             }
         }

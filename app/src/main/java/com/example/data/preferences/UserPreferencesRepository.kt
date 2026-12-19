@@ -31,6 +31,10 @@ data class UserSettings(
     val highContrastEnabled: Boolean = false,
     val quickOverlayNotificationEnabled: Boolean = false,
     val wakeWordEnabled: Boolean = false,
+    val replyFontFamily: String = "instrument_sans",
+    val replyTextSizeSp: Float = 16.0f,
+    val replyTextColorKey: String = "default",
+    val emojisEnabled: Boolean = true,
     val pinnedUtilityIds: Set<String> = DEFAULT_PINNED_UTILITY_IDS,
     val providerOrder: List<String> = emptyList(),
     val disabledProviderIds: Set<String> = emptySet()
@@ -63,6 +67,10 @@ class UserPreferencesRepository(private val context: Context) {
         val HIGH_CONTRAST = booleanPreferencesKey("high_contrast")
         val QUICK_OVERLAY_NOTIF = booleanPreferencesKey("quick_overlay_notif")
         val WAKE_WORD = booleanPreferencesKey("wake_word_enabled")
+        val REPLY_FONT_FAMILY = stringPreferencesKey("reply_font_family")
+        val REPLY_TEXT_SIZE_SP = floatPreferencesKey("reply_text_size_sp")
+        val REPLY_TEXT_COLOR_KEY = stringPreferencesKey("reply_text_color_key")
+        val EMOJIS_ENABLED = booleanPreferencesKey("emojis_enabled")
         val PINNED_UTILITIES = stringSetPreferencesKey("pinned_utility_ids")
         val PROVIDER_ORDER = stringPreferencesKey("provider_order")
         val DISABLED_PROVIDERS = stringSetPreferencesKey("disabled_providers")
@@ -86,6 +94,10 @@ class UserPreferencesRepository(private val context: Context) {
             highContrastEnabled = prefs[Keys.HIGH_CONTRAST] ?: false,
             quickOverlayNotificationEnabled = prefs[Keys.QUICK_OVERLAY_NOTIF] ?: false,
             wakeWordEnabled = prefs[Keys.WAKE_WORD] ?: false,
+            replyFontFamily = prefs[Keys.REPLY_FONT_FAMILY] ?: "instrument_sans",
+            replyTextSizeSp = (prefs[Keys.REPLY_TEXT_SIZE_SP] ?: 16.0f).coerceIn(13f, 22f),
+            replyTextColorKey = prefs[Keys.REPLY_TEXT_COLOR_KEY] ?: "default",
+            emojisEnabled = prefs[Keys.EMOJIS_ENABLED] ?: true,
             pinnedUtilityIds = prefs[Keys.PINNED_UTILITIES] ?: UserSettings.DEFAULT_PINNED_UTILITY_IDS,
             providerOrder = prefs[Keys.PROVIDER_ORDER]
                 ?.split(',')
@@ -158,6 +170,22 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setWakeWordEnabled(enabled: Boolean) {
         context.auroraDataStore.edit { it[Keys.WAKE_WORD] = enabled }
+    }
+
+    suspend fun setReplyFontFamily(fontKey: String) {
+        context.auroraDataStore.edit { it[Keys.REPLY_FONT_FAMILY] = fontKey }
+    }
+
+    suspend fun setReplyTextSizeSp(sizeSp: Float) {
+        context.auroraDataStore.edit { it[Keys.REPLY_TEXT_SIZE_SP] = sizeSp.coerceIn(13f, 22f) }
+    }
+
+    suspend fun setReplyTextColorKey(colorKey: String) {
+        context.auroraDataStore.edit { it[Keys.REPLY_TEXT_COLOR_KEY] = colorKey }
+    }
+
+    suspend fun setEmojisEnabled(enabled: Boolean) {
+        context.auroraDataStore.edit { it[Keys.EMOJIS_ENABLED] = enabled }
     }
 
     suspend fun togglePinnedUtility(utilityId: String) {

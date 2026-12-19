@@ -128,12 +128,7 @@ class CartesiaVoiceEngine private constructor(context: Context) {
     }
 
     companion object {
-        private val VOICE_IDS = listOf(
-            "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc", // Voice 1 (Nova)
-            "f786b574-daa5-4673-aa0c-cbe3e8534c02", // Voice 2 (Orion)
-            "a0e99841-438c-4a64-b679-ae501e7d6091", // Voice 3 (Lyra)
-            "79a125e8-cd45-4c13-8a67-188112f4dd22"  // Voice 4 (Atlas)
-        )
+        private val VOICE_IDS = AuroraVoiceProfiles.builtInVoices.map { it.cartesiaVoiceId }
 
         @Volatile private var instance: CartesiaVoiceEngine? = null
 

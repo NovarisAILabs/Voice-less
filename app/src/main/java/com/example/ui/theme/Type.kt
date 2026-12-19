@@ -29,6 +29,53 @@ val RedHatMonoFontFamily = FontFamily(
     Font(R.font.red_hat_mono, FontWeight.Bold)
 )
 
+val PlusJakartaSansFontFamily = FontFamily(
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
+    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans, FontWeight.Bold)
+)
+
+val SpaceGroteskFontFamily = FontFamily(
+    Font(R.font.space_grotesk, FontWeight.Normal),
+    Font(R.font.space_grotesk, FontWeight.Medium),
+    Font(R.font.space_grotesk, FontWeight.SemiBold),
+    Font(R.font.space_grotesk, FontWeight.Bold)
+)
+
+val PlayfairDisplayFontFamily = FontFamily(
+    Font(R.font.playfair_display, FontWeight.Normal),
+    Font(R.font.playfair_display, FontWeight.Medium),
+    Font(R.font.playfair_display, FontWeight.SemiBold),
+    Font(R.font.playfair_display, FontWeight.Bold)
+)
+
+val OutfitFontFamily = FontFamily(
+    Font(R.font.outfit, FontWeight.Normal),
+    Font(R.font.outfit, FontWeight.Medium),
+    Font(R.font.outfit, FontWeight.SemiBold),
+    Font(R.font.outfit, FontWeight.Bold)
+)
+
+data class ReplyFontOption(
+    val key: String,
+    val label: String,
+    val sampleTag: String,
+    val fontFamily: FontFamily
+)
+
+val ReplyFontOptions = listOf(
+    ReplyFontOption("instrument_sans", "Aurora Sans", "Clean", InstrumentSansFontFamily),
+    ReplyFontOption("plus_jakarta_sans", "Jakarta", "Modern", PlusJakartaSansFontFamily),
+    ReplyFontOption("space_grotesk", "Grotesk", "Tech", SpaceGroteskFontFamily),
+    ReplyFontOption("outfit", "Outfit", "Soft", OutfitFontFamily),
+    ReplyFontOption("playfair_display", "Playfair", "Editorial", PlayfairDisplayFontFamily),
+    ReplyFontOption("red_hat_mono", "Mono", "Code", RedHatMonoFontFamily)
+)
+
+fun resolveReplyFontFamily(key: String): FontFamily =
+    ReplyFontOptions.firstOrNull { it.key == key }?.fontFamily ?: InstrumentSansFontFamily
+
 val AuroraTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = RedHatTextFontFamily,

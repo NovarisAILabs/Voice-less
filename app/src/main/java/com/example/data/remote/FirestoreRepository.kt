@@ -117,6 +117,24 @@ data class FirestoreMemory(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Keep
+@IgnoreExtraProperties
+data class FirestoreMcpConnection(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val provider: String = "",
+    val displayName: String = "",
+    val endpointUrl: String = "",
+    val clientInfoJson: String? = null,
+    val hasTokens: Boolean = false,
+    val expiresAtMillis: Long? = null,
+    val skillPack: String = "CORE_DOCS",
+    val loadingMode: String = "ON_DEMAND",
+    val status: String = "IDLE",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
 class FirestoreAuroraRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
@@ -217,6 +235,33 @@ class FirestoreAuroraRepository(
                 .map { snapshot ->
                     snapshot.toObjects(
                         FirestoreMemory::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path, auth)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeMcpConnections(userId: String): Flow<List<FirestoreMcpConnection>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch." }
+        val path = "users/$uid/mcpConnections"
+        emitAll(
+            db.collection("users").document(uid).collection("mcpConnections")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        FirestoreMcpConnection::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     )
                 }
@@ -547,6 +592,125 @@ class FirestoreAuroraRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path, auth)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertMcpConnection(
+        userId: String,
+        provider: String,
+        displayName: String,
+        endpointUrl: String,
+        clientInfoJson: String?,
+        hasTokens: Boolean,
+        expiresAtMillis: Long?,
+        skillPack: String,
+        loadingMode: String,
+        status: String
+    ): Result<Unit> {
+        val safeProvider = provider.trim().replace(Regex("[^a-zA-Z0-9_-]"), "_").take(128)
+        if (safeProvider.isEmpty()) return Result.failure(IllegalArgumentException("Invalid provider ID"))
+        val path = "users/$userId/mcpConnections/$safeProvider"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val cleanName = displayName.trim().take(100).ifBlank { safeProvider }
+            val cleanUrl = endpointUrl.trim().take(300).ifBlank { return Result.failure(IllegalArgumentException("Endpoint URL required")) }
+            val cleanClientInfo = clientInfoJson?.trim()?.takeIf { it.isNotEmpty() && it.length <= 4096 }
+            val safeExpiry = expiresAtMillis?.takeIf { it >= 0L }
+            val docRef = db.collection("users").document(uid).collection("mcpConnections").document(safeProvider)
+            val existing = docRef.get().await()
+
+            if (existing.exists()) {
+                val updates = mutableMapOf<String, Any>(
+                    "displayName" to cleanName,
+                    "endpointUrl" to cleanUrl,
+                    "hasTokens" to hasTokens,
+                    "skillPack" to skillPack,
+                    "loadingMode" to loadingMode,
+                    "status" to status,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (cleanClientInfo != null) {
+                    updates["clientInfoJson"] = cleanClientInfo
+                }
+                if (safeExpiry != null) {
+                    updates["expiresAtMillis"] = safeExpiry
+                }
+                docRef.update(updates).await()
+            } else {
+                val payload = mutableMapOf<String, Any>(
+                    "userId" to uid,
+                    "provider" to safeProvider,
+                    "displayName" to cleanName,
+                    "endpointUrl" to cleanUrl,
+                    "hasTokens" to hasTokens,
+                    "skillPack" to skillPack,
+                    "loadingMode" to loadingMode,
+                    "status" to status,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (cleanClientInfo != null) {
+                    payload["clientInfoJson"] = cleanClientInfo
+                }
+                if (safeExpiry != null) {
+                    payload["expiresAtMillis"] = safeExpiry
+                }
+                docRef.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path, auth)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateMcpConnectionLoadingMode(
+        userId: String,
+        provider: String,
+        loadingMode: String
+    ): Result<Unit> {
+        val safeProvider = provider.trim().replace(Regex("[^a-zA-Z0-9_-]"), "_").take(128)
+        if (safeProvider.isEmpty()) return Result.success(Unit)
+        val path = "users/$userId/mcpConnections/$safeProvider"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val docRef = db.collection("users").document(uid).collection("mcpConnections").document(safeProvider)
+            if (docRef.get().await().exists()) {
+                docRef.update(
+                    mapOf(
+                        "loadingMode" to loadingMode,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path, auth)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMcpConnection(userId: String, provider: String): Result<Unit> {
+        val safeProvider = provider.trim().replace(Regex("[^a-zA-Z0-9_-]"), "_").take(128)
+        if (safeProvider.isEmpty()) return Result.success(Unit)
+        val path = "users/$userId/mcpConnections/$safeProvider"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            db.collection("users").document(uid).collection("mcpConnections").document(safeProvider)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path, auth)
             Result.failure(e)
         }
     }

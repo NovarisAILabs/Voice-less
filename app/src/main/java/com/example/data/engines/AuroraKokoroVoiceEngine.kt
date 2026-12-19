@@ -148,6 +148,8 @@ class AuroraKokoroVoiceEngine(context: Context) {
                 "orion" -> 5 // am_adam (Deep)
                 "lyra" -> 4 // af_sky (Bright)
                 "atlas" -> 9 // bm_george (Neutral/Crisp)
+                "jarvis" -> 10 // bm_lewis (Refined British AI)
+                "bella" -> 3 // af_sarah (Expressive Radiant)
                 else -> normalized.toIntOrNull()?.takeIf { id -> voices.any { it.id == id } }
                     ?: voices.firstOrNull {
                         it.name.equals(normalized, ignoreCase = true) ||
@@ -518,7 +520,8 @@ class AuroraKokoroVoiceEngine(context: Context) {
         text: String,
         voiceId: Int = 0,
         style: Style = Style.NATURAL,
-        speedMultiplier: Float = 1.0f
+        speedMultiplier: Float = 1.0f,
+        pitchMultiplier: Float = 1.0f
     ): Result<File> = withContext(Dispatchers.IO) {
         synthesisMutex.withLock {
             runCatching {
@@ -558,6 +561,9 @@ class AuroraKokoroVoiceEngine(context: Context) {
                 val output = File(appContext.cacheDir, "aurora_kokoro_${System.currentTimeMillis()}.wav")
                 try {
                     writeWav(output, samples, sampleRate, gain)
+                    if (kotlin.math.abs(pitchMultiplier - 1.0f) >= 0.03f) {
+                        VoiceCloneEngine.pitchShiftWavFileInPlace(output, pitchMultiplier)
+                    }
                     check(VoiceAudioQualityChecks.hasValidPcmWavHeader(output)) {
                         "Kokoro generated an invalid PCM WAV file."
                     }
