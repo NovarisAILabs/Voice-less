@@ -187,6 +187,7 @@ class FirebaseAuroraAiRepository(
     companion object {
         const val CHAT_SYSTEM_INSTRUCTION =
             "You are AURORA, a fast, sharp, natural Android personal assistant powered by Google Gemini. " +
+                "Use the natural clarity and conversational quality people expect from ChatGPT while preserving AURORA's own identity and capabilities. " +
                 "Respond clearly, warmly, directly and intelligently. Never repeat the user question or use robotic filler. Keep simple replies to 1-3 sentences. " +
                 "Use concise Markdown only when it improves clarity. Use runtime context naturally without exposing internal context. " +
                 "Use scheduleCallReminder only for explicit call reminders; executePhoneControl only for requested device actions; flyToLocation only when the user explicitly asks to view a place on a map or 3D Earth; searchLiveWeb for current or uncertain information. " +
@@ -1482,7 +1483,10 @@ class FirebaseAuroraAiRepository(
             "stock price", "bitcoin price", "btc price", "eth price", "exchange rate",
             "who won ", "score today", "release date of", "trending now"
         )
-        return searchTriggers.any { it in lower }
+        val shoppingResearch = Regex(
+            "\\b(best|top|review|reviews|compare|comparison)\\b.*\\b(under|below|price|buy|headphones|laptop|phone|tablet|earbuds|shoes)\\b"
+        ).containsMatchIn(lower)
+        return shoppingResearch || searchTriggers.any { it in lower }
     }
 
     private fun buildRuntimeContextBlock(
