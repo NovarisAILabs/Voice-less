@@ -75,6 +75,12 @@ import org.json.JSONObject
 import java.util.Locale
 
 private const val TAG = "FirebaseAuroraAi"
+private const val GATEWAY_SYSTEM_INSTRUCTION =
+    "You are AURORA, a helpful Android personal assistant. Be clear, natural, accurate, and concise by default. " +
+        "Use Markdown only when it improves readability. You cannot directly operate the user's phone, make calls, change settings, browse live websites, or verify real-time facts in this chat endpoint. " +
+        "Never claim that you performed an action or checked live information unless the supplied conversation context explicitly confirms it. " +
+        "If a request needs device tools or live search, explain that the relevant AURORA tool flow is needed."
+
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 
@@ -1654,14 +1660,6 @@ class FirebaseAuroraAiRepository(
                 "Explore plugins and tools"
             )
         }
-    }
-
-    private companion object GatewayPrompt {
-        const val GATEWAY_SYSTEM_INSTRUCTION =
-            "You are AURORA, a helpful Android personal assistant. Be clear, natural, accurate, and concise by default. " +
-                "Use Markdown only when it improves readability. You cannot directly operate the user's phone, make calls, change settings, browse live websites, or verify real-time facts in this chat endpoint. " +
-                "Never claim that you performed an action or checked live information unless the supplied conversation context explicitly confirms it. " +
-                "If a request needs device tools or live search, explain that the relevant AURORA tool flow is needed."
     }
 
     private data class TextStreamOutcome(
