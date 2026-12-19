@@ -73,7 +73,8 @@ class VoiceAssistantEngine(
         val text: String,
         val speed: Float,
         val voiceId: Int,
-        val voiceName: String
+        val voiceName: String,
+        val mood: VoiceProsodyPolicy.Mood
     )
 
     private val speechQueueLock = Any()
@@ -504,11 +505,12 @@ class VoiceAssistantEngine(
         speed: Float = 1.0f,
         voiceName: String = preferredVoiceName
     ) {
-        val clean = sanitizeForSpeech(sentence)
+        val plan = VoiceProsodyPolicy.createPlan(sentence, speed)
+        val clean = sanitizeForSpeech(plan.text)
         if (clean.isBlank()) return
         val voiceId = AuroraKokoroVoiceEngine.resolveVoiceIdForPreference(voiceName)
         val shouldStart = synchronized(speechQueueLock) {
-            speechQueue.addLast(QueuedSentence(clean, speed, voiceId, voiceName))
+            speechQueue.addLast(QueuedSentence(clean, plan.speedMultiplier, voiceId, voiceName, plan.mood))
             if (!isDrainingQueue) {
                 isDrainingQueue = true
                 true
@@ -562,7 +564,7 @@ class VoiceAssistantEngine(
                 if (generated != null) {
                     playNeuralAudio(generated, next.text, next.speed, resolveVoiceIndex(next.voiceName), generation)
                 } else {
-                    speakWithAndroid(next.text, next.speed, resolveVoiceIndex(next.voiceName), generation)
+                    speakWithAndroid(next.text, next.speed, resolveVoiceIndex(next.voiceName), generation, next.mood)
                 }
             }
         }
@@ -706,7 +708,8 @@ class VoiceAssistantEngine(
         text: String,
         speed: Float,
         voiceIndex: Int = 0,
-        generation: Long = speechGeneration
+        generation: Long = speechGeneration,
+        mood: VoiceProsodyPolicy.Mood = VoiceProsodyPolicy.Mood.NEUTRAL
     ) {
         if (generation != speechGeneration) return
         if (ttsReady && tts != null) {
@@ -716,7 +719,14 @@ class VoiceAssistantEngine(
                 3 -> 0.96f
                 else -> 1.04f
             }
-            tts?.setPitch(pitch)
+            val moodPitch = when (mood) {
+                VoiceProsodyPolicy.Mood.LAUGHING, VoiceProsodyPolicy.Mood.SURPRISED,
+                VoiceProsodyPolicy.Mood.CELEBRATORY -> 1.04f
+                VoiceProsodyPolicy.Mood.CURIOUS -> 1.02f
+                VoiceProsodyPolicy.Mood.EMPATHETIC -> 0.98f
+                VoiceProsodyPolicy.Mood.NEUTRAL -> 1.0f
+            }
+            tts?.setPitch((pitch * moodPitch).coerceIn(0.75f, 1.25f))
             tts?.setSpeechRate(speed.coerceIn(0.6f, 2.0f))
             _orbState.value = OrbState.SPEAKING
             _statusMessage.value = "AURORA · Speaking"
