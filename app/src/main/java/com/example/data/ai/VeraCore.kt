@@ -89,9 +89,12 @@ internal object VeraCore {
     fun validateSources(response: Response): Response {
         // A source ID must resolve to exactly one safe source. Keeping the first safe
         // occurrence avoids ambiguous citation targets when provider output repeats IDs.
+        // Resolve duplicate IDs before URL validation: an unsafe first occurrence must
+        // not be silently replaced by a later record with the same identity.
         val safeSources = response.sources.asSequence()
-            .filter { it.id.isNotBlank() && isSafeHttpUrl(it.url) }
+            .filter { it.id.isNotBlank() }
             .distinctBy { it.id }
+            .filter { isSafeHttpUrl(it.url) }
             .toList()
         val safeIds = safeSources.map { it.id }.toSet()
         val segments = response.segments.map { segment ->
