@@ -33,6 +33,19 @@ In Cloudflare Workers & Pages, set the Worker secrets:
 
 Do not commit API keys or put them in the Android app.
 
+Android integration
+-------------------
+The Android app's ordinary text-chat path calls the Worker at
+`https://voice-less.schoolershubit5.workers.dev/v1/chat`. The app sends
+conversation text and a non-secret system instruction; provider credentials
+remain in Cloudflare runtime secrets. The Worker tries Gemini first and uses
+Groq only if Gemini fails.
+
+Android turns that require native device actions, function calling, spatial
+tools, or structured card generation continue through the existing Firebase AI
+Logic path. If the Worker request fails, ordinary text chat also falls back to
+the app's existing Firebase AI Logic models.
+
 After deployment, verify:
 
 ```bash
