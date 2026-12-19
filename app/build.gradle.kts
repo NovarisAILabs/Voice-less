@@ -20,6 +20,19 @@ android {
     versionName = "2.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // Google Services normally generates this resource from google-services.json.
+    // CI intentionally has no Firebase configuration, so provide a non-secret empty
+    // fallback only when no variant/root Google Services file is present. Runtime
+    // sign-in checks the value and reports a configuration message instead of crashing.
+    val googleServicesFiles = listOf(
+      file("google-services.json"),
+      file("src/debug/google-services.json"),
+      file("src/release/google-services.json")
+    )
+    if (googleServicesFiles.none { it.isFile }) {
+      resValue("string", "default_web_client_id", providers.environmentVariable("GOOGLE_WEB_CLIENT_ID").orElse("").get())
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -62,6 +75,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    resValues = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {

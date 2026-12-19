@@ -75,12 +75,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import com.example.data.ai.RouteSummaryPolicy
+import com.example.data.ai.VeraGenerativeBlockAdapter
+import com.example.data.ai.VeraNativeRendererRegistry
 import com.example.domain.model.CanvasArtifact
 import com.example.domain.model.FlashcardItem
 import com.example.domain.model.FlowCardItem
@@ -100,34 +106,68 @@ fun GenerativeBlockView(
     onExecuteDeviceAction: (String, String) -> Unit = { _, _ -> },
     onRefreshLiveCards: () -> Unit = {}
 ) {
-    when (block) {
-        is GenerativeBlock.SpatialMap -> SpatialMapCard(block, onOpenArtifact)
-        is GenerativeBlock.FlowCardsAndTable -> FlowCardsAndTableCard(block, onOpenArtifact, onFollowUpPrompt)
-        is GenerativeBlock.Flashcards -> FlashcardsDeckCard(block, onSpeakText)
-        is GenerativeBlock.ChartAndTable -> ChartAndTableCard(block)
-        is GenerativeBlock.SlidesPreview -> SlidesPreviewCard(block, onOpenArtifact)
-        is GenerativeBlock.VisualConcepts -> VisualConceptsCard(block, onOpenArtifact)
-        is GenerativeBlock.LiveCards -> {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = block.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                block.cards.forEach { card ->
-                    DynamicLiveCardItem(
-                        card = card,
-                        telemetry = telemetry,
-                        focusSecondsRemaining = card.timerSeconds,
-                        onExecuteAction = onExecuteDeviceAction,
-                        onRefresh = onRefreshLiveCards,
-                        onHandoff = onFollowUpPrompt,
-                        darkGlassStyle = false
-                    )
+    // VERA now receives the same structured block that the native Compose renderer displays.
+    // This keeps the provider-neutral response model and the accessibility tree in sync.
+    val configuration = LocalConfiguration.current
+    val veraResponse = remember(block) { VeraGenerativeBlockAdapter.toResponse(block) }
+    val veraPlan = remember(veraResponse, configuration.screenWidthDp, configuration.screenHeightDp) {
+        VeraNativeRendererRegistry.plan(
+            response = veraResponse,
+            request = VeraNativeRendererRegistry.nativeIntent(block),
+            widthDp = configuration.screenWidthDp,
+            heightDp = configuration.screenHeightDp
+        )
+    }
+    val veraDescription = remember(veraResponse, veraPlan) {
+        val selectedKinds = veraPlan.selected.map { it.type }.distinct()
+        val kinds = if (selectedKinds.isEmpty()) veraResponse.segments.map { it.kind } else selectedKinds
+        "VERA ${veraPlan.layout.name.lowercase().replace('_', ' ')} layout: " +
+            kinds.joinToString("; ") { kind ->
+                when (kind) {
+                    com.example.data.ai.VeraCore.Kind.MAP -> "interactive map"
+                    com.example.data.ai.VeraCore.Kind.CHART -> "data chart"
+                    com.example.data.ai.VeraCore.Kind.TABLE -> "data table"
+                    com.example.data.ai.VeraCore.Kind.GALLERY -> "visual concepts gallery"
+                    com.example.data.ai.VeraCore.Kind.DOCUMENT -> "slide document"
+                    com.example.data.ai.VeraCore.Kind.INTERACTIVE -> "interactive content"
+                    else -> "visual content"
                 }
             }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "AURORA visual response: $veraDescription" }
+    ) {
+        when (block) {
+            is GenerativeBlock.SpatialMap -> SpatialMapCard(block, onOpenArtifact)
+            is GenerativeBlock.FlowCardsAndTable -> FlowCardsAndTableCard(block, onOpenArtifact, onFollowUpPrompt)
+            is GenerativeBlock.Flashcards -> FlashcardsDeckCard(block, onSpeakText)
+            is GenerativeBlock.ChartAndTable -> ChartAndTableCard(block)
+            is GenerativeBlock.SlidesPreview -> SlidesPreviewCard(block, onOpenArtifact)
+            is GenerativeBlock.VisualConcepts -> VisualConceptsCard(block, onOpenArtifact)
+            is GenerativeBlock.LiveCards -> {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = block.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    block.cards.forEach { card ->
+                        DynamicLiveCardItem(
+                            card = card,
+                            telemetry = telemetry,
+                            focusSecondsRemaining = card.timerSeconds,
+                            onExecuteAction = onExecuteDeviceAction,
+                            onRefresh = onRefreshLiveCards,
+                            onHandoff = onFollowUpPrompt,
+                            darkGlassStyle = false
+                        )
+                    }
+                }
+            }
+            is GenerativeBlock.AutonomousWidget -> AuroraWidgetSandboxCard(block)
         }
-        is GenerativeBlock.AutonomousWidget -> AuroraWidgetSandboxCard(block)
     }
 }
 
@@ -156,11 +196,8 @@ private fun SpatialMapCard(
         }
     }
 
-    val (distText, etaText) = when (transportMode) {
-        "flight" -> "264 km" to "45 min"
-        "transit" -> mapData.distance to "5 hr 20 min"
-        else -> mapData.distance to mapData.eta
-    }
+    // Only provider-supplied estimates for the selected mode are displayed.
+    val routeSummary = RouteSummaryPolicy.summarize(transportMode, mapData.distance, mapData.eta)
 
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -226,7 +263,7 @@ private fun SpatialMapCard(
                 }
 
                 Text(
-                    text = "$distText · $etaText",
+                    text = routeSummary,
                     style = MonoTextStyle.copy(fontSize = 12.sp),
                     color = ext.success
                 )
@@ -313,7 +350,7 @@ private fun SpatialMapCard(
                         modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
                     ) {
                         Text(
-                            text = "$distText · $etaText",
+                            text = routeSummary,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -335,26 +372,29 @@ private fun SpatialMapCard(
             }
 
             // AI Copilot Turn-by-Turn Banner
-            val currentStep = mapData.steps.find { it.id == activeStep } ?: mapData.steps.first()
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+            val currentStep = mapData.steps.firstOrNull { it.id == activeStep }
+                ?: mapData.steps.firstOrNull()
+            if (currentStep != null) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                    contentColor = MaterialTheme.colorScheme.onSurface
                 ) {
-                    Icon(Icons.Default.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = "Step ${currentStep.id}: ${currentStep.voiceGuidance}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Default.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "Step ${currentStep.id}: ${currentStep.voiceGuidance}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 

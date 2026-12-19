@@ -73,7 +73,8 @@ class VoiceAssistantEngine(
         val text: String,
         val speed: Float,
         val voiceId: Int,
-        val voiceName: String
+        val voiceName: String,
+        val mood: VoiceProsodyPolicy.Mood
     )
 
     private val speechQueueLock = Any()
@@ -504,11 +505,12 @@ class VoiceAssistantEngine(
         speed: Float = 1.0f,
         voiceName: String = preferredVoiceName
     ) {
-        val clean = sanitizeForSpeech(sentence)
+        val plan = VoiceProsodyPolicy.createPlan(sentence, speed)
+        val clean = sanitizeForSpeech(plan.text)
         if (clean.isBlank()) return
         val voiceId = AuroraKokoroVoiceEngine.resolveVoiceIdForPreference(voiceName)
         val shouldStart = synchronized(speechQueueLock) {
-            speechQueue.addLast(QueuedSentence(clean, speed, voiceId, voiceName))
+            speechQueue.addLast(QueuedSentence(clean, plan.speedMultiplier, voiceId, voiceName, plan.mood))
             if (!isDrainingQueue) {
                 isDrainingQueue = true
                 true
@@ -551,7 +553,7 @@ class VoiceAssistantEngine(
         neuralSpeechJob?.cancel()
         neuralSpeechJob = scope.launch {
             val generated = withContext(Dispatchers.IO) {
-                generateWithVoiceFallbacks(next.text, next.voiceName, next.voiceId, next.speed)
+                generateWithVoiceFallbacks(next.text, next.voiceName, next.voiceId, next.speed, next.mood)
             }
             if (generation != speechGeneration) return@launch
             withContext(Dispatchers.Main) {
@@ -560,9 +562,9 @@ class VoiceAssistantEngine(
                     return@withContext
                 }
                 if (generated != null) {
-                    playNeuralAudio(generated, next.text, next.speed, resolveVoiceIndex(next.voiceName), generation)
+                    playNeuralAudio(generated, next.text, next.speed, resolveVoiceIndex(next.voiceName), generation, next.mood)
                 } else {
-                    speakWithAndroid(next.text, next.speed, resolveVoiceIndex(next.voiceName), generation)
+                    speakWithAndroid(next.text, next.speed, resolveVoiceIndex(next.voiceName), generation, next.mood)
                 }
             }
         }
@@ -620,7 +622,7 @@ class VoiceAssistantEngine(
     }
 
     private fun sanitizeForSpeech(raw: String): String {
-        return raw
+        return VoiceProsodyPolicy.toSpeechText(raw)
             .replace(Regex("```[\\s\\S]*?```"), " Code block omitted. ")
             .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
             .replace(Regex("https?://\\S+"), "")
@@ -663,7 +665,8 @@ class VoiceAssistantEngine(
         text: String,
         voiceName: String,
         voiceId: Int,
-        speed: Float
+        speed: Float,
+        mood: VoiceProsodyPolicy.Mood
     ): File? {
         val voiceIndex = resolveVoiceIndex(voiceName)
 
@@ -678,7 +681,7 @@ class VoiceAssistantEngine(
 
         // Tier 2: ElevenLabs (eleven_flash_v2_5 stream) — skipped immediately if unset or exhausted
         if (!tier2ElevenLabsExhausted && elevenLabsVoice.isConfigured()) {
-            when (val res = elevenLabsVoice.synthesizeStream(text = text, voiceIndex = voiceIndex)) {
+            when (val res = elevenLabsVoice.synthesizeStream(text = text, voiceIndex = voiceIndex, mood = mood.name.lowercase(Locale.ROOT))) {
                 is CloudTtsResult.Success -> return res.audioFile
                 is CloudTtsResult.Exhausted -> tier2ElevenLabsExhausted = true
                 is CloudTtsResult.Unavailable -> Unit
@@ -691,7 +694,14 @@ class VoiceAssistantEngine(
                 kokoroVoice.synthesize(
                     text = text,
                     voiceId = voiceId,
-                    style = AuroraKokoroVoiceEngine.Style.NATURAL,
+                    style = when (mood) {
+                        VoiceProsodyPolicy.Mood.LAUGHING,
+                        VoiceProsodyPolicy.Mood.CELEBRATORY,
+                        VoiceProsodyPolicy.Mood.SURPRISED -> AuroraKokoroVoiceEngine.Style.ENERGETIC
+                        VoiceProsodyPolicy.Mood.CURIOUS,
+                        VoiceProsodyPolicy.Mood.EMPATHETIC -> AuroraKokoroVoiceEngine.Style.CALM
+                        VoiceProsodyPolicy.Mood.NEUTRAL -> AuroraKokoroVoiceEngine.Style.NATURAL
+                    },
                     speedMultiplier = speed
                 ).getOrThrow()
             }.getOrNull()
@@ -706,7 +716,8 @@ class VoiceAssistantEngine(
         text: String,
         speed: Float,
         voiceIndex: Int = 0,
-        generation: Long = speechGeneration
+        generation: Long = speechGeneration,
+        mood: VoiceProsodyPolicy.Mood = VoiceProsodyPolicy.Mood.NEUTRAL
     ) {
         if (generation != speechGeneration) return
         if (ttsReady && tts != null) {
@@ -716,7 +727,14 @@ class VoiceAssistantEngine(
                 3 -> 0.96f
                 else -> 1.04f
             }
-            tts?.setPitch(pitch)
+            val moodPitch = when (mood) {
+                VoiceProsodyPolicy.Mood.LAUGHING, VoiceProsodyPolicy.Mood.SURPRISED,
+                VoiceProsodyPolicy.Mood.CELEBRATORY -> 1.04f
+                VoiceProsodyPolicy.Mood.CURIOUS -> 1.02f
+                VoiceProsodyPolicy.Mood.EMPATHETIC -> 0.98f
+                VoiceProsodyPolicy.Mood.NEUTRAL -> 1.0f
+            }
+            tts?.setPitch((pitch * moodPitch).coerceIn(0.75f, 1.25f))
             tts?.setSpeechRate(speed.coerceIn(0.6f, 2.0f))
             _orbState.value = OrbState.SPEAKING
             _statusMessage.value = "AURORA · Speaking"
@@ -736,7 +754,8 @@ class VoiceAssistantEngine(
         fallbackText: String,
         speed: Float,
         voiceIndex: Int = 0,
-        generation: Long = speechGeneration
+        generation: Long = speechGeneration,
+        mood: VoiceProsodyPolicy.Mood = VoiceProsodyPolicy.Mood.NEUTRAL
     ) {
         if (generation != speechGeneration) {
             file.delete()
@@ -778,7 +797,7 @@ class VoiceAssistantEngine(
                 file.delete()
                 if (neuralAudioFile === file) neuralAudioFile = null
                 if (generation == speechGeneration) {
-                    speakWithAndroid(fallbackText, speed, voiceIndex, generation)
+                    speakWithAndroid(fallbackText, speed, voiceIndex, generation, mood)
                 }
                 true
             }

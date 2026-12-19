@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Requested only after the user confirms a direct call. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -25,6 +27,10 @@
     <queries>
         <intent>
             <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.CALL" />
             <data android:scheme="tel" />
         </intent>
         <intent>
@@ -151,6 +157,13 @@
             android:name=".assistant.ScreenCaptureService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <activity
+            android:name=".assistant.DirectCallConfirmationActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Confirm phone call"
+            android:theme="@style/Theme.MyApplication" />
 
         <activity
             android:name=".data.engines.AuroraReminderCallActivity"
