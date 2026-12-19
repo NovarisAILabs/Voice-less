@@ -19,13 +19,15 @@ internal object VeraGenerativeBlockAdapter {
             kind: VeraCore.Kind,
             payload: Map<String, String>,
             importance: Double = 0.7,
-            id: String
+            id: String,
+            sourceIds: List<String> = emptyList()
         ) {
             segments += VeraCore.Segment(
                 id = id,
                 order = segments.size,
                 kind = kind,
                 payload = payload,
+                sourceIds = sourceIds,
                 importance = importance
             )
         }
@@ -117,7 +119,8 @@ internal object VeraGenerativeBlockAdapter {
                         "conceptCount" to block.concepts.size.toString(),
                         "sourceCount" to sources.size.toString()
                     ),
-                    id = "visual-concepts"
+                    id = "visual-concepts",
+                    sourceIds = sources.map { it.id }
                 )
             }
             is GenerativeBlock.LiveCards -> {
