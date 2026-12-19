@@ -620,7 +620,7 @@ class VoiceAssistantEngine(
     }
 
     private fun sanitizeForSpeech(raw: String): String {
-        return raw
+        return VoiceProsodyPolicy.toSpeechText(raw)
             .replace(Regex("```[\\s\\S]*?```"), " Code block omitted. ")
             .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
             .replace(Regex("https?://\\S+"), "")
