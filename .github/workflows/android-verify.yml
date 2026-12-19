@@ -23,6 +23,8 @@ jobs:
           java-version: "17"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-includes: caches;notifications;wrapper
       - name: Generate ephemeral CI debug keystore
         run: |
           keytool -genkeypair -noprompt -keystore debug.keystore -storetype JKS -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
