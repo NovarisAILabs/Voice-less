@@ -2,6 +2,7 @@ package com.example
 
 import com.example.assistant.VoiceProsodyPolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoiceProsodyPolicyTest {
