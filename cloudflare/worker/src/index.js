@@ -113,6 +113,16 @@ export default {
       return json({ error: "Not found." }, 404);
     }
 
+    // Apply a conservative per-IP request budget before parsing or calling paid providers.
+    // Cloudflare Rate Limiting bindings are enforced at the edge and are scoped per colo.
+    const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+    if (env.CHAT_RATE_LIMITER) {
+      const { success } = await env.CHAT_RATE_LIMITER.limit({ key: clientIp });
+      if (!success) {
+        return json({ error: "Too many requests. Please wait a minute and try again." }, 429);
+      }
+    }
+
     const length = Number(request.headers.get("Content-Length") || 0);
     if (length > 64000) return json({ error: "Request is too large." }, 413);
 
