@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
+      - name: Check out source
+        uses: actions/checkout@v4
       - name: Run gateway unit tests (primary, fallback, and rate limit)
         working-directory: cloudflare/worker
         run: npm test
