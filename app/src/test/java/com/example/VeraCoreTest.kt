@@ -42,13 +42,19 @@ class VeraCoreTest {
         assertFalse(VeraCore.isSafeHttpUrl("https://user:pass@example.com"))
     }
 
-    @Test fun sourceValidationRemovesBrokenReferences() {
+    @Test fun sourceValidationRemovesBrokenReferencesAndDeduplicatesIds() {
         val response = VeraCore.Response("r", VeraCore.Status.COMPLETE, segments = listOf(
-            VeraCore.Segment("s",0,VeraCore.Kind.CITATION, mapOf("title" to "x"), listOf("good","missing"))
-        ), sources = listOf(VeraCore.Source("good","Good","https://example.com"), VeraCore.Source("bad","Bad","javascript:alert(1)")))
+            VeraCore.Segment("s",0,VeraCore.Kind.CITATION, mapOf("title" to "x"),
+                listOf("good","missing","good","duplicate"))
+        ), sources = listOf(
+            VeraCore.Source("good","Good","https://example.com"),
+            VeraCore.Source("bad","Bad","javascript:alert(1)"),
+            VeraCore.Source("duplicate","Unsafe first","javascript:alert(1)"),
+            VeraCore.Source("duplicate","Safe second","https://example.org")
+        ))
         val safe = VeraCore.validateSources(response)
         assertEquals(listOf("good"), safe.segments.single().sourceIds)
-        assertEquals(1, safe.sources.size)
+        assertEquals(listOf("good"), safe.sources.map { it.id })
     }
 
     @Test fun claimValidationRemovesUnknownAndUnsafeSources() {
