@@ -195,10 +195,16 @@ private fun SpatialMapCard(
         }
     }
 
-    val (distText, etaText) = when (transportMode) {
-        "flight" -> "264 km" to "45 min"
-        "transit" -> mapData.distance to "5 hr 20 min"
-        else -> mapData.distance to mapData.eta
+    // Only the route provider's supplied mode has grounded distance/ETA data.
+    // Never fabricate flight or transit estimates from the driving route.
+    val routeSummary = if (transportMode == "drive") {
+        listOf(mapData.distance, mapData.eta).filter { it.isNotBlank() }.joinToString(" · ")
+    } else {
+        when (transportMode) {
+            "flight" -> "Flight estimate unavailable"
+            "transit" -> "Transit estimate unavailable"
+            else -> "Live route estimate unavailable"
+        }
     }
 
     Surface(
@@ -265,7 +271,7 @@ private fun SpatialMapCard(
                 }
 
                 Text(
-                    text = "$distText · $etaText",
+                    text = routeSummary,
                     style = MonoTextStyle.copy(fontSize = 12.sp),
                     color = ext.success
                 )
@@ -374,26 +380,29 @@ private fun SpatialMapCard(
             }
 
             // AI Copilot Turn-by-Turn Banner
-            val currentStep = mapData.steps.find { it.id == activeStep } ?: mapData.steps.first()
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+            val currentStep = mapData.steps.firstOrNull { it.id == activeStep }
+                ?: mapData.steps.firstOrNull()
+            if (currentStep != null) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                    contentColor = MaterialTheme.colorScheme.onSurface
                 ) {
-                    Icon(Icons.Default.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = "Step ${currentStep.id}: ${currentStep.voiceGuidance}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Default.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "Step ${currentStep.id}: ${currentStep.voiceGuidance}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 
