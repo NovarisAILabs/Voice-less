@@ -1,4 +1,4 @@
-import { initializeApp, getApps, applicationDefault } from "firebase-admin/app";
+import { initializeApp, getApps, applicationDefault, cert, type ServiceAccount } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import type { Request } from "express";
 
@@ -8,10 +8,19 @@ function ensureFirebaseAdmin() {
     if (!projectId) {
       throw new Error("FIREBASE_PROJECT_ID must be set to verify Android user sign-in tokens.");
     }
-    initializeApp({
-      credential: applicationDefault(),
-      projectId,
-    });
+    const serviceAccountRaw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+    if (serviceAccountRaw) {
+      const parsed = JSON.parse(serviceAccountRaw) as ServiceAccount;
+      initializeApp({
+        credential: cert(parsed),
+        projectId,
+      });
+    } else {
+      initializeApp({
+        credential: applicationDefault(),
+        projectId,
+      });
+    }
   }
 }
 
