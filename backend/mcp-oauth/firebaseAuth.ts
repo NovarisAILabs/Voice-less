@@ -1,12 +1,15 @@
 import { initializeApp, getApps, applicationDefault, cert, type ServiceAccount } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
+import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import type { Request } from "express";
 
-function ensureFirebaseAdmin() {
+const DEFAULT_FIRESTORE_DATABASE_ID = "ai-studio-android-aurora-99217c72-d5cd-45d0-9b15-34073b1d8f66";
+
+export function ensureFirebaseAdmin() {
   if (getApps().length === 0) {
     const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
     if (!projectId) {
-      throw new Error("FIREBASE_PROJECT_ID must be set to verify Android user sign-in tokens.");
+      throw new Error("FIREBASE_PROJECT_ID must be set to initialize Firebase Admin.");
     }
     const serviceAccountRaw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
     if (serviceAccountRaw) {
@@ -22,6 +25,21 @@ function ensureFirebaseAdmin() {
       });
     }
   }
+}
+
+let cachedFirestore: Firestore | null = null;
+
+/**
+ * Returns the shared Firebase Admin Firestore instance targeting this project's
+ * named database by default (overridable via optional FIRESTORE_DATABASE_ID).
+ */
+export function getAdminFirestore(): Firestore {
+  if (!cachedFirestore) {
+    ensureFirebaseAdmin();
+    const databaseId = process.env.FIRESTORE_DATABASE_ID?.trim() || DEFAULT_FIRESTORE_DATABASE_ID;
+    cachedFirestore = getFirestore(databaseId);
+  }
+  return cachedFirestore;
 }
 
 /**

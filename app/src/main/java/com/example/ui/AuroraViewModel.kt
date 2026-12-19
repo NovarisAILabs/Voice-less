@@ -33,7 +33,11 @@ import com.example.data.mcp.WorkspaceFileEntry
 import com.example.data.preferences.UserSettings
 import com.example.data.remote.FirestoreMemory
 import com.example.di.AuroraAppContainer
+import com.example.domain.model.AgencyAgent
+import com.example.domain.model.AgencySyncState
 import com.example.domain.model.AiProviderSpec
+import com.example.domain.model.SquadRunState
+import com.example.domain.model.SquadStep
 import com.example.domain.model.AuroraRuntimeContext
 import com.example.domain.model.CanvasArtifact
 import com.example.domain.model.ChatMessage
@@ -267,6 +271,35 @@ class AuroraViewModel(
                 }
         } else {
             _guestMemories.asStateFlow()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val signedInUserId: String?
+        get() = currentUserId
+
+    private val _agencySyncState = MutableStateFlow<AgencySyncState>(AgencySyncState.Idle)
+    val agencySyncState: StateFlow<AgencySyncState> = _agencySyncState.asStateFlow()
+
+    private val _squadRunState = MutableStateFlow(SquadRunState())
+    val squadRunState: StateFlow<SquadRunState> = _squadRunState.asStateFlow()
+
+    private val _agencySquadModeEnabled = MutableStateFlow(true)
+    val agencySquadModeEnabled: StateFlow<Boolean> = _agencySquadModeEnabled.asStateFlow()
+
+    val agencyAgents: StateFlow<List<AgencyAgent>> =
+        if (currentUserId != null) {
+            container.firestoreRepository.observeAgents()
+                .catch { error ->
+                    val fsError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsError == null && error is CancellationException) throw error
+                    _uiState.update {
+                        it.copy(syncErrorMessage = fsError?.localizedMessage ?: error.localizedMessage)
+                    }
+                    emit(emptyList())
+                }
+        } else {
+            flowOf(emptyList())
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _uiState = MutableStateFlow(
@@ -753,6 +786,148 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
             var spokenOffset = 0
             if (shouldStreamSpeech) {
                 voiceEngine.beginStreamingSpeech()
+            }
+
+            val availableAgents = agencyAgents.value
+            val shouldRunAgencySquad =
+                _agencySquadModeEnabled.value &&
+                    availableAgents.isNotEmpty() &&
+                    directPhoneAction == null &&
+                    !isDeepResearchRequest &&
+                    !shouldRunSuiteUtility &&
+                    currentAttachments.isEmpty()
+
+            if (shouldRunAgencySquad) {
+                val contextSummary = priorMessages.takeLast(6).joinToString("\n") { turn ->
+                    val speaker = if (turn.isUser) "User" else "Assistant"
+                    "$speaker: ${turn.text.take(350)}"
+                }
+                try {
+                    val squadResult = container.jarvisAgencyDirector.runSquad(
+                        userPrompt = raw,
+                        availableAgents = availableAgents,
+                        priorContextSummary = contextSummary,
+                        onRouting = {
+                            _squadRunState.value = SquadRunState(
+                                isActive = true,
+                                isRouting = true,
+                                rationale = "Selecting specialist squad..."
+                            )
+                            updateAssistantMessage(assistantId) {
+                                it.copy(thinkingLabel = "Jarvis Director assembling squad...")
+                            }
+                        },
+                        onSquadSelected = { rationale, steps ->
+                            _squadRunState.value = SquadRunState(
+                                isActive = true,
+                                isRouting = false,
+                                rationale = rationale,
+                                steps = steps
+                            )
+                            updateAssistantMessage(assistantId) {
+                                it.copy(
+                                    thinkingLabel = "Running ${steps.joinToString(" → ") { s -> s.agentName }}..."
+                                )
+                            }
+                        },
+                        onStepUpdated = { updatedSteps ->
+                            _squadRunState.update { it.copy(steps = updatedSteps, isRouting = false) }
+                            val workingStep = updatedSteps.firstOrNull {
+                                it.status == com.example.domain.model.SquadStepStatus.WORKING
+                            }
+                            if (workingStep != null) {
+                                updateAssistantMessage(assistantId) {
+                                    it.copy(thinkingLabel = "${workingStep.agentName} working...")
+                                }
+                            }
+                        },
+                        onFinalAgentDelta = { accumulated ->
+                            updateAssistantMessage(assistantId) {
+                                it.copy(
+                                    text = accumulated,
+                                    thinkingLabel = "",
+                                    isWidgetStreaming = false
+                                )
+                            }
+                            if (shouldStreamSpeech) {
+                                val (readySentences, nextOffset) = extractCompleteSentences(
+                                    text = accumulated,
+                                    startIndex = spokenOffset
+                                )
+                                spokenOffset = nextOffset
+                                readySentences.forEach { sentence ->
+                                    voiceEngine.enqueueSpeechSentence(
+                                        sentence = sentence,
+                                        speed = settings.value.speechSpeed,
+                                        voiceName = settings.value.selectedVoice
+                                    )
+                                }
+                            }
+                        }
+                    )
+
+                    _squadRunState.update {
+                        it.copy(isActive = true, isRouting = false, steps = squadResult.steps)
+                    }
+                    val routeInfo = RouteInfo(
+                        providerId = "gemini_squad",
+                        label = squadResult.routedModelLabel,
+                        modelName = "gemini-4-hydrogen",
+                        routedVia = squadResult.squad.joinToString(" → ") { it.name }
+                    )
+                    _uiState.update { state ->
+                        val updatedMessages = state.messages.map { msg ->
+                            if (msg.id == assistantId) {
+                                msg.copy(
+                                    text = squadResult.finalMarkdown,
+                                    routeInfo = routeInfo,
+                                    thinkingLabel = "",
+                                    isStreaming = false,
+                                    isWidgetStreaming = false
+                                )
+                            } else msg
+                        }
+                        state.copy(messages = updatedMessages, isStreaming = false)
+                    }
+                    persistChatStateAsync()
+                    if (shouldStreamSpeech) {
+                        val tail = if (spokenOffset < squadResult.finalMarkdown.length) {
+                            squadResult.finalMarkdown.substring(spokenOffset).trim()
+                        } else ""
+                        if (tail.isNotEmpty()) {
+                            voiceEngine.enqueueSpeechSentence(
+                                sentence = tail,
+                                speed = settings.value.speechSpeed,
+                                voiceName = settings.value.selectedVoice
+                            )
+                        }
+                        voiceEngine.markSpeechStreamComplete()
+                    }
+                } catch (e: CancellationException) {
+                    _squadRunState.update { it.copy(isActive = false, isRouting = false) }
+                    throw e
+                } catch (e: Exception) {
+                    if (shouldStreamSpeech) voiceEngine.stopSpeaking()
+                    val errorMsg = e.localizedMessage ?: "Multi-agent squad execution failed."
+                    _squadRunState.update {
+                        it.copy(isActive = true, isRouting = false, errorMessage = errorMsg)
+                    }
+                    _uiState.update { state ->
+                        val updatedMessages = state.messages.map { msg ->
+                            if (msg.id == assistantId) {
+                                msg.copy(
+                                    thinkingLabel = "",
+                                    isStreaming = false,
+                                    isWidgetStreaming = false,
+                                    errorMessage = errorMsg
+                                )
+                            } else msg
+                        }
+                        state.copy(messages = updatedMessages, isStreaming = false)
+                    }
+                    persistChatStateAsync()
+                }
+                return@launch
             }
 
             container.aiRepository.streamResponse(
@@ -2991,6 +3166,102 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
             queryKey = "lagos"
         )
     )
+
+    fun toggleAgencySquadMode() {
+        _agencySquadModeEnabled.update { !it }
+    }
+
+    fun dismissSquadProgress() {
+        _squadRunState.value = SquadRunState()
+    }
+
+    fun dismissAgencySyncStatus() {
+        _agencySyncState.value = AgencySyncState.Idle
+    }
+
+    fun syncAgencyAgents() {
+        val uid = currentUserId
+        if (uid == null) {
+            _agencySyncState.value = AgencySyncState.Error("Sign in with Google first to sync agency agents to Firestore.")
+            return
+        }
+        viewModelScope.launch {
+            _agencySyncState.value = AgencySyncState.FetchingTree
+            try {
+                val result = container.agencyAgentSyncService.fetchAgencyAgents(
+                    syncedByUid = uid,
+                    onProgress = { completed, total, latestName ->
+                        _agencySyncState.value = AgencySyncState.Downloading(
+                            completed = completed,
+                            total = total,
+                            latestName = latestName
+                        )
+                    }
+                )
+                _agencySyncState.value = AgencySyncState.Saving(result.agents.size)
+                val savedCount = container.firestoreRepository
+                    .batchUpsertSystemAgents(uid, result.agents)
+                    .getOrThrow()
+                val skippedNote = if (result.skippedCount > 0) {
+                    " (${result.skippedCount} skipped)"
+                } else ""
+                _agencySyncState.value = AgencySyncState.Success(
+                    count = savedCount,
+                    message = "Synced $savedCount agency agents to Firestore$skippedNote."
+                )
+            } catch (e: CancellationException) {
+                _agencySyncState.value = AgencySyncState.Idle
+                throw e
+            } catch (e: Exception) {
+                _agencySyncState.value = AgencySyncState.Error(
+                    e.localizedMessage ?: "Failed to sync agency agents from GitHub."
+                )
+            }
+        }
+    }
+
+    fun createCustomAgent(
+        name: String,
+        department: String,
+        summary: String,
+        prompt: String,
+        onComplete: (Boolean, String?) -> Unit = { _, _ -> }
+    ) {
+        val uid = currentUserId
+        if (uid == null) {
+            onComplete(false, "Sign in with Google to save custom agents.")
+            return
+        }
+        viewModelScope.launch {
+            container.firestoreRepository.createCustomAgent(
+                userId = uid,
+                name = name,
+                department = department,
+                summary = summary,
+                prompt = prompt
+            ).onSuccess { created ->
+                _agencySyncState.value = AgencySyncState.Success(
+                    count = agencyAgents.value.size + 1,
+                    message = "Created custom agent \"${created.name}\"."
+                )
+                onComplete(true, null)
+            }.onFailure { err ->
+                onComplete(false, err.localizedMessage ?: "Could not create custom agent.")
+            }
+        }
+    }
+
+    fun deleteCustomAgent(agentId: String) {
+        val uid = currentUserId ?: return
+        viewModelScope.launch {
+            container.firestoreRepository.deleteCustomAgent(uid, agentId)
+                .onFailure { err ->
+                    _agencySyncState.value = AgencySyncState.Error(
+                        err.localizedMessage ?: "Could not delete custom agent."
+                    )
+                }
+        }
+    }
 
     override fun onCleared() {
         // Shared singletons (Kokoro voice runtime, DeviceActionController) outlive individual Activities/ViewModels.

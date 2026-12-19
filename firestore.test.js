@@ -255,3 +255,138 @@ test("MCP connections: owner CRUD works; cross-user, unauth, plaintext tokens, a
     aliceDb.doc(`users/${ALICE_UID}/mcpConnections/preset_notion`).delete()
   );
 });
+
+test("Agents collection: auth read, system agent sync, custom owner CRUD, and strict isolation/validation", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  const systemAgent = {
+    name: "Frontend Developer",
+    department: "Engineering",
+    summary: "Senior UI engineer specializing in Compose and modern frontend systems.",
+    prompt: "You are a Frontend Developer. Build crisp, accessible interfaces.",
+    isSystemAgent: true,
+    createdBy: ALICE_UID,
+    sourcePath: "engineering/frontend-developer.md",
+    createdAt: created,
+    updatedAt: created,
+  };
+
+  const customAgent = {
+    name: "Launch Copywriter",
+    department: "Marketing",
+    summary: "Writes concise launch announcements and release notes.",
+    prompt: "You are Launch Copywriter. Turn technical updates into crisp announcements.",
+    isSystemAgent: false,
+    createdBy: ALICE_UID,
+    createdAt: created,
+    updatedAt: created,
+  };
+
+  // Unauthenticated access denied
+  await assertFails(unauthDb.collection("agents").get());
+  await assertFails(unauthDb.doc("agents/eng_frontend_developer").set(systemAgent));
+
+  // Signed-in user can create & re-sync system agent, and cannot delete system agent
+  await assertSucceeds(aliceDb.doc("agents/eng_frontend_developer").set(systemAgent));
+  await assertSucceeds(bobDb.collection("agents").get());
+  await assertSucceeds(
+    bobDb.doc("agents/eng_frontend_developer").update({
+      summary: "Updated summary from sync.",
+      createdBy: BOB_UID,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(aliceDb.doc("agents/eng_frontend_developer").delete());
+
+  // Custom agent owner create, update, and delete; Bob can read but cannot tamper or delete
+  await assertSucceeds(aliceDb.doc("agents/custom_launch_copy").set(customAgent));
+  await assertSucceeds(bobDb.doc("agents/custom_launch_copy").get());
+  await assertFails(
+    bobDb.doc("agents/custom_launch_copy").update({
+      summary: "Hijacked",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(bobDb.doc("agents/custom_launch_copy").delete());
+  await assertSucceeds(
+    aliceDb.doc("agents/custom_launch_copy").update({
+      summary: "Updated summary by owner.",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject spoofing createdBy, flipping isSystemAgent, ghost fields, oversized prompt, or future timestamp
+  await assertFails(
+    bobDb.doc("agents/custom_spoof").set({
+      ...customAgent,
+      createdBy: ALICE_UID,
+    })
+  );
+  await assertFails(
+    aliceDb.doc("agents/custom_launch_copy").update({
+      isSystemAgent: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.doc("agents/custom_ghost").set({
+      ...customAgent,
+      id: "custom_ghost",
+    })
+  );
+  await assertFails(
+    aliceDb.doc("agents/custom_huge").set({
+      ...customAgent,
+      prompt: "x".repeat(32001),
+    })
+  );
+  await assertFails(
+    aliceDb.doc("agents/custom_future").set({
+      ...customAgent,
+      createdAt: new Date(Date.now() + 60000),
+      updatedAt: new Date(Date.now() + 60000),
+    })
+  );
+
+  // Owner can delete their own custom agent
+  await assertSucceeds(aliceDb.doc("agents/custom_launch_copy").delete());
+});
+
+test("Backend-only mcp_connections blocks all direct client reads and writes even for the owner", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`users/${ALICE_UID}/mcp_connections/github`).set({
+      user_id: ALICE_UID,
+      provider: "github",
+      tokens_encrypted: "v1:iv:tag:ciphertext",
+      code_verifier_encrypted: null,
+      oauth_state_nonce: null,
+      state_expires_at: null,
+      updated_at: new Date().toISOString(),
+    });
+  });
+
+  await assertFails(unauthDb.doc(`users/${ALICE_UID}/mcp_connections/github`).get());
+  await assertFails(aliceDb.collection(`users/${ALICE_UID}/mcp_connections`).get());
+  await assertFails(aliceDb.doc(`users/${ALICE_UID}/mcp_connections/github`).get());
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/mcp_connections/notion`).set({
+      user_id: ALICE_UID,
+      provider: "notion",
+      tokens_encrypted: "v1:iv:tag:client_attempt",
+    })
+  );
+  await assertFails(
+    aliceDb.doc(`users/${ALICE_UID}/mcp_connections/github`).update({
+      tokens_encrypted: "tampered",
+    })
+  );
+  await assertFails(aliceDb.doc(`users/${ALICE_UID}/mcp_connections/github`).delete());
+  await assertFails(bobDb.doc(`users/${ALICE_UID}/mcp_connections/github`).get());
+});

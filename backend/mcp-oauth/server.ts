@@ -1,7 +1,7 @@
 import express, { type Request, type Response } from "express";
 import { verifyFirebaseUserId } from "./firebaseAuth.js";
 import { registerMcpOAuthRoutes } from "./routes.js";
-import { createSupabaseConnectionStore } from "./supabaseStore.js";
+import { createFirestoreConnectionStore } from "./firestoreStore.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -15,7 +15,7 @@ app.get("/health", (_req: Request, res: Response) => {
   res.status(200).json({ ok: true });
 });
 
-const store = createSupabaseConnectionStore();
+const store = createFirestoreConnectionStore();
 registerMcpOAuthRoutes(app, store, verifyFirebaseUserId);
 
 const port = Number(process.env.PORT) || 10000;

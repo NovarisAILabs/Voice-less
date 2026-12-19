@@ -2,6 +2,8 @@ package com.example.di
 
 import android.content.Context
 import com.example.assistant.DeviceActionController
+import com.example.data.agents.AgencyAgentSyncService
+import com.example.data.agents.JarvisAgencyDirector
 import com.example.data.ai.AiRepository
 import com.example.data.ai.FirebaseAuroraAiRepository
 import com.example.data.engines.AuroraEngineSuite
@@ -37,6 +39,12 @@ class AuroraAppContainer(context: Context) {
     }
     val firestoreRepository: FirestoreAuroraRepository by lazy {
         FirestoreAuroraRepository(appContext)
+    }
+    val agencyAgentSyncService: AgencyAgentSyncService by lazy {
+        AgencyAgentSyncService()
+    }
+    val jarvisAgencyDirector: JarvisAgencyDirector by lazy {
+        JarvisAgencyDirector()
     }
     val preferencesRepository: UserPreferencesRepository by lazy {
         UserPreferencesRepository(appContext)

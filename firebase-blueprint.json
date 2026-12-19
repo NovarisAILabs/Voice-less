@@ -205,6 +205,61 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Agent": {
+      "title": "Agent",
+      "description": "A specialist AI agent in the multi-agent agency directory (either synced from GitHub as a system agent or created by a signed-in user).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Human-readable agent display name (1-120 chars)."
+        },
+        "department": {
+          "type": "string",
+          "description": "Agency department/category folder name (1-80 chars)."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Short summary (first 250 chars of prompt, max 300 chars)."
+        },
+        "prompt": {
+          "type": "string",
+          "description": "Full system prompt instructions (1-32000 chars)."
+        },
+        "isSystemAgent": {
+          "type": "boolean",
+          "description": "True for GitHub-synced agency system agents; false for user-authored custom agents."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who created or last synced the agent."
+        },
+        "sourcePath": {
+          "type": "string",
+          "description": "Optional source markdown path inside msitarzewski/agency-agents."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "name",
+        "department",
+        "summary",
+        "prompt",
+        "isSystemAgent",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -231,6 +286,12 @@
         "$ref": "#/entities/McpConnection"
       },
       "description": "User-scoped remote MCP OAuth connection metadata and dynamic client registrations."
+    },
+    "/agents/{agentId}": {
+      "schema": {
+        "$ref": "#/entities/Agent"
+      },
+      "description": "Multi-agent agency catalog containing system agents synced from GitHub and custom user agents."
     }
   }
 }

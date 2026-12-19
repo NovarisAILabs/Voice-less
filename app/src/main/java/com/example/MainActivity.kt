@@ -437,7 +437,18 @@ fun AuroraApp(
                                     },
                                     onRefreshLiveCards = { msgId -> viewModel.refreshChatLiveCards(msgId) },
                                     slidesExportStatus = viewModel.slidesExportStatus.collectAsStateWithLifecycle().value,
-                                    onExportSlides = viewModel::exportSlidesDeck
+                                    onExportSlides = viewModel::exportSlidesDeck,
+                                    agencyAgents = viewModel.agencyAgents.collectAsStateWithLifecycle().value,
+                                    agencyUserId = viewModel.signedInUserId,
+                                    agencySyncState = viewModel.agencySyncState.collectAsStateWithLifecycle().value,
+                                    squadRunState = viewModel.squadRunState.collectAsStateWithLifecycle().value,
+                                    agencySquadModeEnabled = viewModel.agencySquadModeEnabled.collectAsStateWithLifecycle().value,
+                                    onToggleSquadMode = viewModel::toggleAgencySquadMode,
+                                    onDismissSquadProgress = viewModel::dismissSquadProgress,
+                                    onSyncAgencyAgents = viewModel::syncAgencyAgents,
+                                    onDismissAgencySyncStatus = viewModel::dismissAgencySyncStatus,
+                                    onCreateCustomAgent = viewModel::createCustomAgent,
+                                    onDeleteCustomAgent = viewModel::deleteCustomAgent
                                 )
                             }
 

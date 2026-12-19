@@ -103,6 +103,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -147,8 +148,14 @@ import com.example.ui.components.AuroraCesiumEarthView
 import com.example.ui.components.AuroraCesiumGlobeView
 import com.example.ui.components.AuroraOpenMapViewport
 import com.example.ui.components.GenerativeBlockView
+import com.example.domain.model.AgencyAgent
+import com.example.domain.model.AgencySyncState
+import com.example.domain.model.SquadRunState
+import com.example.ui.components.AgencyToolbarStrip
+import com.example.ui.components.AgentDirectorySheet
 import com.example.ui.components.GlobeCityPin
 import com.example.ui.components.MarkdownRichText
+import com.example.ui.components.SquadProgressBar
 import com.example.ui.components.WidgetGeneratingShimmerCard
 import com.example.ui.theme.AuroraColors
 import com.example.ui.theme.LocalAuroraColors
@@ -201,9 +208,21 @@ fun ChatWorkspaceScreen(
     onExecuteDeviceAction: (String, String) -> Unit = { _, _ -> },
     onRefreshLiveCards: (String) -> Unit = {},
     slidesExportStatus: String? = null,
-    onExportSlides: (CanvasArtifact.SlidesArtifact, String) -> Unit = { _, _ -> }
+    onExportSlides: (CanvasArtifact.SlidesArtifact, String) -> Unit = { _, _ -> },
+    agencyAgents: List<AgencyAgent> = emptyList(),
+    agencyUserId: String? = null,
+    agencySyncState: AgencySyncState = AgencySyncState.Idle,
+    squadRunState: SquadRunState = SquadRunState(),
+    agencySquadModeEnabled: Boolean = true,
+    onToggleSquadMode: () -> Unit = {},
+    onDismissSquadProgress: () -> Unit = {},
+    onSyncAgencyAgents: () -> Unit = {},
+    onDismissAgencySyncStatus: () -> Unit = {},
+    onCreateCustomAgent: (String, String, String, String, (Boolean, String?) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    onDeleteCustomAgent: (String) -> Unit = {}
 ) {
     val ext = LocalAuroraColors.current
+    var showAgentDirectory by rememberSaveable { mutableStateOf(false) }
 
     if (isDrawerOpen && !isWideScreen) {
         BackHandler(onBack = onCloseDrawer)
@@ -217,6 +236,19 @@ fun ChatWorkspaceScreen(
                 .fillMaxHeight()
                 .background(MaterialTheme.colorScheme.background)
         ) {
+            AgencyToolbarStrip(
+                agentCount = agencyAgents.size,
+                squadModeEnabled = agencySquadModeEnabled,
+                syncState = agencySyncState,
+                onOpenDirectory = { showAgentDirectory = true },
+                onToggleSquadMode = onToggleSquadMode
+            )
+
+            SquadProgressBar(
+                squadState = squadRunState,
+                onDismiss = onDismissSquadProgress
+            )
+
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -313,6 +345,19 @@ fun ChatWorkspaceScreen(
                 onExportSlides = onExportSlides
             )
         }
+    }
+
+    if (showAgentDirectory) {
+        AgentDirectorySheet(
+            agents = agencyAgents,
+            currentUserId = agencyUserId,
+            syncState = agencySyncState,
+            onSyncAgents = onSyncAgencyAgents,
+            onDismissSyncStatus = onDismissAgencySyncStatus,
+            onCreateCustomAgent = onCreateCustomAgent,
+            onDeleteCustomAgent = onDeleteCustomAgent,
+            onDismiss = { showAgentDirectory = false }
+        )
     }
 }
 

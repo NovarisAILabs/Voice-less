@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import androidx.annotation.Keep
 import com.example.R
+import com.example.data.agents.AgencyAgentSyncService
+import com.example.domain.model.AgencyAgent
 import com.example.domain.model.ConversationSummary
 import com.example.domain.model.PluginItem
 import com.google.firebase.Firebase
@@ -706,6 +708,220 @@ class FirestoreAuroraRepository(
             check(uid == userId) { "Signed-in user mismatch." }
             db.collection("users").document(uid).collection("mcpConnections").document(safeProvider)
                 .delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path, auth)
+            Result.failure(e)
+        }
+    }
+
+    fun observeAgents(): Flow<List<AgencyAgent>> = flow {
+        val uid = requireUserId()
+        val path = "agents"
+        emitAll(
+            db.collection("agents")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.documents.mapNotNull { doc ->
+                        val name = doc.getString("name")?.trim().orEmpty()
+                        val department = doc.getString("department")?.trim().orEmpty()
+                        val summary = doc.getString("summary")?.trim().orEmpty()
+                        val prompt = doc.getString("prompt")?.trim().orEmpty()
+                        if (name.isEmpty() || prompt.isEmpty()) {
+                            return@mapNotNull null
+                        }
+                        val updatedTs = doc.getTimestamp(
+                            "updatedAt",
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ) ?: doc.getTimestamp(
+                            "createdAt",
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                        AgencyAgent(
+                            id = doc.id,
+                            name = name,
+                            department = department.ifBlank { "General" },
+                            summary = summary.ifBlank { prompt.take(AgencyAgentSyncService.MAX_SUMMARY_CHARS) },
+                            prompt = prompt,
+                            isSystemAgent = doc.getBoolean("isSystemAgent") ?: false,
+                            createdBy = doc.getString("createdBy").orEmpty(),
+                            sourcePath = doc.getString("sourcePath"),
+                            updatedAtMillis = updatedTs?.toDate()?.time ?: 0L
+                        )
+                    }.sortedWith(
+                        compareBy<AgencyAgent> { it.department.lowercase() }
+                            .thenBy { it.isSystemAgent }
+                            .thenBy { it.name.lowercase() }
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path, auth)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun batchUpsertSystemAgents(
+        userId: String,
+        agents: List<AgencyAgent>
+    ): Result<Int> {
+        val path = "agents"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            if (agents.isEmpty()) return Result.success(0)
+
+            val agentsCollection = db.collection("agents")
+            val existingSystemIds = agentsCollection
+                .whereEqualTo("isSystemAgent", true)
+                .get()
+                .await()
+                .documents
+                .map { it.id }
+                .toSet()
+
+            // Skip any doc ID that already exists as a user-owned custom agent so rules stay clean.
+            val existingCustomIds = agentsCollection
+                .whereEqualTo("isSystemAgent", false)
+                .get()
+                .await()
+                .documents
+                .map { it.id }
+                .toSet()
+
+            val writableAgents = agents.mapNotNull { agent ->
+                val safeId = AgencyAgentSyncService.sanitizeAgentDocId(agent.id)
+                if (safeId in existingCustomIds) return@mapNotNull null
+                val cleanName = agent.name.trim().take(AgencyAgentSyncService.MAX_NAME_CHARS)
+                val cleanDept = agent.department.trim().take(AgencyAgentSyncService.MAX_DEPARTMENT_CHARS).ifBlank { "General" }
+                val cleanPrompt = agent.prompt.trim().take(AgencyAgentSyncService.MAX_PROMPT_CHARS)
+                val cleanSummary = agent.summary.trim().take(300).ifBlank { cleanPrompt.take(250) }
+                if (cleanName.isEmpty() || cleanPrompt.isEmpty() || cleanSummary.isEmpty()) return@mapNotNull null
+                safeId to agent.copy(
+                    id = safeId,
+                    name = cleanName,
+                    department = cleanDept,
+                    summary = cleanSummary,
+                    prompt = cleanPrompt,
+                    isSystemAgent = true,
+                    createdBy = uid,
+                    sourcePath = agent.sourcePath?.trim()?.take(300)
+                )
+            }.distinctBy { it.first }
+
+            var writtenCount = 0
+            writableAgents.chunked(350).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { (docId, item) ->
+                    val docRef = agentsCollection.document(docId)
+                    if (docId in existingSystemIds) {
+                        val updates = mutableMapOf<String, Any>(
+                            "name" to item.name,
+                            "department" to item.department,
+                            "summary" to item.summary,
+                            "prompt" to item.prompt,
+                            "createdBy" to uid,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        item.sourcePath?.let { updates["sourcePath"] = it }
+                        batch.update(docRef, updates)
+                    } else {
+                        val payload = mutableMapOf<String, Any>(
+                            "name" to item.name,
+                            "department" to item.department,
+                            "summary" to item.summary,
+                            "prompt" to item.prompt,
+                            "isSystemAgent" to true,
+                            "createdBy" to uid,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        item.sourcePath?.let { payload["sourcePath"] = it }
+                        batch.set(docRef, payload)
+                    }
+                    writtenCount++
+                }
+                batch.commit().await()
+            }
+            Result.success(writtenCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path, auth)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createCustomAgent(
+        userId: String,
+        name: String,
+        department: String,
+        summary: String,
+        prompt: String
+    ): Result<AgencyAgent> {
+        val safeName = name.trim().take(AgencyAgentSyncService.MAX_NAME_CHARS)
+        val safeDept = department.trim().take(AgencyAgentSyncService.MAX_DEPARTMENT_CHARS).ifBlank { "Custom" }
+        val safePrompt = prompt.trim().take(AgencyAgentSyncService.MAX_PROMPT_CHARS)
+        val safeSummary = summary.trim().take(300).ifBlank {
+            safePrompt.replace(Regex("\\s+"), " ").take(AgencyAgentSyncService.MAX_SUMMARY_CHARS)
+        }
+        if (safeName.isEmpty() || safePrompt.isEmpty() || safeSummary.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Agent name and system prompt are required."))
+        }
+        val shortSlug = AgencyAgentSyncService.sanitizeAgentDocId(safeName).take(48)
+        val agentId = "custom_${shortSlug}_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+        val path = "agents/$agentId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val payload = mapOf(
+                "name" to safeName,
+                "department" to safeDept,
+                "summary" to safeSummary,
+                "prompt" to safePrompt,
+                "isSystemAgent" to false,
+                "createdBy" to uid,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("agents").document(agentId).set(payload).await()
+            Result.success(
+                AgencyAgent(
+                    id = agentId,
+                    name = safeName,
+                    department = safeDept,
+                    summary = safeSummary,
+                    prompt = safePrompt,
+                    isSystemAgent = false,
+                    createdBy = uid,
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path, auth)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCustomAgent(userId: String, agentId: String): Result<Unit> {
+        val safeId = agentId.trim()
+        val path = "agents/$safeId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            require(safeId.isNotEmpty()) { "Agent ID cannot be blank" }
+            db.collection("agents").document(safeId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
