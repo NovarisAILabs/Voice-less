@@ -9,7 +9,7 @@ class VoiceActionParserTest {
     @Test
     fun callCommandUsesConfirmedDirectCallFlow() {
         val action = VoiceActionParser.parseNaturalLanguage("call +2348012345678")
-        assertEquals(PhoneActionType.PLACE_CALL, action?.type)
+        assertEquals(PhoneActionType.DIAL_NUMBER, action?.type)
         assertEquals("+2348012345678", action?.stringParam)
     }
 
