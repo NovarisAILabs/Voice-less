@@ -87,13 +87,15 @@ internal object VeraCore {
     }
 
     fun validateSources(response: Response): Response {
-        val ids = response.sources.map { it.id }.toSet()
-        val safeSources = response.sources.filter { source ->
-            source.id.isNotBlank() && isSafeHttpUrl(source.url)
-        }
+        // A source ID must resolve to exactly one safe source. Keeping the first safe
+        // occurrence avoids ambiguous citation targets when provider output repeats IDs.
+        val safeSources = response.sources.asSequence()
+            .filter { it.id.isNotBlank() && isSafeHttpUrl(it.url) }
+            .distinctBy { it.id }
+            .toList()
         val safeIds = safeSources.map { it.id }.toSet()
         val segments = response.segments.map { segment ->
-            segment.copy(sourceIds = segment.sourceIds.filter { it in ids && it in safeIds })
+            segment.copy(sourceIds = segment.sourceIds.filter { it in safeIds }.distinct())
         }
         return response.copy(segments = segments, sources = safeSources)
     }
