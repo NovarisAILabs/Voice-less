@@ -104,9 +104,12 @@ fun attemptAutoSignIn(
         return
     }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        context.getString(R.string.default_web_client_id).takeIf { it.isNotBlank() }
     } catch (e: Exception) {
         Log.w(TAG, "default_web_client_id missing for auto sign-in", e)
+        null
+    } ?: run {
+        Log.w(TAG, "Google auto sign-in skipped: web client ID is not configured")
         onUnauthenticated()
         return
     }
@@ -151,10 +154,12 @@ fun onGoogleSignInClicked(
         return
     }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        context.getString(R.string.default_web_client_id).takeIf { it.isNotBlank() }
     } catch (e: Exception) {
         Log.w(TAG, "default_web_client_id missing for Google Sign-In", e)
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+        null
+    } ?: run {
+        onAuthError("Google Sign-In is not configured in this build. Add Firebase google-services.json or GOOGLE_WEB_CLIENT_ID.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
