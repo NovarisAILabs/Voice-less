@@ -27,15 +27,23 @@ internal object VoiceProsodyPolicy {
             raw.contains("😔") || raw.contains("😢") || raw.contains("🥺") || raw.contains("😟") -> Mood.EMPATHETIC
             else -> Mood.NEUTRAL
         }
+        val trailingVisualCue = spokenCues.any { (emoji, cue) ->
+            cue.isBlank() && raw.trimEnd().endsWith(emoji)
+        }
         var speech = raw
         spokenCues.forEach { (emoji, cue) ->
             speech = speech.replace(emoji, if (cue.isBlank()) " " else " $cue ")
         }
         speech = speech
-            .replace(Regex("[ \\t]{2,}"), " ")
+            .replace(Regex("\\s+"), " ")
             .replace(Regex(" +([,.;!?])"), "$1")
             .replace(Regex("([!?]){3,}"), "$1$1")
             .trim()
+        // A terminal decorative emoji often replaces the user's final punctuation.
+        // Restore a natural sentence ending only when that emoji was removed.
+        if (trailingVisualCue && speech.isNotEmpty() && speech.last() !in ".!?") {
+            speech += "."
+        }
 
         // Small, bounded pace changes are applied only to engines with a speed control.
         val multiplier = when (mood) {
