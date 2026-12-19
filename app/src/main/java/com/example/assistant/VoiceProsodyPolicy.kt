@@ -34,7 +34,7 @@ internal object VoiceProsodyPolicy {
         // Laughter marks the end of the preceding spoken thought before the laugh cue.
         listOf("🤣", "😂", "😆", "😄").forEach { emoji ->
             val cue = spokenCues.getValue(emoji)
-            speech = Regex("([\\p{L}\\p{N}])\\s*${Regex.escape(emoji)}")
+            speech = Regex("([\\p{L}\\p{N}])\\s*${Regex.escape(emoji)}(?=\\s+\\S)")
                 .replace(speech) { match -> "${match.groupValues[1]}. $cue" }
         }
         spokenCues.forEach { (emoji, cue) ->
