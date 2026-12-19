@@ -53,3 +53,9 @@ curl https://voiceless-ai-gateway.<your-subdomain>.workers.dev/health
 ```
 
 Then test `POST /v1/chat` with a small message. The Worker currently exposes a public endpoint; before broad production use, add abuse protection such as Cloudflare rate limiting and Firebase App Check/token verification.
+
+## Abuse protection
+
+The Worker uses a Cloudflare Rate Limiting binding named `CHAT_RATE_LIMITER` to cap the public chat endpoint at 20 requests per client IP per 60 seconds. Cloudflare's built-in rate limiter is enforced per data-center (colo), so it is a baseline cost-abuse control rather than a globally exact quota. The Worker returns HTTP 429 when the limit is exceeded. Keep provider keys in Worker secrets only.
+
+A live GitHub Actions smoke test sends a small real `POST /v1/chat` request after Worker changes and verifies that a configured provider returns a non-empty response. It retries briefly while the Cloudflare deployment is rolling out.
