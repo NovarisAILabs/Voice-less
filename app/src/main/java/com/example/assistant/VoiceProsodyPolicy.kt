@@ -31,6 +31,12 @@ internal object VoiceProsodyPolicy {
             cue.isBlank() && raw.trimEnd().endsWith(emoji)
         }
         var speech = raw
+        // Laughter marks the end of the preceding spoken thought before the laugh cue.
+        listOf("🤣", "😂", "😆", "😄").forEach { emoji ->
+            val cue = spokenCues.getValue(emoji)
+            speech = Regex("([\\p{L}\\p{N}])\\s*${Regex.escape(emoji)}")
+                .replace(speech) { match -> "${match.groupValues[1]}. $cue" }
+        }
         spokenCues.forEach { (emoji, cue) ->
             speech = speech.replace(emoji, if (cue.isBlank()) " " else " $cue ")
         }
