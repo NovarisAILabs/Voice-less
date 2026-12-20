@@ -104,7 +104,7 @@ fun attemptAutoSignIn(
         return
     }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        context.getString(context.resources.getIdentifier("default_web_client_id", "string", context.packageName).takeIf { it != 0 } ?: throw IllegalStateException("default_web_client_id resource is missing"))
     } catch (e: Exception) {
         Log.w(TAG, "default_web_client_id missing for auto sign-in", e)
         onUnauthenticated()
@@ -151,7 +151,7 @@ fun onGoogleSignInClicked(
         return
     }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        context.getString(context.resources.getIdentifier("default_web_client_id", "string", context.packageName).takeIf { it != 0 } ?: throw IllegalStateException("default_web_client_id resource is missing"))
     } catch (e: Exception) {
         Log.w(TAG, "default_web_client_id missing for Google Sign-In", e)
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
