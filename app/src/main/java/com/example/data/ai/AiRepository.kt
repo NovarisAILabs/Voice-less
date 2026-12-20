@@ -36,6 +36,7 @@ import com.example.domain.model.SpatialMapData
 import com.example.domain.model.VisualConceptItem
 import com.example.domain.model.VoiceCommandUiState
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
@@ -75,6 +76,7 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -2063,8 +2065,44 @@ class FirebaseAuroraAiRepository(
         onAccumulated: suspend (String) -> Unit
     ): TextStreamOutcome {
         val includeRemoteMcp = mcpClient?.hasEnabledRemoteToolsFor(activeSkills) == true
-        // Ordinary text turns use the server-side Gemini -> Groq gateway.
-        // Tool-enabled or remote-MCP turns stay on Firebase AI Logic.
+        val firebaseReady = runCatching { FirebaseApp.getInstance() }.isSuccess
+
+        // If this installation has no google-services.json, use the independently
+        // deployed Cloudflare Gemini/Groq gateway for every text turn. Never invoke
+        // Firebase AI as a fallback when Default FirebaseApp is absent.
+        if (!firebaseReady) {
+            try {
+                val gatewayMessages = runtimeContext.recentMessages
+                    .takeLast(10)
+                    .mapNotNull { turn ->
+                        val text = stripAuroraWidgets(turn.text).trim().take(1200)
+                        text.takeIf { it.isNotBlank() }?.let {
+                            CloudflareAiGateway.Message(content = it, isAssistant = !turn.isUser)
+                        }
+                    } + CloudflareAiGateway.Message(content = prompt, isAssistant = false)
+
+                val gatewayReply = cloudflareGateway.complete(
+                    messages = gatewayMessages,
+                    systemInstruction = GATEWAY_SYSTEM_INSTRUCTION
+                )
+                Log.i(
+                    TAG,
+                    "Cloudflare gateway answered without Firebase via ${gatewayReply.provider}/${gatewayReply.model}; fallbackUsed=${gatewayReply.fallbackUsed}"
+                )
+                onAccumulated(gatewayReply.text)
+                return TextStreamOutcome(text = gatewayReply.text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw IOException(
+                    "AURORA's AI gateway is temporarily unavailable. Firebase is not configured in this app build, so a Firebase fallback cannot be started.",
+                    e
+                )
+            }
+        }
+
+        // With Firebase configured, ordinary text still prefers the server-side
+        // Gemini -> Groq gateway; Firebase AI remains available for tool-enabled turns.
         if (!useTools && !includeRemoteMcp) {
             try {
                 val gatewayMessages = runtimeContext.recentMessages
@@ -2089,7 +2127,7 @@ class FirebaseAuroraAiRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Cloudflare gateway unavailable; falling back to Firebase AI Logic", e)
+                Log.w(TAG, "Cloudflare gateway unavailable; falling back to configured Firebase AI Logic", e)
             }
         }
         val primary = if (useTools) {
