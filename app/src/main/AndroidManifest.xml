@@ -66,6 +66,7 @@
     </queries>
 
     <application
+        android:name=".AuroraApplication"
         android:allowBackup="true"
         android:largeHeap="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
