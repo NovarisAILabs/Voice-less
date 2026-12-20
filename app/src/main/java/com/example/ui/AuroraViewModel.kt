@@ -182,9 +182,6 @@ class AuroraViewModel(
     private val _pendingMcpOAuthLaunchUrl = MutableStateFlow<String?>(null)
     val pendingMcpOAuthLaunchUrl: StateFlow<String?> = _pendingMcpOAuthLaunchUrl.asStateFlow()
 
-    private val _manualMcpAuthPrompt = MutableStateFlow<McpConnectOutcome.ManualAuthRequired?>(null)
-    val manualMcpAuthPrompt: StateFlow<McpConnectOutcome.ManualAuthRequired?> = _manualMcpAuthPrompt.asStateFlow()
-
     private val _slidesExportStatus = MutableStateFlow<String?>(null)
     val slidesExportStatus: StateFlow<String?> = _slidesExportStatus.asStateFlow()
 
@@ -282,7 +279,7 @@ class AuroraViewModel(
     private val _squadRunState = MutableStateFlow(SquadRunState())
     val squadRunState: StateFlow<SquadRunState> = _squadRunState.asStateFlow()
 
-    private val _agencySquadModeEnabled = MutableStateFlow(true)
+    private val _agencySquadModeEnabled = MutableStateFlow(false)
     val agencySquadModeEnabled: StateFlow<Boolean> = _agencySquadModeEnabled.asStateFlow()
 
     val agencyAgents: StateFlow<List<AgencyAgent>> =
@@ -1643,28 +1640,6 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         _pendingMcpOAuthLaunchUrl.value = null
     }
 
-    fun dismissManualMcpAuthPrompt() {
-        _manualMcpAuthPrompt.value = null
-    }
-
-    fun submitManualMcpAuthToken(token: String) {
-        val prompt = _manualMcpAuthPrompt.value ?: return
-        _manualMcpAuthPrompt.value = null
-        viewModelScope.launch {
-            _mcpActionStatus.value = "Signing in to ${prompt.serverName}..."
-            val outcome = container.mcpClient.completeManualTokenSignIn(
-                serverId = prompt.serverId,
-                serverName = prompt.serverName,
-                endpointUrl = prompt.endpointUrl,
-                token = token,
-                skillPack = prompt.skillPack,
-                loadingMode = prompt.loadingMode,
-                stdioCommand = prompt.stdioCommand
-            )
-            handleMcpConnectOutcome(prompt.serverName, prompt.endpointUrl, outcome, persistPluginRecord = false)
-        }
-    }
-
     private suspend fun handleMcpConnectOutcome(
         fallbackName: String,
         fallbackUrl: String,
@@ -1730,10 +1705,6 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                     )
                 }
                 _pendingMcpOAuthLaunchUrl.value = outcome.authorizationUrl
-            }
-            is McpConnectOutcome.ManualAuthRequired -> {
-                _mcpActionStatus.value = "${outcome.serverName} requires an access token to sign in."
-                _manualMcpAuthPrompt.value = outcome
             }
             is McpConnectOutcome.Failed -> {
                 _mcpActionStatus.value = "$fallbackName: ${outcome.message}"

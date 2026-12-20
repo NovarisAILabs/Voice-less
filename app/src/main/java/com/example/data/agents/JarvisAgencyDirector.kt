@@ -61,14 +61,15 @@ class JarvisAgencyDirector {
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = squadSchema
-                maxOutputTokens = 4096
+                maxOutputTokens = 512
                 thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
             },
             systemInstruction = content {
                 text(
                     "You are Jarvis Agency Director. Choose 1 to 3 specialist agents from the provided catalog " +
-                        "to collaborate sequentially on the user's request. Order them logically from planning/research " +
-                        "to execution to review/final polish. Only return exact agent ids from the catalog."
+                        "to collaborate sequentially on the user's request. Prefer 1 agent for simple questions, " +
+                        "2 for typical tasks, and 3 only for complex multi-step work. Order them logically from " +
+                        "planning to execution to final response. Only return exact agent ids from the catalog."
                 )
             }
         )
@@ -80,14 +81,15 @@ class JarvisAgencyDirector {
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = squadSchema
-                maxOutputTokens = 4096
+                maxOutputTokens = 512
                 thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
             },
             systemInstruction = content {
                 text(
                     "You are Jarvis Agency Director. Choose 1 to 3 specialist agents from the provided catalog " +
-                        "to collaborate sequentially on the user's request. Order them logically from planning/research " +
-                        "to execution to review/final polish. Only return exact agent ids from the catalog."
+                        "to collaborate sequentially on the user's request. Prefer 1 agent for simple questions, " +
+                        "2 for typical tasks, and 3 only for complex multi-step work. Order them logically from " +
+                        "planning to execution to final response. Only return exact agent ids from the catalog."
                 )
             }
         )
@@ -156,16 +158,36 @@ class JarvisAgencyDirector {
                 previousOutputs = previousOutputs
             )
 
-            val primaryAgentModel = createAgentModel(
-                modelName = "gemini-4-hydrogen",
-                thinkingLevel = ThinkingLevel.LOW,
-                agent = agent
-            )
-            val fallbackAgentModel = createAgentModel(
-                modelName = "gemini-3.5-flash-lite",
-                thinkingLevel = ThinkingLevel.MINIMAL,
-                agent = agent
-            )
+            val primaryAgentModel = if (isLastAgent) {
+                createAgentModel(
+                    modelName = "gemini-4-hydrogen",
+                    thinkingLevel = ThinkingLevel.LOW,
+                    agent = agent,
+                    maxOutputTokens = 4096
+                )
+            } else {
+                createAgentModel(
+                    modelName = "gemini-3.5-flash-lite",
+                    thinkingLevel = ThinkingLevel.MINIMAL,
+                    agent = agent,
+                    maxOutputTokens = 1024
+                )
+            }
+            val fallbackAgentModel = if (isLastAgent) {
+                createAgentModel(
+                    modelName = "gemini-3.5-flash-lite",
+                    thinkingLevel = ThinkingLevel.MINIMAL,
+                    agent = agent,
+                    maxOutputTokens = 2048
+                )
+            } else {
+                createAgentModel(
+                    modelName = "gemini-4-hydrogen",
+                    thinkingLevel = ThinkingLevel.LOW,
+                    agent = agent,
+                    maxOutputTokens = 1024
+                )
+            }
 
             try {
                 val output = runWithFallback(
@@ -226,7 +248,8 @@ class JarvisAgencyDirector {
     private fun createAgentModel(
         modelName: String,
         thinkingLevel: ThinkingLevel,
-        agent: AgencyAgent
+        agent: AgencyAgent,
+        maxOutputTokens: Int = 4096
     ): GenerativeModel {
         val systemText = buildString {
             append(agent.prompt.trim())
@@ -240,7 +263,7 @@ class JarvisAgencyDirector {
         return Firebase.ai.generativeModel(
             modelName = modelName,
             generationConfig = generationConfig {
-                maxOutputTokens = 4096
+                this.maxOutputTokens = maxOutputTokens
                 thinkingConfig = thinkingConfig { this.thinkingLevel = thinkingLevel }
             },
             systemInstruction = content { text(systemText) }

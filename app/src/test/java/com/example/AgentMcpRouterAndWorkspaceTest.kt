@@ -329,8 +329,12 @@ class AgentMcpRouterAndWorkspaceTest {
         )
         assertFalse(directCb.isBackendCallback)
 
-        val githubPreset = EssentialMcpCatalog.presets.first { it.id == "preset_github" }
-        assertNull(githubPreset.signInAssistUrl)
-        assertFalse(githubPreset.description.contains("token", ignoreCase = true))
+        EssentialMcpCatalog.presets.forEach { preset ->
+            assertNull("${preset.id} should not expose a token-page signInAssistUrl", preset.signInAssistUrl)
+            assertFalse(
+                "${preset.id} description should not ask for tokens",
+                preset.description.contains("token", ignoreCase = true)
+            )
+        }
     }
 }

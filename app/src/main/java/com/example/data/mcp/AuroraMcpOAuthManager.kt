@@ -409,8 +409,8 @@ class AuroraMcpOAuthManager(
 
         if (authMeta == null) {
             return@withContext McpOAuthStartResult.NeedsManualTokenAssist(
-                reason = "$serverName uses token authentication rather than browser MCP OAuth discovery. Sign in on $serverName to generate an access token, or paste your token below.",
-                signInAssistUrl = signInAssistUrl
+                reason = "$serverName does not expose browser OAuth sign-in discovery. Connect it through a server-managed OAuth integration instead.",
+                signInAssistUrl = null
             )
         }
 
@@ -418,15 +418,15 @@ class AuroraMcpOAuthManager(
         val regEndpoint = authMeta.registrationEndpoint
         if (regEndpoint.isNullOrBlank()) {
             return@withContext McpOAuthStartResult.NeedsManualTokenAssist(
-                reason = "$serverName requires a pre-registered OAuth client or personal access token. Open $serverName in your browser to create a token and paste it below.",
-                signInAssistUrl = signInAssistUrl ?: authMeta.authorizationEndpoint
+                reason = "$serverName requires a server-registered OAuth app before one-tap browser sign-in can be used.",
+                signInAssistUrl = null
             )
         }
 
         val clientId = resolveOrRegisterClient(serverId, regEndpoint, mcpEndpointUrl)
             ?: return@withContext McpOAuthStartResult.NeedsManualTokenAssist(
-                reason = "$serverName did not accept automatic app registration. You can sign in via browser to create a token and paste it here.",
-                signInAssistUrl = signInAssistUrl
+                reason = "$serverName declined automatic browser OAuth registration. Configure OAuth on the backend to enable one-tap sign-in.",
+                signInAssistUrl = null
             )
 
         // 4. Generate PKCE (S256) + CSRF state and build authorization URL

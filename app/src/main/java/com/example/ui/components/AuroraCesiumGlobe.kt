@@ -15,6 +15,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,9 +44,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -311,6 +315,7 @@ private fun AuroraCesiumCoreView(
     val ownerId = remember { UUID.randomUUID().toString() }
     val lifecycleOwner = LocalLifecycleOwner.current
     val ionToken = remember { resolveCesiumIonToken() }
+    val fallbackBitmap = rememberLivingEarthFallbackBitmap()
     var loading by remember { mutableStateOf(true) }
     var pageLoaded by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -583,51 +588,87 @@ private fun AuroraCesiumCoreView(
             )
         } else {
             val isStandby = !failed && !crashPaused && !isActiveOwner
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF030814))
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                    .background(Color(0xFF030814)),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = if (isStandby) "3D Globe On Standby" else "3D Earth Globe Paused",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = if (isStandby) {
-                        "One 3D globe runs at a time to protect graphics memory."
-                    } else {
-                        "Renderer recovered cleanly from hardware context pressure."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF94A3B8),
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = {
-                        if (isStandby) {
-                            CesiumWebViewCoordinator.claim(ownerId)
-                        } else {
-                            failed = false
-                            loading = true
-                            CesiumWebViewCoordinator.clearCrashGuardAndClaim(ownerId)
-                        }
-                    },
-                    modifier = Modifier.testTag(if (isStandby) "cesium_focus_button" else "cesium_retry_button")
+                if (fallbackBitmap != null) {
+                    Image(
+                        bitmap = fallbackBitmap,
+                        contentDescription = "3D Earth preview",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(14.dp)
+                            .alpha(0.45f)
+                    )
+                }
+                Surface(
+                    color = Color(0xCC020617),
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    modifier = Modifier.padding(16.dp)
                 ) {
-                    Text(if (isStandby) "Focus 3D Globe" else "Reload 3D Globe")
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = if (isStandby) "3D Globe On Standby" else "3D Earth Globe Paused",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = if (isStandby) {
+                                "One 3D globe runs at a time to protect graphics memory."
+                            } else {
+                                "Renderer recovered cleanly from hardware context pressure."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF94A3B8),
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                if (isStandby) {
+                                    CesiumWebViewCoordinator.claim(ownerId)
+                                } else {
+                                    failed = false
+                                    loading = true
+                                    CesiumWebViewCoordinator.clearCrashGuardAndClaim(ownerId)
+                                }
+                            },
+                            modifier = Modifier.testTag(if (isStandby) "cesium_focus_button" else "cesium_retry_button")
+                        ) {
+                            Text(if (isStandby) "Focus 3D Globe" else "Reload 3D Globe")
+                        }
+                    }
                 }
             }
         }
 
         if (loading && shouldRenderWebView) {
+            if (fallbackBitmap != null) {
+                Image(
+                    bitmap = fallbackBitmap,
+                    contentDescription = "Loading 3D Earth",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(14.dp)
+                        .alpha(0.7f)
+                )
+            }
             CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(28.dp),
+                strokeWidth = 2.5.dp,
                 color = MaterialTheme.colorScheme.primary
             )
         }

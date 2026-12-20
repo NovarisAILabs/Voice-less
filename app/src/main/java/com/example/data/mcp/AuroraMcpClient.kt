@@ -71,16 +71,6 @@ sealed interface McpConnectOutcome {
         val serverName: String,
         val authorizationUrl: String
     ) : McpConnectOutcome
-    data class ManualAuthRequired(
-        val serverId: String,
-        val serverName: String,
-        val endpointUrl: String,
-        val skillPack: AgentSkillPack,
-        val loadingMode: McpLoadingMode,
-        val stdioCommand: String,
-        val reason: String,
-        val signInAssistUrl: String?
-    ) : McpConnectOutcome
     data class Failed(val message: String, val record: McpServerRecord? = null) : McpConnectOutcome
 }
 
@@ -449,15 +439,23 @@ class AuroraMcpClient(
                 )
             }
             is McpOAuthStartResult.NeedsManualTokenAssist -> {
-                McpConnectOutcome.ManualAuthRequired(
-                    serverId = serverId,
-                    serverName = cleanName,
+                val failedRec = McpServerRecord(
+                    id = serverId,
+                    name = cleanName,
                     endpointUrl = validUrl,
+                    enabled = true,
+                    status = McpConnectionState.ERROR,
+                    lastError = oauthStart.reason.take(140),
                     skillPack = resolvedSkill,
                     loadingMode = resolvedLoading,
-                    stdioCommand = stdioCommand,
-                    reason = oauthStart.reason,
-                    signInAssistUrl = oauthStart.signInAssistUrl
+                    headers = mergedHeaders,
+                    stdioCommand = stdioCommand
+                )
+                upsertServer(failedRec)
+                saveCustomServers()
+                McpConnectOutcome.Failed(
+                    message = oauthStart.reason,
+                    record = failedRec
                 )
             }
         }
@@ -575,41 +573,6 @@ class AuroraMcpClient(
         if (backendProxy.isConfigured()) {
             backendProxy.disconnectProvider(provider)
         }
-    }
-
-    suspend fun completeManualTokenSignIn(
-        serverId: String,
-        serverName: String,
-        endpointUrl: String,
-        token: String,
-        skillPack: AgentSkillPack,
-        loadingMode: McpLoadingMode,
-        stdioCommand: String = ""
-    ): McpConnectOutcome {
-        val cleanTok = token.trim()
-        if (cleanTok.isEmpty()) {
-            return McpConnectOutcome.Failed("Enter a valid access token to connect $serverName.")
-        }
-        oauthManager.saveManualToken(serverId, cleanTok)
-        val authVal = if (cleanTok.startsWith("Bearer ", ignoreCase = true)) cleanTok else "Bearer $cleanTok"
-        val res = connectAndRegisterServer(
-            name = serverName,
-            rawUrl = endpointUrl,
-            existingId = serverId,
-            skillPack = skillPack,
-            loadingMode = loadingMode,
-            headers = mapOf("Authorization" to authVal),
-            stdioCommand = stdioCommand
-        )
-        return res.fold(
-            onSuccess = { McpConnectOutcome.Connected(it) },
-            onFailure = { err ->
-                McpConnectOutcome.Failed(
-                    message = err.message ?: "Unable to connect to $serverName",
-                    record = _servers.value.find { it.id == serverId }
-                )
-            }
-        )
     }
 
     suspend fun importMcpServersJson(rawJson: String): Result<List<McpServerRecord>> {
@@ -808,8 +771,6 @@ class AuroraMcpClient(
             is McpConnectOutcome.Failed -> Result.failure(IOException(outcome.message))
             is McpConnectOutcome.OAuthBrowserRequired ->
                 Result.failure(IOException("Sign-in required in browser for ${outcome.serverName}"))
-            is McpConnectOutcome.ManualAuthRequired ->
-                Result.failure(IOException(outcome.reason))
         }
     }
 

@@ -325,6 +325,13 @@ fun AuroraWidgetSandboxCard(
                                 view: WebView?,
                                 detail: RenderProcessGoneDetail?
                             ): Boolean {
+                                webViewRef = null
+                                view?.let { deadView ->
+                                    runCatching {
+                                        (deadView.parent as? ViewGroup)?.removeView(deadView)
+                                        deadView.destroy()
+                                    }
+                                }
                                 rendererFailed = true
                                 return true
                             }
@@ -628,38 +635,93 @@ private fun ExpandedPlaceMapDialog(
                             "https://maps.google.com/maps?q=${place.lat},${place.lng}&t=m&z=15&output=embed"
                         }
                         var isStreamLoading by remember { mutableStateOf(true) }
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { ctx ->
-                                WebView(ctx).apply {
-                                    setBackgroundColor(AndroidColor.rgb(5, 9, 20))
-                                    settings.apply {
-                                        javaScriptEnabled = true
-                                        domStorageEnabled = true
-                                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                        loadWithOverviewMode = true
-                                        useWideViewPort = true
-                                    }
-                                    webViewClient = object : WebViewClient() {
-                                        override fun onPageFinished(view: WebView?, url: String?) {
-                                            isStreamLoading = false
-                                        }
-                                    }
-                                    loadUrl(embedUrl)
-                                }
-                            },
-                            onRelease = { view ->
-                                runCatching {
-                                    view.stopLoading()
-                                    view.destroy()
+                        var streamRendererFailed by remember { mutableStateOf(false) }
+                        if (streamRendererFailed) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "Map renderer restarted",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Switch to 2D Map or reload the Google Maps preview.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF94A3B8)
+                                )
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Button(
+                                    onClick = {
+                                        streamRendererFailed = false
+                                        isStreamLoading = true
+                                    },
+                                    modifier = Modifier.testTag("retry_expanded_map_button")
+                                ) {
+                                    Text("Reload Map")
                                 }
                             }
-                        )
-                        if (isStreamLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.align(Alignment.Center),
-                                color = AuroraColors.OrbCyan
+                        } else {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { ctx ->
+                                    WebView(ctx).apply {
+                                        setBackgroundColor(AndroidColor.rgb(5, 9, 20))
+                                        setLayerType(android.view.View.LAYER_TYPE_NONE, null)
+                                        settings.apply {
+                                            javaScriptEnabled = true
+                                            domStorageEnabled = true
+                                            allowFileAccess = false
+                                            allowContentAccess = false
+                                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                            loadWithOverviewMode = true
+                                            useWideViewPort = true
+                                        }
+                                        webViewClient = object : WebViewClient() {
+                                            override fun onPageFinished(view: WebView?, url: String?) {
+                                                isStreamLoading = false
+                                            }
+
+                                            override fun onRenderProcessGone(
+                                                view: WebView?,
+                                                detail: RenderProcessGoneDetail?
+                                            ): Boolean {
+                                                view?.let { deadView ->
+                                                    runCatching {
+                                                        (deadView.parent as? ViewGroup)?.removeView(deadView)
+                                                        deadView.destroy()
+                                                    }
+                                                }
+                                                isStreamLoading = false
+                                                streamRendererFailed = true
+                                                return true
+                                            }
+                                        }
+                                        loadUrl(embedUrl)
+                                    }
+                                },
+                                onRelease = { view ->
+                                    runCatching {
+                                        (view.parent as? ViewGroup)?.removeView(view)
+                                        view.stopLoading()
+                                        view.loadUrl("about:blank")
+                                        view.removeAllViews()
+                                        view.destroy()
+                                    }
+                                }
                             )
+                            if (isStreamLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.align(Alignment.Center),
+                                    color = AuroraColors.OrbCyan
+                                )
+                            }
                         }
                     }
                     "map_2d" -> {

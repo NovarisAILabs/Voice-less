@@ -15,7 +15,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,8 +46,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -58,6 +65,7 @@ import com.example.domain.model.MapPoint
 import com.example.domain.navigation.RouteCoordinate
 import com.example.ui.theme.AuroraColors
 import com.example.ui.theme.MonoTextStyle
+import kotlinx.coroutines.delay
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -81,6 +89,20 @@ data class LivingEarthConfig(
     val background: String = "#02040a"
 )
 
+@Composable
+internal fun rememberLivingEarthFallbackBitmap(): ImageBitmap? {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            context.assets.open("living_earth/media/earth-fallback.webp").use { stream ->
+                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }
+        }.onFailure {
+            Log.w(LIVING_EARTH_TAG, "Unable to decode earth-fallback.webp", it)
+        }.getOrNull()
+    }
+}
+
 /**
  * Interactive 3D Living Earth WebGL shader viewport powered by NASA Blue Marble,
  * Black Marble nighttime city lights, dynamic drifting cloud cover, ocean specular
@@ -102,6 +124,7 @@ fun AuroraLivingEarthView(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val fallbackBitmap = rememberLivingEarthFallbackBitmap()
     var loading by remember { mutableStateOf(true) }
     var pageLoaded by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -109,6 +132,13 @@ fun AuroraLivingEarthView(
     var cloudsEnabled by remember { mutableStateOf(true) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val viewDestroyed = remember { AtomicBoolean(true) }
+
+    LaunchedEffect(loading, failed) {
+        if (loading && !failed) {
+            delay(2_500L)
+            loading = false
+        }
+    }
 
     val latestMarkers by rememberUpdatedState(markers)
     val latestRoute by rememberUpdatedState(routeCoords)
@@ -196,7 +226,24 @@ fun AuroraLivingEarthView(
         }
     }
 
-    Box(modifier = modifier.testTag("aurora_living_earth_view")) {
+    Box(
+        modifier = modifier
+            .background(Color(0xFF02040A))
+            .testTag("aurora_living_earth_view")
+    ) {
+        // Native bundled globe backdrop so the 3D card is never blank during load or crash recovery.
+        if (fallbackBitmap != null && (loading || failed)) {
+            Image(
+                bitmap = fallbackBitmap,
+                contentDescription = "3D Earth preview",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(14.dp)
+                    .alpha(if (failed) 0.55f else 0.92f)
+            )
+        }
+
         if (!failed) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -354,28 +401,49 @@ fun AuroraLivingEarthView(
                 }
             )
         } else {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF02040A))
+                    .background(Color(0x6602040A))
                     .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                contentAlignment = Alignment.Center
             ) {
-                Text("Living Earth 3D paused", style = MaterialTheme.typography.titleSmall, color = Color.White)
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = {
-                    failed = false
-                    loading = true
-                }) {
-                    Text("Reload Globe")
+                Surface(
+                    color = Color(0xCC020617),
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            "Living Earth 3D paused",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                failed = false
+                                loading = true
+                            },
+                            modifier = Modifier.testTag("living_earth_reload_button")
+                        ) {
+                            Text("Reload Globe")
+                        }
+                    }
                 }
             }
         }
 
         if (loading && !failed) {
             CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(28.dp),
+                strokeWidth = 2.5.dp,
                 color = MaterialTheme.colorScheme.primary
             )
         }
@@ -534,6 +602,8 @@ private fun buildLivingEarthHtml(
     z-index: 1;
   }
   #earthCanvas {
+    position: relative;
+    z-index: 1;
     width: 100%;
     height: 100%;
     display: block;
@@ -547,7 +617,9 @@ private fun buildLivingEarthHtml(
     height: 82%;
     object-fit: contain;
     clip-path: circle(44%);
-    display: none;
+    display: block;
+    z-index: 0;
+    pointer-events: none;
   }
   #overlaySvg {
     position: absolute;
@@ -582,8 +654,8 @@ private fun buildLivingEarthHtml(
 <div id="stage">
   <canvas id="sky"></canvas>
   <div id="globeWrap">
-    <canvas id="earthCanvas"></canvas>
     <img id="fallbackImg" src="${LIVING_EARTH_ORIGIN}media/earth-fallback.webp" alt="Earth from space" />
+    <canvas id="earthCanvas"></canvas>
     <svg id="overlaySvg"></svg>
     <div id="pinLabels"></div>
   </div>
@@ -591,18 +663,31 @@ private fun buildLivingEarthHtml(
 <script>
 (function(){
   const VERT = 'attribute vec2 vertices;void main(){gl_Position=vec4(vertices,0.,1.);}';
-  const FRAG = `precision highp float;
+  const FRAG = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
 uniform vec2 resolution,viewAngles;
 uniform sampler2D daytime,lights;
 uniform vec3 sunDir;
-uniform float time,weather,water,shine,nightLight,daylight;
+uniform float time,weather,water,shine,nightLight,daylight,fastMode;
 const float PI=3.14159265359;
 mat3 yaw(float a){float s=sin(a),c=cos(a);return mat3(c,0.,-s,0.,1.,0.,s,0.,c);}
 mat3 pitch(float a){float s=sin(a),c=cos(a);return mat3(1.,0.,0.,0.,c,s,0.,-s,c);}
 float hash(vec3 p){p=fract(p*.3183099+vec3(.11,.47,.73))*17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float noise3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
 vec3 swirl(vec3 p,vec3 axis,float spin){float along=dot(p,axis);float angle=spin*exp(-40.*(1.-along));return p*cos(angle)+cross(axis,p)*sin(angle)+axis*along*(1.-cos(angle));}
+float cloudsLite(vec3 n){
+  vec3 wind=yaw(time*.008)*n;
+  float n1=noise3(wind*4.8);
+  float n2=noise3(wind*10.4+vec3(3.1,1.7,-2.4));
+  float field=0.62*n1+0.38*n2;
+  float threshold=mix(.68,.46,weather);
+  return smoothstep(threshold-.1,threshold+.18,field)*smoothstep(0.,.2,weather);
+}
 float clouds(vec3 n,float detailScale){
+  if(fastMode>0.5) return cloudsLite(n);
   float jet=sin(n.y*8.);
   vec3 wind=yaw(time*.004+.025*sin(time*.05+n.y*9.))*n;
   vec3 q=yaw(.105*jet)*wind;
@@ -643,16 +728,16 @@ void main(){
   mat3 orientation=yaw(viewAngles.x)*pitch(viewAngles.y);
   vec3 earth=orientation*n;
   vec2 st=mapUV(earth);
-  vec3 tex=sampleMap(daytime,st);
+  vec3 tex=max(sampleMap(daytime,st),vec3(0.0001));
   float ocean=smoothstep(.022,.13,tex.b-max(tex.r,tex.g)*1.19);
   vec3 oceanGrade=mix(vec3(.52,.94,1.1),vec3(.67,.80,1.08),water);
   vec3 albedo=mix(pow(tex,vec3(1.38))*vec3(1.14,1.15,1.13),pow(tex,vec3(1.22))*oceanGrade+vec3(.002,.018,.048)*water,ocean);
   float s=dot(n,sunDir);
   float day=smoothstep(-.13,.28,s);
   float diffuse=.055+max(0.,s)*.95;
-  vec3 bright=albedo*diffuse*daylight+pow(albedo,vec3(.81))*.14;
+  vec3 bright=albedo*diffuse*daylight+pow(max(albedo,vec3(0.0001)),vec3(.81))*.14;
   float highlight=pow(max(0.,dot(reflect(-sunDir,n),vec3(0,0,1))),mix(17.,95.,shine));
-  float crinkle=.78+.22*noise3(earth*240.+vec3(time*.22));
+  float crinkle=fastMode>0.5?0.9:(.78+.22*noise3(earth*240.+vec3(time*.22)));
   bright+=vec3(.86,.93,1.)*highlight*ocean*shine*crinkle*.54;
   float city=sampleMap(lights,st).r;
   float emitted=nightLight*3.6*pow(max(0.,(city-.028)/.972),.58);
@@ -663,10 +748,9 @@ void main(){
   vec3 globe=mix(dark,bright,day);
   float lightThroughClouds=1.;
   if(weather>0.){
-    float detailScale=smoothstep(65.,280.,n.z*resolution.x*.44);
+    float detailScale=fastMode>0.5?0.0:smoothstep(65.,280.,n.z*resolution.x*.44);
     float cloud=clouds(earth,detailScale);
-    vec3 offset=orientation*sunDir*(.008+.008*(1.-day));
-    float shade=clouds(normalize(earth+offset),detailScale);
+    float shade=fastMode>0.5?cloud*0.4:clouds(normalize(earth+orientation*sunDir*(.008+.008*(1.-day))),detailScale);
     globe*=1.-shade*.36*day;
     float relief=clamp(cloud-shade,-.45,.45);
     float light=(.40+.60*max(0.,s))*(.76+.24*cloud)+.40*relief;
@@ -676,7 +760,7 @@ void main(){
     lightThroughClouds=1.-cloud*.63;
   }
   globe+=cityGlow*lightThroughClouds;
-  float limb=pow(1.-max(0.,n.z),3.6);
+  float limb=pow(max(0.,1.-max(0.,n.z)),3.6);
   globe+=vec3(.06,.24,.53)*limb*rimLight*.54;
   globe+=vec3(.22,.083,.015)*exp(-pow((s-.018)*13.,2.))*limb*.37;
   float coverage=1.-smoothstep(1.-aa,1.+aa,r);
@@ -708,10 +792,27 @@ void main(){
   let yaw = 0.08, pitch = 0.14;
   let targetYaw = null, targetPitch = null;
   let clock = 0, last = 0, frame = 0;
-  let available = false, destroyed = false, paused = false;
+  let available = false, destroyed = false, paused = false, isSoftwareRenderer = false, firstFrameShown = false;
   let dragging = null;
   let gl = null, program = null, buffer = null, uniforms = null, textures = [];
   let overlayMarkers = [], overlayRoute = [], livePin = null;
+
+  function showFallback() {
+    available = false;
+    firstFrameShown = false;
+    if (frame) { cancelAnimationFrame(frame); frame = 0; }
+    canvas.style.display = 'none';
+    fallbackImg.style.display = 'block';
+    renderPinsAndRoutes();
+  }
+
+  function hideFallbackAfterDraw() {
+    if (!firstFrameShown && available) {
+      firstFrameShown = true;
+      fallbackImg.style.display = 'none';
+      canvas.style.display = 'block';
+    }
+  }
 
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
   const lerpAngle = (a, b, t) => {
@@ -808,15 +909,22 @@ void main(){
     }
   }
 
+  let softwareFrameTimer = 0;
   function render(now) {
     frame = 0;
     if (!available || destroyed || paused || document.hidden) return;
-    const elapsed = last ? clamp((now - last) / 1000, 0, 0.05) : 0;
+    const minFrameGapMs = isSoftwareRenderer ? 66 : 0;
+    if (minFrameGapMs > 0 && now - softwareFrameTimer < minFrameGapMs) {
+      schedule();
+      return;
+    }
+    softwareFrameTimer = now;
+    const elapsed = last ? clamp((now - last) / 1000, 0, 0.08) : 0;
     last = now;
     clock += elapsed;
     if (targetYaw !== null && targetPitch !== null && !dragging) {
-      yaw = lerpAngle(yaw, targetYaw, 0.12);
-      pitch = pitch + (targetPitch - pitch) * 0.12;
+      yaw = lerpAngle(yaw, targetYaw, 0.16);
+      pitch = pitch + (targetPitch - pitch) * 0.16;
       if (Math.abs(pitch - targetPitch) < 0.005 && Math.abs(((targetYaw - yaw + Math.PI) % (Math.PI * 2)) - Math.PI) < 0.005) {
         yaw = targetYaw; pitch = targetPitch; targetYaw = null; targetPitch = null;
       }
@@ -826,7 +934,8 @@ void main(){
 
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 2 || rect.height < 2) { schedule(); return; }
-    const ratio = Math.min(window.devicePixelRatio || 1, 1.6, 920 / Math.max(rect.width, rect.height));
+    const maxDim = isSoftwareRenderer ? 420 : 880;
+    const ratio = Math.min(window.devicePixelRatio || 1, isSoftwareRenderer ? 1.0 : 1.5, maxDim / Math.max(rect.width, rect.height));
     const w = Math.max(1, Math.round(rect.width * ratio));
     const h = Math.max(1, Math.round(rect.height * ratio));
     if (canvas.width !== w || canvas.height !== h) {
@@ -846,7 +955,15 @@ void main(){
     gl.uniform1f(uniforms.shine, settings.shine / 100);
     gl.uniform1f(uniforms.nightLight, settings.cityLights / 100);
     gl.uniform1f(uniforms.daylight, settings.daylight / 100);
+    gl.uniform1f(uniforms.fastMode, isSoftwareRenderer ? 1.0 : 0.0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (!firstFrameShown) {
+      if (gl.getError() !== gl.NO_ERROR) {
+        showFallback();
+        return;
+      }
+      hideFallbackAfterDraw();
+    }
 
     renderPinsAndRoutes();
     if (settings.speed > 0 || settings.weather > 0 || targetYaw !== null || dragging) {
@@ -866,24 +983,46 @@ void main(){
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.crossOrigin = 'anonymous';
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Failed image: ' + url));
+      const timer = setTimeout(() => reject(new Error('Image timeout: ' + url)), 6000);
+      img.onload = () => { clearTimeout(timer); resolve(img); };
+      img.onerror = () => { clearTimeout(timer); reject(new Error('Failed image: ' + url)); };
       img.src = url;
     });
   }
 
+  function detectSoftwareRenderer(ctx) {
+    try {
+      const dbg = ctx.getExtension('WEBGL_debug_renderer_info');
+      const raw = dbg ? String(ctx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : String(ctx.getParameter(ctx.RENDERER) || '');
+      return /swiftshader|llvmpipe|software|subzero|mesa|emulator|angle.*swift/i.test(raw);
+    } catch (_) {
+      return true;
+    }
+  }
+
   async function init() {
     drawStars();
+    renderPinsAndRoutes();
     try {
-      gl = canvas.getContext('webgl', { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
+      gl = canvas.getContext('webgl', { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power', failIfMajorPerformanceCaveat: false });
       if (!gl) throw new Error('WebGL unavailable');
+      isSoftwareRenderer = detectSoftwareRenderer(gl);
+
+      canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        showFallback();
+      }, false);
+      canvas.addEventListener('webglcontextrestored', () => {
+        if (!destroyed) init();
+      }, false);
+
       program = gl.createProgram();
       gl.attachShader(program, compileShader(gl.VERTEX_SHADER, VERT));
       gl.attachShader(program, compileShader(gl.FRAGMENT_SHADER, FRAG));
       gl.linkProgram(program);
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('Program link failed');
       gl.useProgram(program);
-      uniforms = Object.fromEntries(['resolution','viewAngles','sunDir','time','weather','water','shine','nightLight','daylight'].map(k => [k, gl.getUniformLocation(program, k)]));
+      uniforms = Object.fromEntries(['resolution','viewAngles','sunDir','time','weather','water','shine','nightLight','daylight','fastMode'].map(k => [k, gl.getUniformLocation(program, k)]));
       buffer = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
@@ -903,17 +1042,21 @@ void main(){
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        if (isSoftwareRenderer) {
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        } else {
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+          gl.generateMipmap(gl.TEXTURE_2D);
+        }
         gl.uniform1i(gl.getUniformLocation(program, ['daytime','lights'][i]), i);
         return t;
       });
+      if (gl.getError() !== gl.NO_ERROR) throw new Error('WebGL texture error');
       available = true;
       render(performance.now());
     } catch (e) {
-      available = false;
-      canvas.style.display = 'none';
-      fallbackImg.style.display = 'block';
+      showFallback();
     }
   }
 

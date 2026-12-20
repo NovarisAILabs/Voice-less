@@ -98,7 +98,7 @@ object EssentialMcpCatalog {
             isRemoteHttps = true,
             requiresAuth = true,
             supportsOAuthLogin = true,
-            signInAssistUrl = "https://dash.cloudflare.com/profile/api-tokens",
+            signInAssistUrl = null,
             starterPrompt = "Use Cloudflare MCP to check my Cloudflare account and Workers"
         ),
         EssentialMcpPreset(
@@ -137,7 +137,7 @@ object EssentialMcpCatalog {
             isRemoteHttps = true,
             requiresAuth = true,
             supportsOAuthLogin = true,
-            signInAssistUrl = "https://linear.app/settings/api",
+            signInAssistUrl = null,
             starterPrompt = "Use Linear MCP to show my active issues and current sprint"
         ),
         EssentialMcpPreset(
@@ -151,7 +151,7 @@ object EssentialMcpCatalog {
             isRemoteHttps = true,
             requiresAuth = true,
             supportsOAuthLogin = true,
-            signInAssistUrl = "https://www.notion.so/profile/integrations",
+            signInAssistUrl = null,
             starterPrompt = "Use Notion MCP to search my recent workspace notes and docs"
         ),
         EssentialMcpPreset(
@@ -165,7 +165,7 @@ object EssentialMcpCatalog {
             isRemoteHttps = true,
             requiresAuth = true,
             supportsOAuthLogin = true,
-            signInAssistUrl = "https://vercel.com/account/tokens",
+            signInAssistUrl = null,
             starterPrompt = "Use Vercel MCP to inspect my latest deployments and projects"
         ),
         EssentialMcpPreset(
@@ -179,7 +179,7 @@ object EssentialMcpCatalog {
             isRemoteHttps = true,
             requiresAuth = true,
             supportsOAuthLogin = true,
-            signInAssistUrl = "https://supabase.com/dashboard/account/tokens",
+            signInAssistUrl = null,
             starterPrompt = "Use Supabase MCP to list my projects and database tables"
         ),
         EssentialMcpPreset(

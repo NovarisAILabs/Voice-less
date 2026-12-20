@@ -10,7 +10,9 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -2129,10 +2131,13 @@ private fun AuroraCodePreviewSandbox(
     modifier: Modifier = Modifier
 ) {
     var webViewRef by remember(html) { mutableStateOf<WebView?>(null) }
-    DisposableEffect(html) {
+    var rendererFailed by remember(html) { mutableStateOf(false) }
+    var reloadKey by remember(html) { mutableIntStateOf(0) }
+    DisposableEffect(html, reloadKey) {
         onDispose {
             runCatching {
                 webViewRef?.apply {
+                    (parent as? ViewGroup)?.removeView(this)
                     stopLoading()
                     loadUrl("about:blank")
                     removeAllViews()
@@ -2148,31 +2153,91 @@ private fun AuroraCodePreviewSandbox(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.clip(MaterialTheme.shapes.large)
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    webViewClient = WebViewClient()
-                    loadDataWithBaseURL("https://aurora.local/", html, "text/html", "UTF-8", null)
-                    webViewRef = this
-                }
-            },
-            update = { view ->
-                if (view.tag != html) {
-                    view.tag = html
-                    view.loadDataWithBaseURL("https://aurora.local/", html, "text/html", "UTF-8", null)
+        if (rendererFailed) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Preview renderer restarted",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "The embedded preview ran low on graphics memory.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF94A3B8)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = {
+                        rendererFailed = false
+                        reloadKey++
+                    },
+                    modifier = Modifier.testTag("retry_code_preview_button")
+                ) {
+                    Text("Reload Preview")
                 }
             }
-        )
+        } else {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        setLayerType(View.LAYER_TYPE_NONE, null)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        webViewClient = object : WebViewClient() {
+                            override fun onRenderProcessGone(
+                                view: WebView?,
+                                detail: RenderProcessGoneDetail?
+                            ): Boolean {
+                                webViewRef = null
+                                view?.let { deadView ->
+                                    runCatching {
+                                        (deadView.parent as? ViewGroup)?.removeView(deadView)
+                                        deadView.destroy()
+                                    }
+                                }
+                                rendererFailed = true
+                                return true
+                            }
+                        }
+                        tag = html
+                        loadDataWithBaseURL("https://aurora.local/", html, "text/html", "UTF-8", null)
+                        webViewRef = this
+                    }
+                },
+                update = { view ->
+                    if (!rendererFailed && view.tag != html) {
+                        view.tag = html
+                        view.loadDataWithBaseURL("https://aurora.local/", html, "text/html", "UTF-8", null)
+                    }
+                },
+                onRelease = { view ->
+                    if (webViewRef === view) webViewRef = null
+                    runCatching {
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        view.stopLoading()
+                        view.loadUrl("about:blank")
+                        view.removeAllViews()
+                        view.destroy()
+                    }
+                }
+            )
+        }
     }
 }
 

@@ -330,7 +330,6 @@ fun PluginsScreen(
     essentialPresets: List<EssentialMcpPreset> = emptyList(),
     workspaceFiles: List<WorkspaceFileEntry> = emptyList(),
     mcpActionStatus: String? = null,
-    manualAuthPrompt: McpConnectOutcome.ManualAuthRequired? = null,
     searchQuery: String,
     activeCategory: String,
     showMcpDialog: Boolean,
@@ -347,8 +346,6 @@ fun PluginsScreen(
     onOpenWorkspacePreview: () -> Unit = {},
     onClearWorkspace: () -> Unit = {},
     onDismissMcpStatus: () -> Unit = {},
-    onSubmitManualAuthToken: (String) -> Unit = {},
-    onDismissManualAuthPrompt: () -> Unit = {},
     onTestMcpServer: (String) -> Unit = {},
     onToggleMcpServer: (String, Boolean) -> Unit = { _, _ -> },
     onRemoveMcpServer: (String) -> Unit = {},
@@ -665,7 +662,7 @@ fun PluginsScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Tune,
-                                                contentDescription = "Edit URL or token for ${preset.name}",
+                                                contentDescription = "Edit endpoint URL for ${preset.name}",
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -994,7 +991,6 @@ fun PluginsScreen(
     if (showMcpDialog) {
         var name by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("") }
-        var authToken by remember { mutableStateOf("") }
         var selectedMode by remember { mutableStateOf(McpLoadingMode.ON_DEMAND) }
         AlertDialog(
             onDismissRequest = onCloseMcpDialog,
@@ -1017,14 +1013,6 @@ fun PluginsScreen(
                         onValueChange = { url = it },
                         label = { Text("Streamable HTTP MCP URL") },
                         placeholder = { Text("https://docs.mcp.cloudflare.com/mcp") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = authToken,
-                        onValueChange = { authToken = it },
-                        label = { Text("Bearer Token (Optional)") },
-                        placeholder = { Text("ghp_... or API key") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1054,7 +1042,7 @@ fun PluginsScreen(
                 Button(
                     onClick = {
                         if (name.isNotBlank() && url.isNotBlank()) {
-                            onAddCustomMcp(name, url, authToken, selectedMode)
+                            onAddCustomMcp(name, url, "", selectedMode)
                         }
                     },
                     enabled = name.isNotBlank() && url.isNotBlank()
@@ -1116,7 +1104,6 @@ fun PluginsScreen(
 
     presetToConfigure?.let { preset ->
         var bridgeUrl by remember(preset.id) { mutableStateOf(preset.defaultUrl) }
-        var token by remember(preset.id) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { presetToConfigure = null },
             containerColor = ext.surfaceHigh,
@@ -1140,36 +1127,12 @@ fun PluginsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (preset.id != "preset_github" && (preset.requiresAuth || !preset.isRemoteHttps)) {
-                        OutlinedTextField(
-                            value = token,
-                            onValueChange = { token = it },
-                            label = { Text("Access / Bearer Token (Optional)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    preset.signInAssistUrl?.takeIf { it.startsWith("https://") }?.let { assistUrl ->
-                        OutlinedButton(
-                            onClick = {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(assistUrl)).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                runCatching { context.startActivity(intent) }
-                            },
-                            shape = CircleShape
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Open ${preset.name} Sign-In / Token Page")
-                        }
-                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onConnectPreset(preset, bridgeUrl, token.takeIf { it.isNotBlank() })
+                        onConnectPreset(preset, bridgeUrl, null)
                         presetToConfigure = null
                     },
                     enabled = bridgeUrl.isNotBlank()
@@ -1179,61 +1142,6 @@ fun PluginsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { presetToConfigure = null }) { Text("Cancel") }
-            }
-        )
-    }
-
-    manualAuthPrompt?.let { authReq ->
-        var tokenInput by remember(authReq.serverId) { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = onDismissManualAuthPrompt,
-            containerColor = ext.surfaceHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface,
-            title = { Text("Sign In to ${authReq.serverName}", style = MaterialTheme.typography.headlineMedium) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = authReq.reason,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    authReq.signInAssistUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { url ->
-                        OutlinedButton(
-                            onClick = {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                runCatching { context.startActivity(intent) }
-                            },
-                            shape = CircleShape,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Sign In & Get Token in Browser")
-                        }
-                    }
-                    OutlinedTextField(
-                        value = tokenInput,
-                        onValueChange = { tokenInput = it },
-                        label = { Text("Paste Access Token") },
-                        placeholder = { Text("Token or Bearer credential") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { onSubmitManualAuthToken(tokenInput) },
-                    enabled = tokenInput.isNotBlank()
-                ) {
-                    Text("Verify & Connect")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissManualAuthPrompt) { Text("Cancel") }
             }
         )
     }

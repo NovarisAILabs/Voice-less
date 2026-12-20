@@ -468,7 +468,6 @@ fun AuroraApp(
                                 val mcpServers by viewModel.mcpServers.collectAsStateWithLifecycle()
                                 val workspaceFiles by viewModel.workspaceFiles.collectAsStateWithLifecycle()
                                 val mcpActionStatus by viewModel.mcpActionStatus.collectAsStateWithLifecycle()
-                                val manualAuthPrompt by viewModel.manualMcpAuthPrompt.collectAsStateWithLifecycle()
                                 PluginsScreen(
                                     plugins = plugins,
                                     mcpServers = mcpServers,
@@ -476,7 +475,6 @@ fun AuroraApp(
                                     essentialPresets = viewModel.essentialMcpPresets,
                                     workspaceFiles = workspaceFiles,
                                     mcpActionStatus = mcpActionStatus,
-                                    manualAuthPrompt = manualAuthPrompt,
                                     searchQuery = uiState.pluginsSearchQuery,
                                     activeCategory = uiState.activePluginCategory,
                                     showMcpDialog = uiState.showMcpDialog,
@@ -493,8 +491,6 @@ fun AuroraApp(
                                     onOpenWorkspacePreview = viewModel::openWorkspacePreview,
                                     onClearWorkspace = viewModel::clearWorkspace,
                                     onDismissMcpStatus = viewModel::clearMcpActionStatus,
-                                    onSubmitManualAuthToken = viewModel::submitManualMcpAuthToken,
-                                    onDismissManualAuthPrompt = viewModel::dismissManualMcpAuthPrompt,
                                     onTestMcpServer = viewModel::testMcpServer,
                                     onToggleMcpServer = viewModel::toggleMcpServer,
                                     onRemoveMcpServer = viewModel::removeMcpServer,
