@@ -10,6 +10,22 @@ private const val TAG = "AppCheckInit"
 private val appCheckInstalled = AtomicBoolean(false)
 
 /**
+ * Initializes the default Firebase app once when valid Google Services resources
+ * are packaged. Missing project configuration is non-fatal so guest/gateway mode
+ * can still start; Firebase-backed features remain unavailable until configured.
+ */
+fun initializeFirebaseApp(context: Context): Boolean {
+    val appCtx = context.applicationContext
+    return try {
+        FirebaseApp.getApps(appCtx).isNotEmpty() ||
+            FirebaseApp.initializeApp(appCtx) != null
+    } catch (e: Exception) {
+        Log.e(TAG, "Failed to initialize FirebaseApp", e)
+        false
+    }
+}
+
+/**
  * Safely initializes FirebaseApp (if needed) and installs the build-type-specific
  * App Check provider once per process.
  *
@@ -17,16 +33,7 @@ private val appCheckInstalled = AtomicBoolean(false)
  */
 fun configureAppCheck(context: Context, intent: Intent?): Boolean {
     val appCtx = context.applicationContext
-    val firebaseReady = try {
-        if (FirebaseApp.getApps(appCtx).isEmpty()) {
-            FirebaseApp.initializeApp(appCtx) != null
-        } else {
-            true
-        }
-    } catch (e: Exception) {
-        Log.e(TAG, "Failed to initialize FirebaseApp", e)
-        false
-    }
+    val firebaseReady = initializeFirebaseApp(appCtx)
 
     if (!firebaseReady) {
         return false
