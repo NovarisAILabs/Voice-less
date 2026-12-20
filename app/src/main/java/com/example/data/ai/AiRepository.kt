@@ -79,6 +79,11 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "FirebaseAuroraAi"
+private const val GATEWAY_SYSTEM_INSTRUCTION =
+    "You are AURORA, a helpful Android personal assistant. Be clear, natural, accurate, and concise by default. " +
+        "Use Markdown only when it improves readability. You cannot directly operate the user phone, make calls, change settings, browse live websites, or verify real-time facts in this chat endpoint. " +
+        "Never claim that you performed an action or checked live information unless the supplied conversation context explicitly confirms it. " +
+        "If a request needs device tools or live search, explain that the relevant AURORA tool flow is needed."
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 
@@ -173,7 +178,8 @@ class FirebaseAuroraAiRepository(
         searchAndMapRepository = searchAndMapRepository
     ),
     private val mcpClient: AuroraMcpClient? = null,
-    private val widgetPhotoHydrator: WikimediaPhotoHydrator = WikimediaPhotoHydrator()
+    private val widgetPhotoHydrator: WikimediaPhotoHydrator = WikimediaPhotoHydrator(),
+    private val cloudflareGateway: CloudflareAiGateway = CloudflareAiGateway()
 ) : AiRepository {
 
     override val isFirebaseBacked: Boolean = true
@@ -2057,6 +2063,35 @@ class FirebaseAuroraAiRepository(
         onAccumulated: suspend (String) -> Unit
     ): TextStreamOutcome {
         val includeRemoteMcp = mcpClient?.hasEnabledRemoteToolsFor(activeSkills) == true
+        // Ordinary text turns use the server-side Gemini -> Groq gateway.
+        // Tool-enabled or remote-MCP turns stay on Firebase AI Logic.
+        if (!useTools && !includeRemoteMcp) {
+            try {
+                val gatewayMessages = runtimeContext.recentMessages
+                    .takeLast(10)
+                    .mapNotNull { turn ->
+                        val text = stripAuroraWidgets(turn.text).trim().take(1200)
+                        text.takeIf { it.isNotBlank() }?.let {
+                            CloudflareAiGateway.Message(content = it, isAssistant = !turn.isUser)
+                        }
+                    } + CloudflareAiGateway.Message(content = prompt, isAssistant = false)
+
+                val gatewayReply = cloudflareGateway.complete(
+                    messages = gatewayMessages,
+                    systemInstruction = GATEWAY_SYSTEM_INSTRUCTION
+                )
+                Log.i(
+                    TAG,
+                    "Cloudflare gateway answered via ${gatewayReply.provider}/${gatewayReply.model}; fallbackUsed=${gatewayReply.fallbackUsed}"
+                )
+                onAccumulated(gatewayReply.text)
+                return TextStreamOutcome(text = gatewayReply.text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Cloudflare gateway unavailable; falling back to Firebase AI Logic", e)
+            }
+        }
         val primary = if (useTools) {
             getDynamicToolModel(activeSkills, includeRemoteMcp, preferLiteModel)
         } else {
