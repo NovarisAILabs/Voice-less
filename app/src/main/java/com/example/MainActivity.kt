@@ -403,7 +403,7 @@ fun AuroraApp(
                                         viewModel.switchView(WorkspaceView.SETTINGS)
                                     },
                                     onOpenThemeStudio = {
-                                        viewModel.selectSettingsTab("general")
+                                        viewModel.selectSettingsTab("themes")
                                         viewModel.switchView(WorkspaceView.SETTINGS)
                                     },
                                     onOpenExplore = { viewModel.switchView(WorkspaceView.EXPLORE) }
