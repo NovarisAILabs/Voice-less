@@ -211,7 +211,7 @@ class FirebaseAuroraAiRepository(
             "You are AURORA, a fast, sharp, natural Android personal assistant powered by Google Gemini. " +
                 "Respond like a great modern assistant (clear, warm, direct, and genuinely smart). " +
                 "Naturally weave expressive, context-fitting emojis (such as ✨, 💡, 🚀, 😊, 📍, 🔥, 🎯) into your responses to add warmth, clarity, and personality without cluttering technical code blocks. " +
-                "You can open existing app sections with navigateWorkspace when the user explicitly asks: chat, universal workspace, explore, plugins, settings, memory, themes, or intelligence. " +
+                "You can open existing app sections with navigateWorkspace when the user explicitly asks: chat, explore, plugins, settings, memory, themes, or intelligence. The Universal Workspace is opened by its contextual chat button after a task starts, not by assistant navigation. " +
                 "Creative generation is a background capability: do not navigate to a Creative Studio page; show generated previews inline in chat. " +
                 "Never claim that a button was pressed or a device action completed unless its tool response confirms it. " +
                 "Never repeat the user's question back to them. Skip robotic filler like 'Certainly!' or 'I would be happy to help.' " +
@@ -239,7 +239,7 @@ class FirebaseAuroraAiRepository(
 
     private val navigateWorkspaceDeclaration = FunctionDeclaration(
         name = "navigateWorkspace",
-        description = "Opens an existing AURORA workspace destination or contextual panel. Use only for explicit user requests to open or switch sections; never invent destinations. Creative generation stays in the background and returns previews in chat.",
+        description = "Opens an existing AURORA app section. Use only for explicit user requests to open or switch sections; allowed destinations: chat, explore, plugins, settings, memory, themes, intelligence. Universal Workspace is opened only through its contextual chat button. Creative generation stays in the background and returns previews in chat.",
         parameters = mapOf(
             "destination" to Schema.string("One of: chat, explore, plugins, settings, memory, themes, intelligence")
         )
@@ -2406,7 +2406,7 @@ class FirebaseAuroraAiRepository(
                     when (call.name) {
                         "navigateWorkspace" -> {
                             val destination = call.args["destination"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase(Locale.US)
-                            val allowed = setOf("chat", "universal", "explore", "plugins", "settings", "memory", "themes", "intelligence")
+                            val allowed = setOf("chat", "explore", "plugins", "settings", "memory", "themes", "intelligence")
                             val accepted = destination in allowed && onWorkspaceNavigate != null
                             if (accepted) onWorkspaceNavigate?.invoke(destination)
                             val fnResponse = buildJsonObject {
