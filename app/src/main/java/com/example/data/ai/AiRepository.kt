@@ -1339,7 +1339,8 @@ class FirebaseAuroraAiRepository(
                 },
                 onToolStatus = { status ->
                     emit(AiStreamEvent.Thinking(route, status))
-                }
+                },
+                onWorkspaceNavigate = onWorkspaceNavigate
             ) { acc ->
                 val extracted = extractAuroraWidget(acc)
                 emit(
@@ -2259,6 +2260,7 @@ class FirebaseAuroraAiRepository(
         activeSkills: Set<AgentSkillPack> = setOf(AgentSkillPack.CORE_DOCS),
         onFlyTo: (suspend (GlobeFlyTarget) -> Unit)? = null,
         onToolStatus: (suspend (String) -> Unit)? = null,
+        onWorkspaceNavigate: ((String) -> Unit)? = null,
         onAccumulated: suspend (String) -> Unit
     ): TextStreamOutcome {
         val includeRemoteMcp = mcpClient?.hasEnabledRemoteToolsFor(activeSkills) == true
