@@ -1744,7 +1744,7 @@ class FirebaseAuroraAiRepository(
             val uriValue = raw.substringAfter("::", raw)
             if (!uriValue.startsWith("content://") && !uriValue.startsWith("file://")) return@forEach
             val uri = runCatching { Uri.parse(uriValue) }.getOrNull() ?: return@forEach
-            val mime = resolver.getType(uri) ?: when (name.substringAfterLast('.', "").lowercase(Locale.US)) {
+            val mime = resolver.getType(uri)?.takeUnless { it == "application/octet-stream" } ?: when (name.substringAfterLast('.', "").lowercase(Locale.US)) {
                 "pdf" -> "application/pdf"
                 "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                 "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -1755,6 +1755,7 @@ class FirebaseAuroraAiRepository(
                 "png" -> "image/png"
                 "jpg", "jpeg" -> "image/jpeg"
                 "webp" -> "image/webp"
+                "heic", "heif" -> "image/heif"
                 else -> "application/octet-stream"
             }
             val remainingBytes = (MAX_INLINE_ATTACHMENT_BYTES - totalAttachmentBytes).coerceAtLeast(0)
