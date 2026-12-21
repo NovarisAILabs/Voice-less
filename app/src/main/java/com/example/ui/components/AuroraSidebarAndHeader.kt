@@ -667,43 +667,98 @@ private fun historyIcon(key: String): ImageVector = when (key) {
 @Composable
 fun WorkspaceMemoryDialog(
     memories: List<FirestoreMemory>,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSave: (String?, String) -> Unit = { _, _ -> },
+    onDelete: (String) -> Unit = {}
 ) {
-    val ext = LocalAuroraColors.current
+    var query by remember { mutableStateOf("") }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var draft by remember { mutableStateOf("") }
+    var showEditor by remember { mutableStateOf(false) }
+    val filtered = remember(memories, query) {
+        val q = query.trim().lowercase()
+        if (q.isBlank()) memories else memories.filter { it.text.lowercase().contains(q) }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.BookmarkAdded, contentDescription = null, tint = ext.success)
-                Text("Workspace Memory", style = MaterialTheme.typography.headlineMedium)
+                Icon(Icons.Default.BookmarkAdded, contentDescription = null, tint = LocalAuroraColors.current.success)
+                Text("Memory Library", style = MaterialTheme.typography.headlineSmall)
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                memories.forEach { mem ->
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = ext.surfaceLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("AURORA's saved context. Search, add, edit or remove memories at any time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("Search saved memories") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
+                )
+                if (showEditor) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it.take(2_000) },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 5,
+                        placeholder = { Text("What should AURORA remember?") }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { showEditor = false; editingId = null; draft = "" }) { Text("Cancel") }
+                        Button(
+                            onClick = {
+                                if (draft.isNotBlank()) onSave(editingId, draft)
+                                showEditor = false
+                                editingId = null
+                                draft = ""
+                            },
+                            enabled = draft.isNotBlank()
+                        ) { Text("Save memory") }
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { editingId = null; draft = ""; showEditor = true },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ext.success, modifier = Modifier.size(16.dp))
-                            Text(mem.text, style = MaterialTheme.typography.bodyMedium)
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add memory")
+                    }
+                }
+                if (filtered.isEmpty()) {
+                    Text(if (memories.isEmpty()) "No saved memories yet." else "No memories match your search.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().height(300.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filtered, key = { it.id }) { memory ->
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = LocalAuroraColors.current.surfaceLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(memory.text, style = MaterialTheme.typography.bodyMedium)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        TextButton(onClick = {
+                                            editingId = memory.id
+                                            draft = memory.text
+                                            showEditor = true
+                                        }) { Text("Edit") }
+                                        TextButton(onClick = { onDelete(memory.id) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done")
-            }
-        }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
     )
 }
