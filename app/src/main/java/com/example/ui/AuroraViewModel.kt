@@ -1507,6 +1507,37 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         _uiState.update { it.copy(showMemoryDialog = visible) }
     }
 
+    fun saveWorkspaceMemory(memoryId: String?, text: String) {
+        val clean = text.trim().take(2_000)
+        if (clean.isBlank()) return
+        val uid = currentUserId
+        if (uid == null) {
+            _guestMemories.update { current ->
+                if (memoryId == null) current + FirestoreMemory(
+                    id = "guest_mem_${System.currentTimeMillis()}",
+                    text = clean
+                ) else current.map { if (it.id == memoryId) it.copy(text = clean) else it }
+            }
+            return
+        }
+        viewModelScope.launch {
+            container.firestoreRepository.saveMemory(uid, memoryId, clean)
+                .onFailure { error -> _uiState.update { it.copy(syncErrorMessage = error.localizedMessage ?: "Could not save memory.") } }
+        }
+    }
+
+    fun deleteWorkspaceMemory(memoryId: String) {
+        val uid = currentUserId
+        if (uid == null) {
+            _guestMemories.update { current -> current.filterNot { it.id == memoryId } }
+            return
+        }
+        viewModelScope.launch {
+            container.firestoreRepository.deleteMemory(uid, memoryId)
+                .onFailure { error -> _uiState.update { it.copy(syncErrorMessage = error.localizedMessage ?: "Could not delete memory.") } }
+        }
+    }
+
     fun setMcpDialogVisible(visible: Boolean) {
         _uiState.update { it.copy(showMcpDialog = visible) }
     }
