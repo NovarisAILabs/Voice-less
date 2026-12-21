@@ -1572,7 +1572,7 @@ fun SettingsScreen(
                     }
 
                     "router" -> {
-                        Text("Intelligence Router & Providers", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Intelligence Centre · Gemini & Groq", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
