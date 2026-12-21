@@ -398,8 +398,6 @@ fun AuroraApp(
                         }
                         when (uiState.activeView) {
                             WorkspaceView.UNIVERSAL -> {
-                                val workspaceFiles by viewModel.workspaceFiles.collectAsStateWithLifecycle()
-                                val agents by viewModel.agencyAgents.collectAsStateWithLifecycle()
                                 val latestUserPrompt = uiState.messages.lastOrNull { it.isUser }?.text.orEmpty()
                                 val latestAssistant = uiState.messages.lastOrNull { !it.isUser }
                                 UniversalWorkspaceScreen(
