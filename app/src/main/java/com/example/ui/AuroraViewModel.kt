@@ -936,7 +936,6 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                 onWorkspaceNavigate = { destination ->
                     when (destination) {
                         "chat" -> switchView(WorkspaceView.CHAT)
-                        "universal" -> switchView(WorkspaceView.UNIVERSAL)
                         "explore" -> switchView(WorkspaceView.EXPLORE)
                         "plugins" -> switchView(WorkspaceView.PLUGINS)
                         "settings" -> switchView(WorkspaceView.SETTINGS)
