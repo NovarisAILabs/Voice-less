@@ -100,6 +100,7 @@ fun AuroraTopHeader(
     val ext = LocalAuroraColors.current
     val title = when (activeView) {
         WorkspaceView.CHAT -> "AURORA"
+        WorkspaceView.UNIVERSAL -> "Universal Workspace"
         WorkspaceView.EXPLORE -> "Explore"
         WorkspaceView.PLUGINS -> "Plugins & Tools"
         WorkspaceView.SETTINGS -> "Settings"
@@ -399,6 +400,7 @@ fun AuroraSidebarContent(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             SidebarNavRow("Chat", Icons.Default.ChatBubbleOutline, activeView == WorkspaceView.CHAT, onClick = { onSelectView(WorkspaceView.CHAT) })
+            SidebarNavRow("Universal Workspace", Icons.Default.Layers, activeView == WorkspaceView.UNIVERSAL, onClick = { onSelectView(WorkspaceView.UNIVERSAL) })
             SidebarNavRow("Explore", Icons.Default.Explore, activeView == WorkspaceView.EXPLORE, onClick = { onSelectView(WorkspaceView.EXPLORE) })
             SidebarNavRow(
                 label = "Plugins & Tools",
