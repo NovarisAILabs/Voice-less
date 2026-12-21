@@ -1,7 +1,7 @@
 package com.example.domain.model
 
 enum class WorkspaceView {
-    CHAT, UNIVERSAL, EXPLORE, PLUGINS, SETTINGS
+    CHAT, EXPLORE, PLUGINS, SETTINGS, UNIVERSAL
 }
 
 enum class OrbState {
