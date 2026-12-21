@@ -400,23 +400,14 @@ fun AuroraApp(
                             WorkspaceView.UNIVERSAL -> {
                                 val workspaceFiles by viewModel.workspaceFiles.collectAsStateWithLifecycle()
                                 val agents by viewModel.agencyAgents.collectAsStateWithLifecycle()
+                                val latestUserPrompt = uiState.messages.lastOrNull { it.isUser }?.text.orEmpty()
+                                val latestAssistant = uiState.messages.lastOrNull { !it.isUser }
                                 UniversalWorkspaceScreen(
-                                    memoryCount = memories.size,
-                                    fileCount = workspaceFiles.size,
-                                    agentCount = agents.size,
-                                    onOpenChat = { viewModel.switchView(WorkspaceView.CHAT) },
-                                    onOpenFilesAndTools = { viewModel.switchView(WorkspaceView.PLUGINS) },
-                                    onOpenAgents = { viewModel.switchView(WorkspaceView.CHAT) },
-                                    onOpenMemory = { viewModel.setMemoryDialogVisible(true) },
-                                    onOpenIntelligence = {
-                                        viewModel.selectSettingsTab("router")
-                                        viewModel.switchView(WorkspaceView.SETTINGS)
-                                    },
-                                    onOpenThemeStudio = {
-                                        viewModel.selectSettingsTab("themes")
-                                        viewModel.switchView(WorkspaceView.SETTINGS)
-                                    },
-                                    onOpenExplore = { viewModel.switchView(WorkspaceView.EXPLORE) }
+                                    taskPrompt = latestUserPrompt,
+                                    liveResponse = latestAssistant?.text.orEmpty(),
+                                    thinkingLabel = latestAssistant?.thinkingLabel.orEmpty(),
+                                    isWorking = uiState.isStreaming,
+                                    onBackToChat = { viewModel.switchView(WorkspaceView.CHAT) }
                                 )
                             }
                             WorkspaceView.CHAT -> {
