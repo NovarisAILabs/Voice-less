@@ -1157,7 +1157,6 @@ fun SettingsScreen(
     conversations: List<ConversationSummary>,
     onSelectTab: (String) -> Unit,
     onSetThemeMode: (String) -> Unit,
-    onSetThemePreset: (String) -> Unit = {},
     onSetResponseStyle: (String) -> Unit,
     onSetRoutingStrategy: (String) -> Unit,
     onToggleProvider: (String) -> Unit,
@@ -1195,7 +1194,8 @@ fun SettingsScreen(
     onStopVoiceCloneRecordingAndSave: (String) -> Unit = {},
     onCancelVoiceCloneRecording: () -> Unit = {},
     onDeleteClonedVoice: (String) -> Unit = {},
-    onPreviewClonedVoice: (ClonedVoiceProfile) -> Unit = {}
+    onPreviewClonedVoice: (ClonedVoiceProfile) -> Unit = {},
+    onSetThemePreset: (String) -> Unit = {}
 ) {
     val ext = LocalAuroraColors.current
     val clipboard = LocalClipboardManager.current
