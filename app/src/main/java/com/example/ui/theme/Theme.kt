@@ -157,7 +157,7 @@ fun AuroraTheme(
                 outlineVariant = AuroraColors.HcDarkOutlineVariant
             )
         } else {
-            baseScheme.copy(
+            themedBaseScheme.copy(
                 background = AuroraColors.HcLightBackground,
                 surface = AuroraColors.HcLightSurface,
                 onSurface = AuroraColors.HcLightOnSurface,
