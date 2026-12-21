@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.provider.OpenableColumns
 import android.content.pm.PackageManager
 import android.location.Geocoder
 import android.location.Location
@@ -1079,12 +1080,25 @@ private fun AnchoredComposerDock(
     )
     val rainbowBrush = createRotatingRainbowBrush(rainbowAngle)
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+    val universalFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "image_attachment"
-            onAddAttachment(name)
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val name = runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: uri.lastPathSegment?.substringAfterLast(':')
+                ?: "attachment"
+            onAddAttachment("$name::$uri")
         }
     }
 
@@ -1270,7 +1284,7 @@ private fun AnchoredComposerDock(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 modifier = Modifier.padding(start = 10.dp, end = 2.dp)
                                             ) {
-                                                Text(file, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                                Text(file.substringBefore("::").take(28), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                                                 IconButton(onClick = { onRemoveAttachment(idx) }) {
                                                     Icon(
                                                         Icons.Default.Close,
@@ -1318,9 +1332,7 @@ private fun AnchoredComposerDock(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(
                                         onClick = {
-                                            photoPickerLauncher.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                            )
+                                            universalFilePicker.launch(arrayOf("*/*"))
                                         },
                                         modifier = Modifier.testTag("attach_button")
                                     ) {
