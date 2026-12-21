@@ -241,7 +241,7 @@ class FirebaseAuroraAiRepository(
         name = "navigateWorkspace",
         description = "Opens an existing AURORA workspace destination or contextual panel. Use only for explicit user requests to open or switch sections; never invent destinations. Creative generation stays in the background and returns previews in chat.",
         parameters = mapOf(
-            "destination" to Schema.string("One of: chat, universal, explore, plugins, settings, memory, themes, intelligence")
+            "destination" to Schema.string("One of: chat, explore, plugins, settings, memory, themes, intelligence")
         )
     )
 
