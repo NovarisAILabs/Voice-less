@@ -310,6 +310,7 @@ fun AuroraApp(
 
     AuroraTheme(
         themeMode = settings.themeMode,
+        themePreset = settings.themePreset,
         largeTextEnabled = settings.largeTextEnabled,
         highContrastEnabled = settings.highContrastEnabled
     ) {
@@ -530,6 +531,7 @@ fun AuroraApp(
                                     conversations = conversations,
                                     onSelectTab = viewModel::selectSettingsTab,
                                     onSetThemeMode = viewModel::setThemeMode,
+                                    onSetThemePreset = viewModel::setThemePreset,
                                     onSetResponseStyle = viewModel::setResponseStyle,
                                     onSetRoutingStrategy = viewModel::setRoutingStrategy,
                                     onToggleProvider = viewModel::toggleProviderEnabled,
