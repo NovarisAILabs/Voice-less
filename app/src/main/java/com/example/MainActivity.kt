@@ -386,6 +386,16 @@ fun AuroraApp(
                     )
 
                     Box(modifier = Modifier.weight(1f)) {
+                        val hasWorkspaceRun = uiState.messages.any { it.isUser } &&
+                            uiState.messages.any { !it.isUser }
+                        if (uiState.activeView != WorkspaceView.UNIVERSAL && hasWorkspaceRun) {
+                            Button(
+                                onClick = { viewModel.switchView(WorkspaceView.UNIVERSAL) },
+                                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                            ) {
+                                Text(if (uiState.isStreaming) "View live workspace" else "Open workspace")
+                            }
+                        }
                         when (uiState.activeView) {
                             WorkspaceView.UNIVERSAL -> {
                                 val workspaceFiles by viewModel.workspaceFiles.collectAsStateWithLifecycle()
