@@ -199,7 +199,8 @@ class FirebaseAuroraAiRepository(
         AiProviderSpec("gemini", "Google Gemini", "gemini-4-hydrogen", "Primary Multimodal & Tool Copilot · Firebase AI", true),
         AiProviderSpec("gemini_lite", "Gemini Lite", "gemini-3.5-flash-lite", "Ultra-fast Interactive & Voice · Firebase AI", true),
         AiProviderSpec("gemini_search", "Search + AI", "Live Web + Google Gemini", "On-Demand Web Search + Gemini Synthesis", true),
-        AiProviderSpec("gemini_spatial", "Spatial AI", "Google Maps + Google Gemini", "Live Geocoding, OSRM Routing & 3D Earth", true)
+        AiProviderSpec("gemini_spatial", "Spatial AI", "Google Maps + Google Gemini", "Live Geocoding, OSRM Routing & 3D Earth", true),
+        AiProviderSpec("gateway", "Gemini + Groq Gateway", "Gemini primary · Groq fallback", "Cloudflare-hosted text route with automatic Groq fallback when Gemini is unavailable", true)
     )
 
     private val catalog = providers.associateBy { it.id }
@@ -937,6 +938,33 @@ class FirebaseAuroraAiRepository(
             else -> "Keep your answer crisp, natural, and easy to scan."
         }
         val runtimeBlock = buildRuntimeContextBlock(runtimeContext, attachments, includeTurnSummary = false)
+
+        if (selectedProviderId == "gateway") {
+            emit(AiStreamEvent.Thinking(route, "Using the Cloudflare Gemini + Groq gateway..."))
+            val gatewayMessages = runtimeContext.recentMessages.takeLast(10).mapNotNull { turn ->
+                turn.text.takeIf { it.isNotBlank() }?.let {
+                    CloudflareAiGateway.Message(content = it.take(4_000), isAssistant = !turn.isUser)
+                }
+            } + CloudflareAiGateway.Message(content = (prompt + runtimeBlock).take(12_000))
+            val gatewayReply = cloudflareGateway.complete(
+                messages = gatewayMessages,
+                systemInstruction = GATEWAY_SYSTEM_INSTRUCTION
+            )
+            val gatewayRoute = route.copy(
+                label = if (gatewayReply.fallbackUsed) "Groq Fallback" else "Gemini Primary",
+                modelName = gatewayReply.model,
+                routedVia = if (gatewayReply.fallbackUsed) "Cloudflare Gateway → Groq fallback" else "Cloudflare Gateway → Gemini primary"
+            )
+            emit(AiStreamEvent.Delta(gatewayReply.text))
+            emit(AiStreamEvent.Completed(
+                route = gatewayRoute,
+                fullMarkdown = gatewayReply.text,
+                block = null,
+                sources = emptyList(),
+                followups = generateAnticipatoryFollowups(prompt, gatewayReply.text)
+            ))
+            return@flow
+        }
 
         try {
             // 0A. Detect Phone Control & Call Reminder Intents
