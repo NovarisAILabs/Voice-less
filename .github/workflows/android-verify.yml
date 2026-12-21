@@ -1,4 +1,5 @@
 name: Android verification
+# CI injects the Android Firebase client config from GOOGLE_SERVICES_JSON.
 
 on:
   pull_request:
