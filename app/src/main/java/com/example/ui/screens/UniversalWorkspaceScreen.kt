@@ -108,7 +108,7 @@ fun UniversalWorkspaceScreen(
                     androidx.compose.material3.Icon(Icons.Default.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Column {
                         Text("Shared intelligence", fontWeight = FontWeight.SemiBold)
-                        Text("Modules share AURORA's existing chat, provider routing, memory and tools. Actions that affect your device or data must still respect Android permissions and confirmation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Modules share AURORA's existing chat, provider routing, memory and tools. Creative generation runs behind the scenes; only the finished preview appears inline in chat, not on a separate Creative Studio page. Actions that affect your device or data must still respect Android permissions and confirmation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
