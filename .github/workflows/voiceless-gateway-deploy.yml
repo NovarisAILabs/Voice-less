@@ -69,6 +69,26 @@ jobs:
             printf '%s' "$FIREBASE_ADMIN_CHECK_TOKEN" | npx wrangler secret put FIREBASE_ADMIN_CHECK_TOKEN --config wrangler.toml
           fi
 
+      - name: Smoke-test deployed Worker endpoints
+        run: |
+          set -eu
+          BASE_URL="https://voice-less.schoolershubit5.workers.dev"
+          HEALTH="$(curl --fail --silent --show-error "$BASE_URL/health")"
+          printf '%s' "$HEALTH" | node -e '
+            let body = "";
+            process.stdin.on("data", chunk => body += chunk);
+            process.stdin.on("end", () => {
+              const data = JSON.parse(body);
+              if (data.ok !== true) throw new Error("Worker health check did not return ok=true");
+              if (data.providers?.gemini !== true) throw new Error("Gemini provider is not configured");
+              if (data.providers?.groq !== true) throw new Error("Groq provider is not configured");
+              console.log("Worker health and both provider configurations verified.");
+            });
+          '
+          STATUS="$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST "$BASE_URL/v1/firebase/admin-check")"
+          test "$STATUS" = "401" || { echo "Firebase admin-check must reject requests without its bearer token (received HTTP $STATUS)"; exit 1; }
+          echo "Firebase admin-check correctly rejects unauthenticated requests."
+
       - name: Deploy existing voice-less Worker
         working-directory: cloudflare/worker
         env:
