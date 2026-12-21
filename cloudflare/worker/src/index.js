@@ -31,6 +31,84 @@ function normalizeMessages(body) {
   });
 }
 
+function base64UrlEncode(value) {
+  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+async function firebaseAdminAccess(serviceAccountJson) {
+  const account = JSON.parse(serviceAccountJson);
+  if (!account.project_id || !account.client_email || !account.private_key) {
+    throw new Error("Service-account JSON is missing required fields.");
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = base64UrlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" })) + "." +
+    base64UrlEncode(JSON.stringify({
+      iss: account.client_email,
+      scope: "https://www.googleapis.com/auth/cloud-platform",
+      aud: "https://oauth2.googleapis.com/token",
+      iat: now,
+      exp: now + 3600
+    }));
+  const pem = account.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
+  const keyBytes = Uint8Array.from(atob(pem), (char) => char.charCodeAt(0));
+  const key = await crypto.subtle.importKey(
+    "pkcs8", keyBytes, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]
+  );
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned));
+  const assertion = unsigned + "." + base64UrlEncode(new Uint8Array(signature));
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion
+    }),
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw new Error("Google OAuth rejected the service-account credential.");
+  const token = await response.json();
+  if (!token.access_token) throw new Error("Google OAuth returned no access token.");
+  return { accessToken: token.access_token, projectId: account.project_id, clientEmail: account.client_email };
+}
+
+async function verifyFirebaseAdmin(env) {
+  if (!env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    return json({ ok: false, error: "Firebase Admin is not configured on the server." }, 503);
+  }
+  try {
+    const account = await firebaseAdminAccess(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    const response = await fetch(
+      "https://firestore.googleapis.com/v1/projects/" + encodeURIComponent(account.projectId) + "/databases",
+      {
+        headers: { Authorization: "Bearer " + account.accessToken },
+        signal: AbortSignal.timeout(15000)
+      }
+    );
+    if (!response.ok) {
+      console.warn("Firebase Admin Firestore verification returned HTTP", response.status);
+      return json({
+        ok: false,
+        projectId: account.projectId,
+        error: "Credential accepted, but Firestore access was not verified. Check the Firestore API and service-account IAM permissions."
+      }, 502);
+    }
+    const data = await response.json();
+    return json({
+      ok: true,
+      projectId: account.projectId,
+      serviceAccount: account.clientEmail,
+      firestoreAccessible: true,
+      databases: (data.databases || []).map((database) => database.name)
+    });
+  } catch (error) {
+    console.error("Firebase Admin verification failed:", error?.message || "unknown error");
+    return json({ ok: false, error: "Firebase Admin verification failed. Check the server-side credential and Google Cloud configuration." }, 502);
+  }
+}
+
 async function askGemini(env, messages, systemInstruction) {
   const model = env.GEMINI_MODEL || "gemini-2.5-flash";
   const contents = messages.map((message) => ({
@@ -95,6 +173,15 @@ export default {
         },
         routing: "gemini-primary-groq-fallback"
       });
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/firebase/admin-check") {
+      const expected = env.FIREBASE_ADMIN_CHECK_TOKEN;
+      const supplied = request.headers.get("Authorization") || "";
+      if (!expected || supplied !== "Bearer " + expected) {
+        return json({ error: "Unauthorized." }, 401);
+      }
+      return verifyFirebaseAdmin(env);
     }
 
     if (request.method !== "POST" || url.pathname !== "/v1/chat") {
