@@ -1840,6 +1840,10 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         _uiState.update { it.copy(activeSettingsTab = tab) }
     }
 
+    fun setThemePreset(preset: String) {
+        viewModelScope.launch { container.preferencesRepository.setThemePreset(preset) }
+    }
+
     fun setThemeMode(mode: String) {
         viewModelScope.launch { container.preferencesRepository.setThemeMode(mode) }
     }
