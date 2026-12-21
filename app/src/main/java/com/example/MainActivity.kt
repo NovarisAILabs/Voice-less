@@ -616,7 +616,9 @@ fun AuroraApp(
             if (uiState.showMemoryDialog) {
                 WorkspaceMemoryDialog(
                     memories = memories,
-                    onDismiss = { viewModel.setMemoryDialogVisible(false) }
+                    onDismiss = { viewModel.setMemoryDialogVisible(false) },
+                    onSave = viewModel::saveWorkspaceMemory,
+                    onDelete = viewModel::deleteWorkspaceMemory
                 )
             }
 
