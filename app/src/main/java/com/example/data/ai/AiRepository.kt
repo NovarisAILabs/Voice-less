@@ -160,7 +160,8 @@ interface AiRepository {
         selectedProviderId: String,
         attachments: List<String>,
         responseStyle: String,
-        runtimeContext: AuroraRuntimeContext = AuroraRuntimeContext()
+        runtimeContext: AuroraRuntimeContext = AuroraRuntimeContext(),
+        onWorkspaceNavigate: ((String) -> Unit)? = null
     ): Flow<AiStreamEvent>
 
     suspend fun processVoiceCommand(
@@ -232,6 +233,14 @@ class FirebaseAuroraAiRepository(
                 "  3. Embedded Dark Mini-Map (ONLY when the user asks about a real physical place, landmark, restaurant, or city — omit for abstract/non-place topics):\n" +
                 "     - Render `<div class=\"aurora-minimap-card\"><div id=\"aurora-map-container\" data-place=\"[Exact Place Name, City, Country]\" data-lat=\"[lat]\" data-lng=\"[lng]\"></div><button class=\"aurora-minimap-expand\" onclick=\"expandMap()\" aria-label=\"Expand map\">&#8599;</button><div class=\"aurora-minimap-overlay\"><div><div style=\"font-weight:600;font-size:13px;\">[Place Name]</div><div style=\"font-size:11px;color:#94A3B8;\">[City · Region]</div></div><span style=\"font-size:11px;color:#38BDF8;font-weight:600;\">Google Maps ↗</span></div></div>`."
     }
+
+    private val navigateWorkspaceDeclaration = FunctionDeclaration(
+        name = "navigateWorkspace",
+        description = "Opens an existing AURORA workspace destination or contextual panel. Use only for explicit user requests to open or switch sections; never invent destinations. Creative generation stays in the background and returns previews in chat.",
+        parameters = mapOf(
+            "destination" to Schema.string("One of: chat, universal, explore, plugins, settings, memory, themes, intelligence")
+        )
+    )
 
     private val flyToLocationDeclaration = FunctionDeclaration(
         name = "flyToLocation",
@@ -385,6 +394,7 @@ class FirebaseAuroraAiRepository(
         includeRemoteMcp: Boolean
     ): List<FunctionDeclaration> {
         val list = linkedSetOf(
+            navigateWorkspaceDeclaration,
             searchLiveWebDeclaration,
             getSystemDiagnosticsDeclaration,
             getWorldTimeDeclaration,
@@ -452,6 +462,7 @@ class FirebaseAuroraAiRepository(
         listOf(
             Tool.functionDeclarations(
                 listOf(
+                    navigateWorkspaceDeclaration,
                     flyToLocationDeclaration,
                     scheduleCallReminderDeclaration,
                     suggestCallReminderDeclaration,
@@ -924,7 +935,8 @@ class FirebaseAuroraAiRepository(
         selectedProviderId: String,
         attachments: List<String>,
         responseStyle: String,
-        runtimeContext: AuroraRuntimeContext
+        runtimeContext: AuroraRuntimeContext,
+        onWorkspaceNavigate: ((String) -> Unit)?
     ): Flow<AiStreamEvent> = flow {
         val initialRoute = resolveRoute(userPrompt, selectedProviderId)
         if (attachments.isNotEmpty()) emit(AiStreamEvent.Thinking(initialRoute, "Understanding attached files..."))
@@ -2387,6 +2399,18 @@ class FirebaseAuroraAiRepository(
                 val responseParts = mutableListOf<Part>()
                 for (call in roundCalls) {
                     when (call.name) {
+                        "navigateWorkspace" -> {
+                            val destination = call.args["destination"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase(Locale.US)
+                            val allowed = setOf("chat", "universal", "explore", "plugins", "settings", "memory", "themes", "intelligence")
+                            val accepted = destination in allowed && onWorkspaceNavigate != null
+                            if (accepted) onWorkspaceNavigate?.invoke(destination)
+                            val fnResponse = buildJsonObject {
+                                put("ok", accepted)
+                                put("destination", destination)
+                                put("message", if (accepted) "Opened the requested AURORA destination." else "That destination is unavailable in this workspace.")
+                            }
+                            responseParts.add(FunctionResponsePart("navigateWorkspace", fnResponse))
+                        }
                         "flyToLocation" -> {
                             val lat = call.args["lat"]?.jsonPrimitive?.doubleOrNull ?: 0.0
                             val lng = call.args["lng"]?.jsonPrimitive?.doubleOrNull ?: 0.0
