@@ -68,6 +68,7 @@ import com.example.ui.screens.ChatWorkspaceScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.PluginsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.UniversalWorkspaceScreen
 import com.example.ui.theme.AuroraTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -385,6 +386,28 @@ fun AuroraApp(
 
                     Box(modifier = Modifier.weight(1f)) {
                         when (uiState.activeView) {
+                            WorkspaceView.UNIVERSAL -> {
+                                val workspaceFiles by viewModel.workspaceFiles.collectAsStateWithLifecycle()
+                                val agents by viewModel.agencyAgents.collectAsStateWithLifecycle()
+                                UniversalWorkspaceScreen(
+                                    memoryCount = memories.size,
+                                    fileCount = workspaceFiles.size,
+                                    agentCount = agents.size,
+                                    onOpenChat = { viewModel.switchView(WorkspaceView.CHAT) },
+                                    onOpenFilesAndTools = { viewModel.switchView(WorkspaceView.PLUGINS) },
+                                    onOpenAgents = { viewModel.switchView(WorkspaceView.CHAT) },
+                                    onOpenMemory = { viewModel.setMemoryDialogVisible(true) },
+                                    onOpenIntelligence = {
+                                        viewModel.selectSettingsTab("router")
+                                        viewModel.switchView(WorkspaceView.SETTINGS)
+                                    },
+                                    onOpenThemeStudio = {
+                                        viewModel.selectSettingsTab("general")
+                                        viewModel.switchView(WorkspaceView.SETTINGS)
+                                    },
+                                    onOpenExplore = { viewModel.switchView(WorkspaceView.EXPLORE) }
+                                )
+                            }
                             WorkspaceView.CHAT -> {
                                 ChatWorkspaceScreen(
                                     messages = uiState.messages,
