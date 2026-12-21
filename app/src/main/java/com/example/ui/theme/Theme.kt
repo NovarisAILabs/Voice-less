@@ -113,9 +113,9 @@ private val AuroraShapes = Shapes(
 @Composable
 fun AuroraTheme(
     themeMode: String = "dark",
-    themePreset: String = "aurora",
     largeTextEnabled: Boolean = false,
     highContrastEnabled: Boolean = false,
+    themePreset: String = "aurora",
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
