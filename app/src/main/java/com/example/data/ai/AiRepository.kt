@@ -1709,6 +1709,7 @@ class FirebaseAuroraAiRepository(
         val extractedText = mutableListOf<String>()
         val warnings = mutableListOf<String>()
         val resolver = context.contentResolver
+        var totalAttachmentBytes = 0
 
         attachments.take(4).forEach { raw ->
             val name = raw.substringBefore("::").take(120).ifBlank { "attachment" }
@@ -1728,6 +1729,11 @@ class FirebaseAuroraAiRepository(
                 "webp" -> "image/webp"
                 else -> "application/octet-stream"
             }
+            val remainingBytes = (MAX_INLINE_ATTACHMENT_BYTES - totalAttachmentBytes).coerceAtLeast(0)
+            if (remainingBytes == 0) {
+                warnings += "$name: skipped because the 12 MB combined attachment budget was reached"
+                return@forEach
+            }
             val bytes = runCatching {
                 resolver.openInputStream(uri)?.use { input ->
                     val output = ByteArrayOutputStream()
@@ -1737,8 +1743,8 @@ class FirebaseAuroraAiRepository(
                         val count = input.read(buffer)
                         if (count < 0) break
                         total += count
-                        require(total <= MAX_INLINE_ATTACHMENT_BYTES) {
-                            "$name is larger than the current 12 MB per-file analysis limit."
+                        require(total <= remainingBytes) {
+                            "$name exceeds the remaining combined 12 MB analysis budget."
                         }
                         output.write(buffer, 0, count)
                     }
@@ -1748,6 +1754,7 @@ class FirebaseAuroraAiRepository(
                 warnings += "$name: ${it.localizedMessage ?: "could not be read"}"
                 return@forEach
             }
+            totalAttachmentBytes += bytes.size
             when {
                 mime.startsWith("text/") || mime in setOf("application/json", "application/xml", "text/csv") -> {
                     extractedText += "FILE: $name\n" + bytes.toString(Charsets.UTF_8).take(MAX_EXTRACTED_TEXT_CHARS)
