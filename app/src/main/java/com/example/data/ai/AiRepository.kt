@@ -93,6 +93,8 @@ private const val GATEWAY_SYSTEM_INSTRUCTION =
         "If a request needs device tools or live search, explain that the relevant AURORA tool flow is needed."
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val MAX_INLINE_ATTACHMENT_BYTES = 12 * 1024 * 1024
+private const val MAX_EXTRACTED_TEXT_CHARS = 80_000
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -1823,11 +1825,6 @@ class FirebaseAuroraAiRepository(
             Log.w(TAG, "Office document extraction failed", error)
             ""
         }
-    }
-
-    private companion object AttachmentLimits {
-        const val MAX_INLINE_ATTACHMENT_BYTES = 12 * 1024 * 1024
-        const val MAX_EXTRACTED_TEXT_CHARS = 80_000
     }
 
     private fun buildRuntimeContextBlock(
