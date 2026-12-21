@@ -83,3 +83,25 @@ test("rejects malformed JSON without calling providers", async (t) => {
   assert.equal(response.status, 400);
   assert.equal(mock.mock.callCount(), 0);
 });
+
+test("protects Firebase Admin verification from unauthenticated requests", async (t) => {
+  const mock = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("Google APIs must not be called for unauthorized requests");
+  });
+  const response = await worker.fetch(new Request("https://voice-less.test/v1/firebase/admin-check", {
+    method: "POST"
+  }), { FIREBASE_ADMIN_CHECK_TOKEN: "expected-secret" });
+  assert.equal(response.status, 401);
+  assert.equal(mock.mock.callCount(), 0);
+});
+
+test("reports missing Firebase Admin credentials without exposing secrets", async () => {
+  const response = await worker.fetch(new Request("https://voice-less.test/v1/firebase/admin-check", {
+    method: "POST",
+    headers: { Authorization: "Bearer check-token" }
+  }), { FIREBASE_ADMIN_CHECK_TOKEN: "check-token" });
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.ok, false);
+  assert.match(body.error, /not configured/);
+});
