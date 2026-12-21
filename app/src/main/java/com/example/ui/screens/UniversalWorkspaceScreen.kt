@@ -1,145 +1,122 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * Additive hub for the existing AURORA workspace.
- * It routes into existing screens and services instead of duplicating them.
+ * User-facing live/result surface for work that executes in the existing chat/backend pipeline.
+ * It is intentionally not an always-open destination or a second execution engine.
  */
 @Composable
 fun UniversalWorkspaceScreen(
-    memoryCount: Int,
-    fileCount: Int,
-    agentCount: Int,
-    onOpenChat: () -> Unit,
-    onOpenFilesAndTools: () -> Unit,
-    onOpenAgents: () -> Unit,
-    onOpenMemory: () -> Unit,
-    onOpenIntelligence: () -> Unit,
-    onOpenThemeStudio: () -> Unit,
-    onOpenExplore: () -> Unit
+    taskPrompt: String,
+    liveResponse: String,
+    thinkingLabel: String,
+    isWorking: Boolean,
+    onBackToChat: () -> Unit
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Universal Workspace", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "One place for your conversations, files, memory, agents and creative work. Everything opens the existing AURORA tools.",
+                    if (isWorking) "AURORA is working" else "Your workspace",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    if (isWorking) "Live view · work continues in the background" else "Completed task · ready to review",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            OutlinedButton(onClick = onBackToChat) { Text("Back to chat") }
         }
-        item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenChat)
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        androidx.compose.material3.Icon(Icons.Default.AutoAwesome, contentDescription = null)
-                        Text("Continue with AURORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    }
-                    Text("Open your existing chat, voice, attachments and creation tools.", style = MaterialTheme.typography.bodyMedium)
+                Text("Your request", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(taskPrompt.ifBlank { "Task" }, style = MaterialTheme.typography.bodyLarge)
+                if (isWorking) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        thinkingLabel.ifBlank { "Processing your request and preparing the result…" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
-        item {
-            Text("Your workspace", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                WorkspaceStat("Files", fileCount.toString(), Modifier.weight(1f))
-                WorkspaceStat("Memories", memoryCount.toString(), Modifier.weight(1f))
-                WorkspaceStat("Agents", agentCount.toString(), Modifier.weight(1f))
-            }
-        }
-        item {
-            Text("Workspace modules", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        }
-        item { WorkspaceModuleCard("Files & tools", "Open the existing file workspace, attachments and connected tools.", Icons.Default.FolderOpen, onOpenFilesAndTools) }
-        item { WorkspaceModuleCard("Memory library", "Review the memories AURORA can use as context.", Icons.Default.Memory, onOpenMemory) }
-        item { WorkspaceModuleCard("Agents & squads", "Open the existing agent directory and team workflows.", Icons.Default.SmartToy, onOpenAgents) }
-        item { WorkspaceModuleCard("Intelligence centre", "Configure Gemini, Groq, routing strategy and model behaviour.", Icons.Default.Tune, onOpenIntelligence) }
-        item { WorkspaceModuleCard("Theme Studio", "Explore appearance settings and seasonal visual themes.", Icons.Default.Palette, onOpenThemeStudio) }
-        item { WorkspaceModuleCard("Research & discovery", "Open existing Explore templates and research workflows.", Icons.Default.Search, onOpenExplore) }
-        item {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    androidx.compose.material3.Icon(Icons.Default.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Column {
-                        Text("Shared intelligence", fontWeight = FontWeight.SemiBold)
-                        Text("Modules share AURORA's existing chat, provider routing, memory and tools. Creative generation runs behind the scenes; only the finished preview appears inline in chat, not on a separate Creative Studio page. Actions that affect your device or data must still respect Android permissions and confirmation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                Text(
+                    if (isWorking) "Live output" else "Result",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (liveResponse.isBlank()) {
+                    Text(
+                        if (isWorking) "AURORA has started. Live output will appear here as it arrives."
+                        else "The task finished without a text preview. Return to chat to see any generated artifact or attachment.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Text(liveResponse, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun WorkspaceStat(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier = modifier, shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun WorkspaceModuleCard(title: String, description: String, icon: ImageVector, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            androidx.compose.material3.Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        ) {
+            Text(
+                if (isWorking) "You can leave this view; AURORA keeps working in the chat pipeline. Reopen the workspace to follow the live output."
+                else "Your work is complete. Generated previews and interactive artifacts remain available in the conversation.",
+                modifier = Modifier.padding(14.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
