@@ -932,7 +932,25 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                 selectedProviderId = selectedProvider,
                 attachments = currentAttachments,
                 responseStyle = responseStyle,
-                runtimeContext = runtimeContext
+                runtimeContext = runtimeContext,
+                onWorkspaceNavigate = { destination ->
+                    when (destination) {
+                        "chat" -> switchView(WorkspaceView.CHAT)
+                        "universal" -> switchView(WorkspaceView.UNIVERSAL)
+                        "explore" -> switchView(WorkspaceView.EXPLORE)
+                        "plugins" -> switchView(WorkspaceView.PLUGINS)
+                        "settings" -> switchView(WorkspaceView.SETTINGS)
+                        "memory" -> setMemoryDialogVisible(true)
+                        "themes" -> {
+                            selectSettingsTab("themes")
+                            switchView(WorkspaceView.SETTINGS)
+                        }
+                        "intelligence" -> {
+                            selectSettingsTab("router")
+                            switchView(WorkspaceView.SETTINGS)
+                        }
+                    }
+                }
             ).collect { event ->
                 when (event) {
                     is AiStreamEvent.Thinking -> {
