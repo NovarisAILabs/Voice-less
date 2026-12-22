@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +35,7 @@ private val auroraThemeChoices = listOf(
  AuroraThemeChoice("amoled","AMOLED","Deep black with a cool accent",listOf(Color(0xFFB9B9FF),Color(0xFF8C8CFF),Color(0xFF000000)))
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ThemeStudioScreen(themeMode:String, selectedPreset:String, onSetThemeMode:(String)->Unit, onSetThemePreset:(String)->Unit) {
  val wideLayout = LocalConfiguration.current.screenWidthDp >= 840
@@ -48,7 +50,7 @@ fun ThemeStudioScreen(themeMode:String, selectedPreset:String, onSetThemeMode:(S
   item { Column { Text("Choose a palette",style=MaterialTheme.typography.titleLarge); Text("Changes apply immediately across the app.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant) } }
   item {
    FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-    auroraThemeChoices.forEach { choice -> val selected=selectedPreset==choice.id; Card(modifier=Modifier.widthIn(min=260.dp,max=if(wideLayout) 420.dp else 760.dp).fillMaxWidth().clickable{onSetThemePreset(choice.id)},shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=if(selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha=.22f) else MaterialTheme.colorScheme.surfaceContainer),border=BorderStroke(if(selected) 2.dp else 1.dp,if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) { Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) { Text(choice.title,style=MaterialTheme.typography.titleMedium); Text(choice.detail,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant); Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){choice.swatches.forEach { Surface(Modifier.size(28.dp,9.dp),shape=CircleShape,color=it){} }} }; if(selected) Text("Applied",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary) else OutlinedButton(onClick={onSetThemePreset(choice.id)}){Text("Apply")} } } }
+    auroraThemeChoices.forEach { choice -> val selected=selectedPreset==choice.id; Card(modifier=Modifier.widthIn(min=260.dp,max=if(wideLayout) 420.dp else 760.dp).fillMaxWidth(if(wideLayout) 0.48f else 1f).clickable{onSetThemePreset(choice.id)},shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=if(selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha=.22f) else MaterialTheme.colorScheme.surfaceContainer),border=BorderStroke(if(selected) 2.dp else 1.dp,if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) { Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) { Text(choice.title,style=MaterialTheme.typography.titleMedium); Text(choice.detail,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant); Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){choice.swatches.forEach { Surface(Modifier.size(28.dp,9.dp),shape=CircleShape,color=it){} }} }; if(selected) Text("Applied",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary) else OutlinedButton(onClick={onSetThemePreset(choice.id)}){Text("Apply")} } } }
     }
    }
   }

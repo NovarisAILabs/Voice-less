@@ -253,7 +253,7 @@ fun ExploreScreen(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             filtered.forEach { template ->
                 Surface(
-                    modifier = Modifier.widthIn(min = 280.dp, max = if (wideLayout) 440.dp else 760.dp).fillMaxWidth(),
+                    modifier = Modifier.widthIn(min = 280.dp, max = if (wideLayout) 440.dp else 760.dp).fillMaxWidth(if (wideLayout) 0.48f else 1f),
                     shape = MaterialTheme.shapes.large,
                     color = ext.surfaceContainer,
                     contentColor = MaterialTheme.colorScheme.onSurface,
