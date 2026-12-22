@@ -224,7 +224,7 @@ class FirebaseAuroraAiRepository(
                 "2) executePhoneControl: ONLY when the user asks to control Android hardware, settings, timers, alarms, or apps. " +
                 "3) controlAuroraApp: ONLY when the user explicitly asks to operate an AURORA app control, setting, or section. Use exact allowlisted actions; never imply arbitrary screen clicking. " +
                 "4) flyToLocation: ONLY when the user explicitly asks to see a place on a map or 3D Earth globe—do not trigger maps on casual mentions of cities. " +
-                "4) searchLiveWeb: ONLY for live news, current prices, recent events, or uncertain real-time lookups.\n\n" +
+                "5) searchLiveWeb: ONLY for live news, current prices, recent events, or uncertain real-time lookups.\n\n" +
                 "CHATGPT-STYLE VISUAL RESPONSE & PLACE LAYOUT:\n" +
                 "- When answering explanatory, historical, geographical, architectural, or place-based questions, format replies with ChatGPT's exact editorial rhythm and visual structure inside an `<aurora-widget title=\"...\">...</aurora-widget>` block (do NOT wrap the collage in any outer card border or 'Visual Guide' header):\n" +
                 "  1. Inline Photo Collage (No Wrapper Box): Start the widget with `<div class=\"chatgpt-photo-grid\">` containing 3 ultra-specific photos:\n" +
@@ -249,7 +249,7 @@ class FirebaseAuroraAiRepository(
 
     private val controlAuroraAppDeclaration = FunctionDeclaration(
         name = "controlAuroraApp",
-        description = "Controls only explicitly allowlisted AURORA app actions requested by the user. Supported actions: open_chat, open_explore, open_plugins, open_settings, open_memory, open_themes, open_intelligence, toggle_voice_mode, stop_generation, toggle_sidebar, toggle_theme, set_theme_mode, set_provider, set_response_style, toggle_auto_read, toggle_screen_context, toggle_wake_haptics, toggle_saved_memories, toggle_large_text, toggle_high_contrast. Use value for settings such as dark/light/system, provider id, concise/normal/detailed, or true/false. Never claim success unless the tool confirms it. This does not grant arbitrary screen clicking or access to external apps.",
+        description = "Controls only explicitly allowlisted AURORA app actions requested by the user. Supported actions: open_chat, open_explore, open_plugins, open_settings, open_memory, open_themes, open_intelligence, toggle_voice_mode, stop_generation, toggle_sidebar, toggle_theme, set_theme_mode, set_theme_preset, set_provider, set_response_style, toggle_auto_read, toggle_screen_context, toggle_wake_haptics, toggle_saved_memories, toggle_large_text, toggle_high_contrast. Use value for settings such as dark/light/system, provider id, concise/normal/detailed, or true/false. Never claim success unless the tool confirms it. This does not grant arbitrary screen clicking or access to external apps.",
         parameters = mapOf(
             "action" to Schema.string("An exact allowlisted action token."),
             "value" to Schema.string("Optional value for a setting or toggle, such as dark, gemini, detailed, true, or false.")
