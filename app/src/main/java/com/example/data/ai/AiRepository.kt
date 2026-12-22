@@ -222,7 +222,8 @@ class FirebaseAuroraAiRepository(
                 "Only use tools when genuinely needed: " +
                 "1) scheduleCallReminder (or suggestCallReminder for upcoming tasks): ONLY when the user explicitly asks to be called, rung, or given a call reminder (confirm the scheduled time warmly and note AURORA will ring their phone with a voice reminder). " +
                 "2) executePhoneControl: ONLY when the user asks to control Android hardware, settings, timers, alarms, or apps. " +
-                "3) flyToLocation: ONLY when the user explicitly asks to see a place on a map or 3D Earth globe—do not trigger maps on casual mentions of cities. " +
+                "3) controlAuroraApp: ONLY when the user explicitly asks to operate an AURORA app control, setting, or section. Use exact allowlisted actions; never imply arbitrary screen clicking. " +
+                "4) flyToLocation: ONLY when the user explicitly asks to see a place on a map or 3D Earth globe—do not trigger maps on casual mentions of cities. " +
                 "4) searchLiveWeb: ONLY for live news, current prices, recent events, or uncertain real-time lookups.\n\n" +
                 "CHATGPT-STYLE VISUAL RESPONSE & PLACE LAYOUT:\n" +
                 "- When answering explanatory, historical, geographical, architectural, or place-based questions, format replies with ChatGPT's exact editorial rhythm and visual structure inside an `<aurora-widget title=\"...\">...</aurora-widget>` block (do NOT wrap the collage in any outer card border or 'Visual Guide' header):\n" +
@@ -874,6 +875,9 @@ class FirebaseAuroraAiRepository(
             "open ", "launch ", "play music", "pause music",
             "3d earth", "3d globe", "fly to ", "show me on earth",
             "diagnostic", "system status", "battery", "storage", "device status",
+            "settings", "theme", "provider", "sidebar", "memory library", "voice mode",
+            "stop generation", "response style", "read aloud", "screen context", "high contrast",
+            "large text", "explore", "plugins", "open chat", "workspace",
             "weather", "temperature", "time in ", "what time", "clock in ",
             "price of", "quote", "mcp", "connected tool", "server"
         )
