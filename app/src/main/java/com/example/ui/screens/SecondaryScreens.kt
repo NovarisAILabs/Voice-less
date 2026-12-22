@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -97,6 +98,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import android.Manifest
@@ -145,6 +147,7 @@ fun ExploreScreen(
     onTryInChat: (String) -> Unit
 ) {
     val ext = LocalAuroraColors.current
+    val wideLayout = LocalConfiguration.current.screenWidthDp >= 840
     val categories = listOf("All", "Research & Learning", "Coding & Dev", "Slides & Decks", "Data & Sheets", "Creative Visuals", "Productivity")
 
     val filtered = remember(templates, searchQuery, activeCategory) {
@@ -165,7 +168,8 @@ fun ExploreScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 20.dp),
+            .padding(horizontal = if (wideLayout) 36.dp else 18.dp, vertical = if (wideLayout) 28.dp else 18.dp)
+            .widthIn(max = if (wideLayout) 1440.dp else 760.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -352,6 +356,7 @@ fun PluginsScreen(
     onTryToolPrompt: (String) -> Unit = {}
 ) {
     val ext = LocalAuroraColors.current
+    val wideLayout = LocalConfiguration.current.screenWidthDp >= 840
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var showImportJsonDialog by remember { mutableStateOf(false) }
@@ -383,7 +388,8 @@ fun PluginsScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 20.dp),
+            .padding(horizontal = if (wideLayout) 36.dp else 18.dp, vertical = if (wideLayout) 28.dp else 18.dp)
+            .widthIn(max = if (wideLayout) 1440.dp else 760.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(
@@ -1198,6 +1204,7 @@ fun SettingsScreen(
     onSetThemePreset: (String) -> Unit = {}
 ) {
     val ext = LocalAuroraColors.current
+    val wideLayout = LocalConfiguration.current.screenWidthDp >= 840
     val clipboard = LocalClipboardManager.current
     var exportNotice by remember { mutableStateOf("") }
     val context = LocalContext.current
@@ -1235,7 +1242,8 @@ fun SettingsScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 20.dp),
+            .padding(horizontal = if (wideLayout) 36.dp else 18.dp, vertical = if (wideLayout) 28.dp else 18.dp)
+            .widthIn(max = if (wideLayout) 1440.dp else 760.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)

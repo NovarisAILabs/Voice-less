@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -35,7 +36,8 @@ private val auroraThemeChoices = listOf(
 
 @Composable
 fun ThemeStudioScreen(themeMode:String, selectedPreset:String, onSetThemeMode:(String)->Unit, onSetThemePreset:(String)->Unit) {
- LazyColumn(modifier=Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+ val wideLayout = LocalConfiguration.current.screenWidthDp >= 840
+ LazyColumn(modifier=Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),contentPadding=PaddingValues(horizontal=if(wideLayout) 36.dp else 18.dp, vertical=if(wideLayout) 28.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(if(wideLayout) 20.dp else 16.dp)) {
   item { Column(verticalArrangement=Arrangement.spacedBy(5.dp)) { Text("Theme Studio",style=MaterialTheme.typography.headlineLarge); Text("Shape the atmosphere of your AURORA workspace.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant) } }
   item { Card(shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerHigh),border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)) { Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
    Text("Live preview",style=MaterialTheme.typography.titleMedium)

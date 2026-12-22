@@ -128,6 +128,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.ui.overlay.createRotatingRainbowBrush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -225,6 +226,7 @@ fun ChatWorkspaceScreen(
     onDeleteCustomAgent: (String) -> Unit = {}
 ) {
     val ext = LocalAuroraColors.current
+    val wideLayout = isWideScreen || LocalConfiguration.current.screenWidthDp >= 840
     var showAgentDirectory by rememberSaveable { mutableStateOf(false) }
 
     if (isDrawerOpen && !isWideScreen) {
@@ -238,6 +240,7 @@ fun ChatWorkspaceScreen(
                 .weight(1f)
                 .fillMaxHeight()
                 .background(MaterialTheme.colorScheme.background)
+                .padding(horizontal = if (wideLayout) 12.dp else 0.dp)
         ) {
             AgencyToolbarStrip(
                 agentCount = agencyAgents.size,
