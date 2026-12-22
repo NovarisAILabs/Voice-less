@@ -2440,7 +2440,8 @@ class FirebaseAuroraAiRepository(
                             val value = call.args["value"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
                             val result = onAppAction?.invoke(action, value)
                             val accepted = !result.isNullOrBlank() && !result.startsWith("Unsupported", ignoreCase = true) &&
-                                !result.startsWith("Invalid", ignoreCase = true)
+                                !result.startsWith("Invalid", ignoreCase = true) &&
+                                !result.startsWith("Permission required", ignoreCase = true)
                             val fnResponse = buildJsonObject {
                                 put("ok", accepted)
                                 put("action", action)
