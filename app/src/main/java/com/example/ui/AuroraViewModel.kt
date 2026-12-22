@@ -932,7 +932,25 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                 selectedProviderId = selectedProvider,
                 attachments = currentAttachments,
                 responseStyle = responseStyle,
-                runtimeContext = runtimeContext
+                runtimeContext = runtimeContext,
+                onWorkspaceNavigate = { destination ->
+                    when (destination) {
+                        "chat" -> switchView(WorkspaceView.CHAT)
+                        "explore" -> switchView(WorkspaceView.EXPLORE)
+                        "plugins" -> switchView(WorkspaceView.PLUGINS)
+                        "settings" -> switchView(WorkspaceView.SETTINGS)
+                        "memory" -> setMemoryDialogVisible(true)
+                        "themes" -> {
+                            selectSettingsTab("themes")
+                            switchView(WorkspaceView.SETTINGS)
+                        }
+                        "intelligence" -> {
+                            selectSettingsTab("router")
+                            switchView(WorkspaceView.SETTINGS)
+                        }
+                    }
+                },
+                onAppAction = ::performAiAppAction
             ).collect { event ->
                 when (event) {
                     is AiStreamEvent.Thinking -> {
@@ -1507,6 +1525,37 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         _uiState.update { it.copy(showMemoryDialog = visible) }
     }
 
+    fun saveWorkspaceMemory(memoryId: String?, text: String) {
+        val clean = text.trim().take(2_000)
+        if (clean.isBlank()) return
+        val uid = currentUserId
+        if (uid == null) {
+            _guestMemories.update { current ->
+                if (memoryId == null) current + FirestoreMemory(
+                    id = "guest_mem_${System.currentTimeMillis()}",
+                    text = clean
+                ) else current.map { if (it.id == memoryId) it.copy(text = clean) else it }
+            }
+            return
+        }
+        viewModelScope.launch {
+            container.firestoreRepository.saveMemory(uid, memoryId, clean)
+                .onFailure { error -> _uiState.update { it.copy(syncErrorMessage = error.localizedMessage ?: "Could not save memory.") } }
+        }
+    }
+
+    fun deleteWorkspaceMemory(memoryId: String) {
+        val uid = currentUserId
+        if (uid == null) {
+            _guestMemories.update { current -> current.filterNot { it.id == memoryId } }
+            return
+        }
+        viewModelScope.launch {
+            container.firestoreRepository.deleteMemory(uid, memoryId)
+                .onFailure { error -> _uiState.update { it.copy(syncErrorMessage = error.localizedMessage ?: "Could not delete memory.") } }
+        }
+    }
+
     fun setMcpDialogVisible(visible: Boolean) {
         _uiState.update { it.copy(showMcpDialog = visible) }
     }
@@ -1838,6 +1887,129 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
     // Settings & Accessibility Preferences
     fun selectSettingsTab(tab: String) {
         _uiState.update { it.copy(activeSettingsTab = tab) }
+    }
+
+    /**
+     * Executes a small, explicit allowlist of in-app controls requested by the AI.
+     * Unknown actions and invalid values are rejected; no arbitrary view-tree clicking is exposed.
+     */
+    fun performAiAppAction(action: String, value: String = ""): String {
+        val cleanValue = value.trim()
+        return when (action.trim().lowercase()) {
+            "open_chat" -> { switchView(WorkspaceView.CHAT); "Opened chat." }
+            "open_explore" -> { switchView(WorkspaceView.EXPLORE); "Opened Explore." }
+            "open_plugins" -> { switchView(WorkspaceView.PLUGINS); "Opened Plugins." }
+            "open_settings" -> { switchView(WorkspaceView.SETTINGS); "Opened Settings." }
+            "open_memory" -> { setMemoryDialogVisible(true); "Opened Memory Library." }
+            "open_themes" -> {
+                selectSettingsTab("themes")
+                switchView(WorkspaceView.SETTINGS)
+                "Opened Theme settings."
+            }
+            "open_intelligence" -> {
+                selectSettingsTab("router")
+                switchView(WorkspaceView.SETTINGS)
+                "Opened Intelligence Centre."
+            }
+            "toggle_voice_mode" -> {
+                val isEnabled = _uiState.value.liveVoiceModeEnabled
+                val hasMicrophonePermission = ContextCompat.checkSelfPermission(
+                    applicationContext,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!isEnabled && !hasMicrophonePermission) {
+                    "Permission required: enable microphone access in Android app permissions before starting live voice."
+                } else {
+                    toggleLiveVoiceMode()
+                    "Live voice mode " + (if (_uiState.value.liveVoiceModeEnabled) "enabled" else "disabled") + "."
+                }
+            }
+            "stop_generation" -> {
+                if (!_uiState.value.isStreaming) "No response is currently running."
+                else { stopStreaming(); "Stopped the current response." }
+            }
+            "toggle_sidebar" -> { toggleDrawer(); "Toggled the sidebar." }
+            "toggle_theme" -> { toggleLightDarkTheme(); "Switched to " + (if (settings.value.themeMode == "dark") "dark" else "light") + " theme." }
+            "set_theme_mode" -> {
+                val mode = cleanValue.lowercase()
+                if (mode !in setOf("dark", "light", "system")) "Invalid theme mode. Use dark, light, or system."
+                else { setThemeMode(mode); "Theme mode set to $mode." }
+            }
+            "set_theme_preset" -> {
+                val preset = cleanValue.lowercase()
+                if (preset !in setOf("spring", "summer", "autumn", "winter", "sunrise", "daylight", "sunset", "midnight", "ocean", "forest", "aurora", "cosmic", "neon", "amoled")) {
+                    "Invalid theme preset. Choose a preset from Theme Studio."
+                } else {
+                    setThemePreset(preset)
+                    "Theme preset set to $preset."
+                }
+            }
+            "set_provider" -> {
+                val providerId = cleanValue.lowercase()
+                if (container.aiRepository.providers.none { it.id.equals(providerId, ignoreCase = true) }) {
+                    "Invalid provider. Choose one of the providers shown in Intelligence Centre."
+                } else {
+                    setSelectedProvider(providerId)
+                    "Selected AI provider $providerId."
+                }
+            }
+            "set_response_style" -> {
+                val style = cleanValue.lowercase()
+                if (style !in setOf("concise", "normal", "detailed")) "Invalid response style. Use concise, normal, or detailed."
+                else { setResponseStyle(style); "Response style set to $style." }
+            }
+            "toggle_auto_read" -> {
+                val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.autoReadResponses
+                setAutoReadResponses(enabled)
+                "Automatic read-aloud " + (if (enabled) "enabled" else "disabled") + "."
+            }
+            "toggle_screen_context" -> {
+                val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.screenContextEnabled
+                setScreenContextEnabled(enabled)
+                "Screen context " + (if (enabled) "enabled" else "disabled") + "."
+            }
+            "toggle_wake_haptics" -> {
+                val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.wakeHapticsEnabled
+                setWakeHapticsEnabled(enabled)
+                "Wake haptics " + (if (enabled) "enabled" else "disabled") + "."
+            }
+            "toggle_saved_memories" -> {
+                val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.savedMemoriesEnabled
+                setSavedMemoriesEnabled(enabled)
+                "Saved memories " + (if (enabled) "enabled" else "disabled") + "."
+            }
+            "toggle_large_text" -> {
+                val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.largeTextEnabled
+                setLargeTextEnabled(enabled)
+                "Large text " + (if (enabled) "enabled" else "disabled") + "."
+            }
+            "toggle_high_contrast" -> {
+                val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.highContrastEnabled
+                setHighContrastEnabled(enabled)
+                "High contrast " + (if (enabled) "enabled" else "disabled") + "."
+            }
+            "toggle_focus_timer" -> {
+                toggleFocusTimer()
+                "Toggled the focus timer."
+            }
+            "reset_focus_timer" -> {
+                resetFocusTimer()
+                "Reset the focus timer."
+            }
+            "toggle_agent_squad" -> {
+                toggleAgencySquadMode()
+                "Toggled agent squad mode."
+            }
+            "sync_agents" -> {
+                syncAgencyAgents()
+                "Started agent sync."
+            }
+            else -> "Unsupported AURORA app action: $action."
+        }
+    }
+
+    fun setThemePreset(preset: String) {
+        viewModelScope.launch { container.preferencesRepository.setThemePreset(preset) }
     }
 
     fun setThemeMode(mode: String) {

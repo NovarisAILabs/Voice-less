@@ -254,6 +254,50 @@ class FirestoreAuroraRepository(
         )
     }
 
+    suspend fun saveMemory(userId: String, memoryId: String?, text: String): Result<Unit> {
+        val cleanText = text.trim().take(2_000)
+        if (cleanText.isBlank()) return Result.failure(IllegalArgumentException("Memory cannot be empty."))
+        val id = memoryId?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,128}")) }
+            ?: "mem_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+        val path = "users/$userId/memories/$id"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val ref = db.collection("users").document(uid).collection("memories").document(id)
+            val exists = ref.get().await().exists()
+            val payload = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "text" to cleanText,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!exists) payload["createdAt"] = FieldValue.serverTimestamp()
+            ref.set(payload, com.google.firebase.firestore.SetOptions.merge()).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path, auth)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMemory(userId: String, memoryId: String): Result<Unit> {
+        val safeId = memoryId.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,128}")) }
+            ?: return Result.failure(IllegalArgumentException("Invalid memory ID."))
+        val path = "users/$userId/memories/$safeId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            db.collection("users").document(uid).collection("memories").document(safeId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path, auth)
+            Result.failure(e)
+        }
+    }
+
     fun observeMcpConnections(userId: String): Flow<List<FirestoreMcpConnection>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch." }

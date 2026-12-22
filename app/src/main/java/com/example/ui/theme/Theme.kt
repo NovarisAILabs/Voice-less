@@ -115,6 +115,7 @@ fun AuroraTheme(
     themeMode: String = "dark",
     largeTextEnabled: Boolean = false,
     highContrastEnabled: Boolean = false,
+    themePreset: String = "aurora",
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
@@ -124,9 +125,30 @@ fun AuroraTheme(
     }
 
     val baseScheme = if (isDark) AuroraDarkColorScheme else AuroraLightColorScheme
+    val accent = when (themePreset) {
+        "spring" -> Color(0xFF56A77B)
+        "summer" -> Color(0xFFE29A36)
+        "autumn" -> Color(0xFFC46A3D)
+        "winter" -> Color(0xFF6D9EC7)
+        "sunrise" -> Color(0xFFE18A65)
+        "daylight" -> Color(0xFF477BC4)
+        "sunset" -> Color(0xFFC66B91)
+        "midnight" -> Color(0xFF8172C8)
+        "ocean" -> Color(0xFF238DAB)
+        "forest" -> Color(0xFF43866B)
+        "cosmic" -> Color(0xFF9A70C9)
+        "neon" -> Color(0xFFB4D34A)
+        "amoled" -> Color(0xFF8C8CFF)
+        else -> if (isDark) AuroraColors.DarkPrimary else AuroraColors.LightPrimary
+    }
+    val themedBaseScheme = baseScheme.copy(
+        primary = accent,
+        secondary = accent.copy(alpha = 0.82f),
+        tertiary = accent.copy(alpha = 0.68f)
+    )
     val colorScheme = if (highContrastEnabled) {
         if (isDark) {
-            baseScheme.copy(
+            themedBaseScheme.copy(
                 background = AuroraColors.HcDarkBackground,
                 surface = AuroraColors.HcDarkSurface,
                 onSurface = AuroraColors.HcDarkOnSurface,
@@ -135,7 +157,7 @@ fun AuroraTheme(
                 outlineVariant = AuroraColors.HcDarkOutlineVariant
             )
         } else {
-            baseScheme.copy(
+            themedBaseScheme.copy(
                 background = AuroraColors.HcLightBackground,
                 surface = AuroraColors.HcLightSurface,
                 onSurface = AuroraColors.HcLightOnSurface,
@@ -145,7 +167,7 @@ fun AuroraTheme(
             )
         }
     } else {
-        baseScheme
+        themedBaseScheme
     }
 
     val extendedColors = if (isDark) {

@@ -68,6 +68,7 @@ import com.example.ui.screens.ChatWorkspaceScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.PluginsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.UniversalWorkspaceScreen
 import com.example.ui.theme.AuroraTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -309,6 +310,7 @@ fun AuroraApp(
 
     AuroraTheme(
         themeMode = settings.themeMode,
+        themePreset = settings.themePreset,
         largeTextEnabled = settings.largeTextEnabled,
         highContrastEnabled = settings.highContrastEnabled
     ) {
@@ -384,7 +386,28 @@ fun AuroraApp(
                     )
 
                     Box(modifier = Modifier.weight(1f)) {
+                        val hasWorkspaceRun = uiState.messages.any { it.isUser } &&
+                            uiState.messages.any { !it.isUser }
+                        if (uiState.activeView != WorkspaceView.UNIVERSAL && hasWorkspaceRun) {
+                            Button(
+                                onClick = { viewModel.switchView(WorkspaceView.UNIVERSAL) },
+                                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                            ) {
+                                Text(if (uiState.isStreaming) "View live workspace" else "Open workspace")
+                            }
+                        }
                         when (uiState.activeView) {
+                            WorkspaceView.UNIVERSAL -> {
+                                val latestUserPrompt = uiState.messages.lastOrNull { it.isUser }?.text.orEmpty()
+                                val latestAssistant = uiState.messages.lastOrNull { !it.isUser }
+                                UniversalWorkspaceScreen(
+                                    taskPrompt = latestUserPrompt,
+                                    liveResponse = latestAssistant?.text.orEmpty(),
+                                    thinkingLabel = latestAssistant?.thinkingLabel.orEmpty(),
+                                    isWorking = uiState.isStreaming,
+                                    onBackToChat = { viewModel.switchView(WorkspaceView.CHAT) }
+                                )
+                            }
                             WorkspaceView.CHAT -> {
                                 ChatWorkspaceScreen(
                                     messages = uiState.messages,
@@ -507,6 +530,7 @@ fun AuroraApp(
                                     conversations = conversations,
                                     onSelectTab = viewModel::selectSettingsTab,
                                     onSetThemeMode = viewModel::setThemeMode,
+                                    onSetThemePreset = viewModel::setThemePreset,
                                     onSetResponseStyle = viewModel::setResponseStyle,
                                     onSetRoutingStrategy = viewModel::setRoutingStrategy,
                                     onToggleProvider = viewModel::toggleProviderEnabled,
@@ -591,7 +615,9 @@ fun AuroraApp(
             if (uiState.showMemoryDialog) {
                 WorkspaceMemoryDialog(
                     memories = memories,
-                    onDismiss = { viewModel.setMemoryDialogVisible(false) }
+                    onDismiss = { viewModel.setMemoryDialogVisible(false) },
+                    onSave = viewModel::saveWorkspaceMemory,
+                    onDelete = viewModel::deleteWorkspaceMemory
                 )
             }
 

@@ -1194,7 +1194,8 @@ fun SettingsScreen(
     onStopVoiceCloneRecordingAndSave: (String) -> Unit = {},
     onCancelVoiceCloneRecording: () -> Unit = {},
     onDeleteClonedVoice: (String) -> Unit = {},
-    onPreviewClonedVoice: (ClonedVoiceProfile) -> Unit = {}
+    onPreviewClonedVoice: (ClonedVoiceProfile) -> Unit = {},
+    onSetThemePreset: (String) -> Unit = {}
 ) {
     val ext = LocalAuroraColors.current
     val clipboard = LocalClipboardManager.current
@@ -1251,7 +1252,8 @@ fun SettingsScreen(
             listOf(
                 "general" to "General & Appearance",
                 "accessibility" to "Accessibility & Controls",
-                "router" to "Intelligence Router",
+                "router" to "Intelligence Centre",
+                "themes" to "Theme Studio",
                 "voice" to "Voice & Android",
                 "data" to "Data & Privacy"
             ).forEach { (key, label) ->
@@ -1285,6 +1287,41 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 when (activeTab) {
+                    "themes" -> {
+                        Text("Theme Studio", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Choose a visual atmosphere for the whole AURORA interface. Your selection is saved on this device.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val themeGroups = listOf(
+                            "Seasons" to listOf("spring" to "Spring", "summer" to "Summer", "autumn" to "Autumn", "winter" to "Winter"),
+                            "Time of day" to listOf("sunrise" to "Sunrise", "daylight" to "Daylight", "sunset" to "Sunset", "midnight" to "Midnight"),
+                            "Nature" to listOf("ocean" to "Ocean", "forest" to "Forest"),
+                            "Atmosphere" to listOf("aurora" to "Aurora", "cosmic" to "Cosmic", "neon" to "Neon", "amoled" to "AMOLED")
+                        )
+                        themeGroups.forEach { (group, options) ->
+                            Text(group, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                options.forEach { (key, label) ->
+                                    val selected = settings.themePreset == key
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else ext.surfaceLow,
+                                        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(14.dp)).clickable { onSetThemePreset(key) }
+                                    ) {
+                                        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+                                    }
+                                }
+                            }
+                        }
+                        Text("Display mode", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("dark" to "Dark", "light" to "Light", "system" to "System").forEach { (mode, label) ->
+                                val selected = settings.themeMode == mode
+                                OutlinedButton(onClick = { onSetThemeMode(mode) }) {
+                                    Text(if (selected) "✓ $label" else label)
+                                }
+                            }
+                        }
+                    }
                     "general" -> {
                         Text("General & Appearance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text("Theme Mode", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
@@ -1535,7 +1572,7 @@ fun SettingsScreen(
                     }
 
                     "router" -> {
-                        Text("Intelligence Router & Providers", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Intelligence Centre · Gemini & Groq", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)

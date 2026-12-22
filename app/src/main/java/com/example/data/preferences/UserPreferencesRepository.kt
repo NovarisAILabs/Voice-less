@@ -16,6 +16,7 @@ private val Context.auroraDataStore: DataStore<Preferences> by preferencesDataSt
 
 data class UserSettings(
     val themeMode: String = "dark", // "dark", "light", "system"
+    val themePreset: String = "aurora",
     val selectedProviderId: String = "gemini",
     val routingStrategy: String = "smart",
     val responseStyle: String = "balanced",
@@ -52,6 +53,7 @@ data class UserSettings(
 class UserPreferencesRepository(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_PRESET = stringPreferencesKey("theme_preset")
         val SELECTED_PROVIDER = stringPreferencesKey("selected_provider")
         val ROUTING_STRATEGY = stringPreferencesKey("routing_strategy")
         val RESPONSE_STYLE = stringPreferencesKey("response_style")
@@ -79,6 +81,7 @@ class UserPreferencesRepository(private val context: Context) {
     val settings: Flow<UserSettings> = context.auroraDataStore.data.map { prefs ->
         UserSettings(
             themeMode = prefs[Keys.THEME_MODE] ?: "dark",
+            themePreset = prefs[Keys.THEME_PRESET] ?: "aurora",
             selectedProviderId = prefs[Keys.SELECTED_PROVIDER] ?: "gemini",
             routingStrategy = prefs[Keys.ROUTING_STRATEGY] ?: "smart",
             responseStyle = prefs[Keys.RESPONSE_STYLE] ?: "balanced",
@@ -106,6 +109,11 @@ class UserPreferencesRepository(private val context: Context) {
                 .orEmpty(),
             disabledProviderIds = prefs[Keys.DISABLED_PROVIDERS].orEmpty()
         )
+    }
+
+    suspend fun setThemePreset(preset: String) {
+        val allowed = setOf("aurora", "spring", "summer", "autumn", "winter", "sunrise", "daylight", "sunset", "midnight", "ocean", "forest", "cosmic", "neon", "amoled")
+        context.auroraDataStore.edit { it[Keys.THEME_PRESET] = preset.takeIf(allowed::contains) ?: "aurora" }
     }
 
     suspend fun setThemeMode(mode: String) {
