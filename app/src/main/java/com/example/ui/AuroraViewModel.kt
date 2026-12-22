@@ -1921,7 +1921,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                     "Microphone permission is required. Enable it through Android app permissions before starting live voice."
                 } else {
                     toggleLiveVoiceMode()
-                    "Live voice mode \${if (_uiState.value.liveVoiceModeEnabled) "enabled" else "disabled"}."
+                    "Live voice mode " + (if (_uiState.value.liveVoiceModeEnabled) "enabled" else "disabled") + "."
                 }
             }
             "stop_generation" -> {
@@ -1929,7 +1929,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                 else { stopStreaming(); "Stopped the current response." }
             }
             "toggle_sidebar" -> { toggleDrawer(); "Toggled the sidebar." }
-            "toggle_theme" -> { toggleLightDarkTheme(); "Switched to \${if (settings.value.themeMode == "dark") "dark" else "light"} theme." }
+            "toggle_theme" -> { toggleLightDarkTheme(); "Switched to " + (if (settings.value.themeMode == "dark") "dark" else "light") + " theme." }
             "set_theme_mode" -> {
                 val mode = cleanValue.lowercase()
                 if (mode !in setOf("dark", "light", "system")) "Invalid theme mode. Use dark, light, or system."
@@ -1961,32 +1961,32 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
             "toggle_auto_read" -> {
                 val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.autoReadResponses
                 setAutoReadResponses(enabled)
-                "Automatic read-aloud \${if (enabled) "enabled" else "disabled"}."
+                "Automatic read-aloud " + (if (enabled) "enabled" else "disabled") + "."
             }
             "toggle_screen_context" -> {
                 val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.screenContextEnabled
                 setScreenContextEnabled(enabled)
-                "Screen context \${if (enabled) "enabled" else "disabled"}."
+                "Screen context " + (if (enabled) "enabled" else "disabled") + "."
             }
             "toggle_wake_haptics" -> {
                 val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.wakeHapticsEnabled
                 setWakeHapticsEnabled(enabled)
-                "Wake haptics \${if (enabled) "enabled" else "disabled"}."
+                "Wake haptics " + (if (enabled) "enabled" else "disabled") + "."
             }
             "toggle_saved_memories" -> {
                 val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.savedMemoriesEnabled
                 setSavedMemoriesEnabled(enabled)
-                "Saved memories \${if (enabled) "enabled" else "disabled"}."
+                "Saved memories " + (if (enabled) "enabled" else "disabled") + "."
             }
             "toggle_large_text" -> {
                 val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.largeTextEnabled
                 setLargeTextEnabled(enabled)
-                "Large text \${if (enabled) "enabled" else "disabled"}."
+                "Large text " + (if (enabled) "enabled" else "disabled") + "."
             }
             "toggle_high_contrast" -> {
                 val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.highContrastEnabled
                 setHighContrastEnabled(enabled)
-                "High contrast \${if (enabled) "enabled" else "disabled"}."
+                "High contrast " + (if (enabled) "enabled" else "disabled") + "."
             }
             else -> "Unsupported AURORA app action: $action."
         }
