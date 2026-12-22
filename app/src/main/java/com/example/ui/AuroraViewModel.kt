@@ -1918,7 +1918,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                     Manifest.permission.RECORD_AUDIO
                 ) == PackageManager.PERMISSION_GRANTED
                 if (!isEnabled && !hasMicrophonePermission) {
-                    "Microphone permission is required. Enable it through Android app permissions before starting live voice."
+                    "Permission required: enable microphone access in Android app permissions before starting live voice."
                 } else {
                     toggleLiveVoiceMode()
                     "Live voice mode " + (if (_uiState.value.liveVoiceModeEnabled) "enabled" else "disabled") + "."
