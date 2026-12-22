@@ -247,6 +247,7 @@ class FirebaseAuroraAiRepository(
         )
     )
 
+    // Keep app automation constrained to this reviewed allowlist; external apps and arbitrary UI trees are never exposed.
     private val controlAuroraAppDeclaration = FunctionDeclaration(
         name = "controlAuroraApp",
         description = "Controls only explicitly allowlisted AURORA app actions requested by the user. Supported actions: open_chat, open_explore, open_plugins, open_settings, open_memory, open_themes, open_intelligence, toggle_voice_mode, stop_generation, toggle_sidebar, toggle_theme, set_theme_mode, set_theme_preset, set_provider, set_response_style, toggle_auto_read, toggle_screen_context, toggle_wake_haptics, toggle_saved_memories, toggle_large_text, toggle_high_contrast, toggle_focus_timer, reset_focus_timer, toggle_agent_squad, sync_agents. Use value for settings such as dark/light/system, provider id, concise/normal/detailed, or true/false. Never claim success unless the tool confirms it. This does not grant arbitrary screen clicking or access to external apps.",
