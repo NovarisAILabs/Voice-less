@@ -1912,8 +1912,17 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                 "Opened Intelligence Centre."
             }
             "toggle_voice_mode" -> {
-                toggleLiveVoiceMode()
-                "Live voice mode \${if (_uiState.value.liveVoiceModeEnabled) "enabled" else "disabled"}."
+                val isEnabled = _uiState.value.liveVoiceModeEnabled
+                val hasMicrophonePermission = ContextCompat.checkSelfPermission(
+                    applicationContext,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!isEnabled && !hasMicrophonePermission) {
+                    "Microphone permission is required. Enable it through Android app permissions before starting live voice."
+                } else {
+                    toggleLiveVoiceMode()
+                    "Live voice mode \${if (_uiState.value.liveVoiceModeEnabled) "enabled" else "disabled"}."
+                }
             }
             "stop_generation" -> {
                 if (!_uiState.value.isStreaming) "No response is currently running."
