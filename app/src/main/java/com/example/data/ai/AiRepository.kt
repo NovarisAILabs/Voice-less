@@ -249,7 +249,7 @@ class FirebaseAuroraAiRepository(
 
     private val controlAuroraAppDeclaration = FunctionDeclaration(
         name = "controlAuroraApp",
-        description = "Controls only explicitly allowlisted AURORA app actions requested by the user. Supported actions: open_chat, open_explore, open_plugins, open_settings, open_memory, open_themes, open_intelligence, toggle_voice_mode, stop_generation, toggle_sidebar, toggle_theme, set_theme_mode, set_theme_preset, set_provider, set_response_style, toggle_auto_read, toggle_screen_context, toggle_wake_haptics, toggle_saved_memories, toggle_large_text, toggle_high_contrast. Use value for settings such as dark/light/system, provider id, concise/normal/detailed, or true/false. Never claim success unless the tool confirms it. This does not grant arbitrary screen clicking or access to external apps.",
+        description = "Controls only explicitly allowlisted AURORA app actions requested by the user. Supported actions: open_chat, open_explore, open_plugins, open_settings, open_memory, open_themes, open_intelligence, toggle_voice_mode, stop_generation, toggle_sidebar, toggle_theme, set_theme_mode, set_theme_preset, set_provider, set_response_style, toggle_auto_read, toggle_screen_context, toggle_wake_haptics, toggle_saved_memories, toggle_large_text, toggle_high_contrast, toggle_focus_timer, reset_focus_timer, toggle_agent_squad, sync_agents. Use value for settings such as dark/light/system, provider id, concise/normal/detailed, or true/false. Never claim success unless the tool confirms it. This does not grant arbitrary screen clicking or access to external apps.",
         parameters = mapOf(
             "action" to Schema.string("An exact allowlisted action token."),
             "value" to Schema.string("Optional value for a setting or toggle, such as dark, gemini, detailed, true, or false.")
@@ -875,9 +875,10 @@ class FirebaseAuroraAiRepository(
             "open ", "launch ", "play music", "pause music",
             "3d earth", "3d globe", "fly to ", "show me on earth",
             "diagnostic", "system status", "battery", "storage", "device status",
-            "settings", "theme", "provider", "sidebar", "memory library", "voice mode",
-            "stop generation", "response style", "read aloud", "screen context", "high contrast",
-            "large text", "explore", "plugins", "open chat", "workspace",
+            "settings", "theme", "provider", "sidebar", "memory", "voice mode", "live voice",
+            "stop generation", "response style", "read aloud", "auto read", "screen context", "high contrast",
+            "large text", "wake haptics", "focus timer", "reset timer", "agent squad", "sync agents",
+            "explore", "plugins", "open chat", "workspace",
             "weather", "temperature", "time in ", "what time", "clock in ",
             "price of", "quote", "mcp", "connected tool", "server"
         )
