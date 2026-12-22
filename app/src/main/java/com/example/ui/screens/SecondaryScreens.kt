@@ -250,9 +250,10 @@ fun ExploreScreen(
 
         Text("Featured smart templates", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
 
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             filtered.forEach { template ->
                 Surface(
+                    modifier = Modifier.widthIn(min = 280.dp, max = if (wideLayout) 440.dp else 760.dp).fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
                     color = ext.surfaceContainer,
                     contentColor = MaterialTheme.colorScheme.onSurface,
@@ -1253,9 +1254,9 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(
                 "general" to "General & Appearance",
