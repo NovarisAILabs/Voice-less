@@ -161,7 +161,8 @@ interface AiRepository {
         attachments: List<String>,
         responseStyle: String,
         runtimeContext: AuroraRuntimeContext = AuroraRuntimeContext(),
-        onWorkspaceNavigate: ((String) -> Unit)? = null
+        onWorkspaceNavigate: ((String) -> Unit)? = null,
+        onAppAction: ((String, String) -> String)? = null
     ): Flow<AiStreamEvent>
 
     suspend fun processVoiceCommand(
@@ -242,6 +243,15 @@ class FirebaseAuroraAiRepository(
         description = "Opens an existing AURORA app section. Use only for explicit user requests to open or switch sections; allowed destinations: chat, explore, plugins, settings, memory, themes, intelligence. Universal Workspace is opened only through its contextual chat button. Creative generation stays in the background and returns previews in chat.",
         parameters = mapOf(
             "destination" to Schema.string("One of: chat, explore, plugins, settings, memory, themes, intelligence")
+        )
+    )
+
+    private val controlAuroraAppDeclaration = FunctionDeclaration(
+        name = "controlAuroraApp",
+        description = "Controls only explicitly allowlisted AURORA app actions requested by the user. Supported actions: open_chat, open_explore, open_plugins, open_settings, open_memory, open_themes, open_intelligence, toggle_voice_mode, stop_generation, toggle_sidebar, toggle_theme, set_theme_mode, set_provider, set_response_style, toggle_auto_read, toggle_screen_context, toggle_wake_haptics, toggle_saved_memories, toggle_large_text, toggle_high_contrast. Use value for settings such as dark/light/system, provider id, concise/normal/detailed, or true/false. Never claim success unless the tool confirms it. This does not grant arbitrary screen clicking or access to external apps.",
+        parameters = mapOf(
+            "action" to Schema.string("An exact allowlisted action token."),
+            "value" to Schema.string("Optional value for a setting or toggle, such as dark, gemini, detailed, true, or false.")
         )
     )
 
@@ -398,6 +408,7 @@ class FirebaseAuroraAiRepository(
     ): List<FunctionDeclaration> {
         val list = linkedSetOf(
             navigateWorkspaceDeclaration,
+            controlAuroraAppDeclaration,
             searchLiveWebDeclaration,
             getSystemDiagnosticsDeclaration,
             getWorldTimeDeclaration,
@@ -466,6 +477,7 @@ class FirebaseAuroraAiRepository(
             Tool.functionDeclarations(
                 listOf(
                     navigateWorkspaceDeclaration,
+                    controlAuroraAppDeclaration,
                     flyToLocationDeclaration,
                     scheduleCallReminderDeclaration,
                     suggestCallReminderDeclaration,
@@ -939,7 +951,8 @@ class FirebaseAuroraAiRepository(
         attachments: List<String>,
         responseStyle: String,
         runtimeContext: AuroraRuntimeContext,
-        onWorkspaceNavigate: ((String) -> Unit)?
+        onWorkspaceNavigate: ((String) -> Unit)?,
+        onAppAction: ((String, String) -> String)?
     ): Flow<AiStreamEvent> = flow {
         val initialRoute = resolveRoute(userPrompt, selectedProviderId)
         if (attachments.isNotEmpty()) emit(AiStreamEvent.Thinking(initialRoute, "Understanding attached files..."))
@@ -1340,7 +1353,8 @@ class FirebaseAuroraAiRepository(
                 onToolStatus = { status ->
                     emit(AiStreamEvent.Thinking(route, status))
                 },
-                onWorkspaceNavigate = onWorkspaceNavigate
+                onWorkspaceNavigate = onWorkspaceNavigate,
+                onAppAction = onAppAction
             ) { acc ->
                 val extracted = extractAuroraWidget(acc)
                 emit(
@@ -2261,6 +2275,7 @@ class FirebaseAuroraAiRepository(
         onFlyTo: (suspend (GlobeFlyTarget) -> Unit)? = null,
         onToolStatus: (suspend (String) -> Unit)? = null,
         onWorkspaceNavigate: ((String) -> Unit)? = null,
+        onAppAction: ((String, String) -> String)? = null,
         onAccumulated: suspend (String) -> Unit
     ): TextStreamOutcome {
         val includeRemoteMcp = mcpClient?.hasEnabledRemoteToolsFor(activeSkills) == true
@@ -2415,6 +2430,19 @@ class FirebaseAuroraAiRepository(
                                 put("message", if (accepted) "Opened the requested AURORA destination." else "That destination is unavailable in this workspace.")
                             }
                             responseParts.add(FunctionResponsePart("navigateWorkspace", fnResponse))
+                        }
+                        "controlAuroraApp" -> {
+                            val action = call.args["action"]?.jsonPrimitive?.contentOrNull.orEmpty().trim().lowercase(Locale.US)
+                            val value = call.args["value"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                            val result = onAppAction?.invoke(action, value)
+                            val accepted = !result.isNullOrBlank() && !result.startsWith("Unsupported", ignoreCase = true) &&
+                                !result.startsWith("Invalid", ignoreCase = true)
+                            val fnResponse = buildJsonObject {
+                                put("ok", accepted)
+                                put("action", action)
+                                put("result", result ?: "AURORA app controls are unavailable on this route.")
+                            }
+                            responseParts.add(FunctionResponsePart("controlAuroraApp", fnResponse))
                         }
                         "flyToLocation" -> {
                             val lat = call.args["lat"]?.jsonPrimitive?.doubleOrNull ?: 0.0
