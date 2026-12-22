@@ -1935,6 +1935,15 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                 if (mode !in setOf("dark", "light", "system")) "Invalid theme mode. Use dark, light, or system."
                 else { setThemeMode(mode); "Theme mode set to $mode." }
             }
+            "set_theme_preset" -> {
+                val preset = cleanValue.lowercase()
+                if (preset !in setOf("spring", "summer", "autumn", "winter", "sunrise", "daylight", "sunset", "midnight", "ocean", "forest", "aurora", "cosmic", "neon", "amoled")) {
+                    "Invalid theme preset. Choose a preset from Theme Studio."
+                } else {
+                    setThemePreset(preset)
+                    "Theme preset set to $preset."
+                }
+            }
             "set_provider" -> {
                 val providerId = cleanValue.lowercase()
                 if (container.aiRepository.providers.none { it.id.equals(providerId, ignoreCase = true) }) {
