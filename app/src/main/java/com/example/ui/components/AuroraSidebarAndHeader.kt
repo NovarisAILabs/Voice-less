@@ -105,6 +105,7 @@ fun AuroraTopHeader(
         WorkspaceView.EXPLORE -> "Explore"
         WorkspaceView.PLUGINS -> "Plugins & Tools"
         WorkspaceView.SETTINGS -> "Settings"
+        WorkspaceView.THEMES -> "Theme Studio"
     }
 
     Surface(
@@ -402,6 +403,7 @@ fun AuroraSidebarContent(
         ) {
             SidebarNavRow("Chat", Icons.Default.ChatBubbleOutline, activeView == WorkspaceView.CHAT, onClick = { onSelectView(WorkspaceView.CHAT) })
             SidebarNavRow("Explore", Icons.Default.Explore, activeView == WorkspaceView.EXPLORE, onClick = { onSelectView(WorkspaceView.EXPLORE) })
+            SidebarNavRow("Theme Studio", Icons.Default.AutoAwesome, activeView == WorkspaceView.THEMES, onClick = { onSelectView(WorkspaceView.THEMES) })
             SidebarNavRow(
                 label = "Plugins & Tools",
                 icon = Icons.Default.Extension,

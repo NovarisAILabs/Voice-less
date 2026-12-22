@@ -68,6 +68,7 @@ import com.example.ui.screens.ChatWorkspaceScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.PluginsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.ThemeStudioScreen
 import com.example.ui.screens.UniversalWorkspaceScreen
 import com.example.ui.theme.AuroraTheme
 import com.google.firebase.Firebase
@@ -519,6 +520,10 @@ fun AuroraApp(
                                     onRemoveMcpServer = viewModel::removeMcpServer,
                                     onTryToolPrompt = { prompt -> viewModel.sendPrompt(prompt) }
                                 )
+                            }
+
+                            WorkspaceView.THEMES -> {
+                                ThemeStudioScreen(themeMode = settings.themeMode, selectedPreset = settings.themePreset, onSetThemeMode = viewModel::setThemeMode, onSetThemePreset = viewModel::setThemePreset)
                             }
 
                             WorkspaceView.SETTINGS -> {
