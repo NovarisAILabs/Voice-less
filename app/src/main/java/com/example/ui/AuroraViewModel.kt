@@ -1988,6 +1988,22 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                 setHighContrastEnabled(enabled)
                 "High contrast " + (if (enabled) "enabled" else "disabled") + "."
             }
+            "toggle_focus_timer" -> {
+                toggleFocusTimer()
+                "Toggled the focus timer."
+            }
+            "reset_focus_timer" -> {
+                resetFocusTimer()
+                "Reset the focus timer."
+            }
+            "toggle_agent_squad" -> {
+                toggleAgencySquadMode()
+                "Toggled agent squad mode."
+            }
+            "sync_agents" -> {
+                syncAgencyAgents()
+                "Started agent sync."
+            }
             else -> "Unsupported AURORA app action: $action."
         }
     }
