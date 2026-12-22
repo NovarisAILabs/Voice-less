@@ -949,7 +949,8 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                             switchView(WorkspaceView.SETTINGS)
                         }
                     }
-                }
+                },
+                onAppAction = ::performAiAppAction
             ).collect { event ->
                 when (event) {
                     is AiStreamEvent.Thinking -> {
@@ -1886,6 +1887,91 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
     // Settings & Accessibility Preferences
     fun selectSettingsTab(tab: String) {
         _uiState.update { it.copy(activeSettingsTab = tab) }
+    }
+
+    /**
+     * Executes a small, explicit allowlist of in-app controls requested by the AI.
+     * Unknown actions and invalid values are rejected; no arbitrary view-tree clicking is exposed.
+     */
+    fun performAiAppAction(action: String, value: String = ""): String {
+        val cleanValue = value.trim()
+        return when (action.trim().lowercase()) {
+            "open_chat" -> { switchView(WorkspaceView.CHAT); "Opened chat." }
+            "open_explore" -> { switchView(WorkspaceView.EXPLORE); "Opened Explore." }
+            "open_plugins" -> { switchView(WorkspaceView.PLUGINS); "Opened Plugins." }
+            "open_settings" -> { switchView(WorkspaceView.SETTINGS); "Opened Settings." }
+            "open_memory" -> { setMemoryDialogVisible(true); "Opened Memory Library." }
+            "open_themes" -> {
+                selectSettingsTab("themes")
+                switchView(WorkspaceView.SETTINGS)
+                "Opened Theme settings."
+            }
+            "open_intelligence" -> {
+                selectSettingsTab("router")
+                switchView(WorkspaceView.SETTINGS)
+                "Opened Intelligence Centre."
+            }
+            "toggle_voice_mode" -> {
+                toggleLiveVoiceMode()
+                "Live voice mode \${if (_uiState.value.liveVoiceModeEnabled) "enabled" else "disabled"}."
+            }
+            "stop_generation" -> {
+                if (!_uiState.value.isStreaming) "No response is currently running."
+                else { stopStreaming(); "Stopped the current response." }
+            }
+            "toggle_sidebar" -> { toggleDrawer(); "Toggled the sidebar." }
+            "toggle_theme" -> { toggleLightDarkTheme(); "Switched to \${if (settings.value.themeMode == "dark") "dark" else "light"} theme." }
+            "set_theme_mode" -> {
+                val mode = cleanValue.lowercase()
+                if (mode !in setOf("dark", "light", "system")) "Invalid theme mode. Use dark, light, or system."
+                else { setThemeMode(mode); "Theme mode set to $mode." }
+            }
+            "set_provider" -> {
+                val providerId = cleanValue.lowercase()
+                if (container.aiRepository.providers.none { it.id.equals(providerId, ignoreCase = true) }) {
+                    "Invalid provider. Choose one of the providers shown in Intelligence Centre."
+                } else {
+                    setSelectedProvider(providerId)
+                    "Selected AI provider $providerId."
+                }
+            }
+            "set_response_style" -> {
+                val style = cleanValue.lowercase()
+                if (style !in setOf("concise", "normal", "detailed")) "Invalid response style. Use concise, normal, or detailed."
+                else { setResponseStyle(style); "Response style set to $style." }
+            }
+            "toggle_auto_read" -> {
+                val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.autoReadResponses
+                setAutoReadResponses(enabled)
+                "Automatic read-aloud \${if (enabled) "enabled" else "disabled"}."
+            }
+            "toggle_screen_context" -> {
+                val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.screenContextEnabled
+                setScreenContextEnabled(enabled)
+                "Screen context \${if (enabled) "enabled" else "disabled"}."
+            }
+            "toggle_wake_haptics" -> {
+                val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.wakeHapticsEnabled
+                setWakeHapticsEnabled(enabled)
+                "Wake haptics \${if (enabled) "enabled" else "disabled"}."
+            }
+            "toggle_saved_memories" -> {
+                val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.savedMemoriesEnabled
+                setSavedMemoriesEnabled(enabled)
+                "Saved memories \${if (enabled) "enabled" else "disabled"}."
+            }
+            "toggle_large_text" -> {
+                val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.largeTextEnabled
+                setLargeTextEnabled(enabled)
+                "Large text \${if (enabled) "enabled" else "disabled"}."
+            }
+            "toggle_high_contrast" -> {
+                val enabled = cleanValue.toBooleanStrictOrNull() ?: !settings.value.highContrastEnabled
+                setHighContrastEnabled(enabled)
+                "High contrast \${if (enabled) "enabled" else "disabled"}."
+            }
+            else -> "Unsupported AURORA app action: $action."
+        }
     }
 
     fun setThemePreset(preset: String) {
