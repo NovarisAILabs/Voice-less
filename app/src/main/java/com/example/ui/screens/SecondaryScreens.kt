@@ -481,7 +481,7 @@ fun PluginsScreen(
                     Text("Connected tools are available to AURORA in Chat. External actions still respect your permission checks.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Surface(shape = CircleShape, color = ext.successContainer) {
-                    Text("Active", style = MaterialTheme.typography.labelSmall, color = ext.onSuccessContainer, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                    Text("$enabledCount connected", style = MaterialTheme.typography.labelSmall, color = ext.onSuccessContainer, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
                 }
             }
         }
@@ -1330,6 +1330,7 @@ fun SettingsScreen(
 ) {
     val ext = LocalAuroraColors.current
     val wideLayout = LocalConfiguration.current.screenWidthDp >= 840
+    val effectiveTab = when (activeTab) { "workspace" -> "data"; "general_settings" -> "general"; else -> activeTab }
     val clipboard = LocalClipboardManager.current
     var exportNotice by remember { mutableStateOf("") }
     val context = LocalContext.current
@@ -1465,7 +1466,7 @@ fun SettingsScreen(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    when (activeTab) {
+                    when (effectiveTab) {
                         "themes" -> {
                             Text("Appearance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                             Text("Customize the look and atmosphere of your AURORA workspace.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
