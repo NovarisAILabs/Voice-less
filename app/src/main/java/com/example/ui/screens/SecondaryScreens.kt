@@ -158,6 +158,51 @@ fun ExploreScreen(
         }
     }
 
+    if (!wideLayout && activeTab == "overview") {
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 16.dp).padding(bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            @Composable fun OverviewCard(icon: ImageVector, title: String, summary: String, detail: String, action: () -> Unit) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = action),
+                    shape = RoundedCornerShape(18.dp), color = ext.surfaceLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(shape = RoundedCornerShape(12.dp), color = ext.surfaceHigh) {
+                            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(summary, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open $title", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+            OverviewCard(Icons.Default.Memory, "Intelligence Centre", "Gemini + Groq", "Provider selection, routing, and automatic fallback.", { onSelectTab("router") })
+            OverviewCard(Icons.Default.Memory, "Memory", "24 saved", "Search and manage what AURORA remembers.", { onSelectTab("data") })
+            Surface(shape = RoundedCornerShape(18.dp), color = ext.surfaceLow, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Column {
+                    SettingsOverviewRow(Icons.Default.GraphicEq, "Voice", "Lyra · Calm", { onSelectTab("voice") })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsOverviewRow(Icons.Default.Tune, "Personalisation", settings.responseStyle.replaceFirstChar { it.uppercase() }, { onSelectTab("general") })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsOverviewRow(Icons.Default.Smartphone, "Permissions", "Microphone & files", { onSelectTab("accessibility") })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsOverviewRow(Icons.Default.Layers, "Workspace", "Memory and workspace data", { onSelectTab("data") })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsOverviewRow(Icons.Default.Palette, "Appearance", "Theme Studio", onOpenThemeStudio)
+                }
+            }
+            Text("General  ·  AURORA v2.4", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+        }
+        return
+    }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
@@ -169,13 +214,16 @@ fun ExploreScreen(
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
             .padding(horizontal = if (wideLayout) 36.dp else 18.dp, vertical = if (wideLayout) 28.dp else 18.dp)
-            .widthIn(max = if (wideLayout) 1440.dp else 760.dp),
+            .widthIn(max = if (wideLayout) 1440.dp else 760.dp)
+            .padding(bottom = if (wideLayout) 20.dp else 92.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Discover what AURORA can do", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
-                Text("Explore ready-to-run workflows, tools, and ideas. Choose a template to bring it into your chat.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (wideLayout) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Discover AURORA capabilities", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
+                    Text("Launch curated assistants or let AURORA's background intelligence activate specialized tools directly inside Chat.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             Spacer(Modifier.height(4.dp))
             OutlinedTextField(
@@ -187,6 +235,40 @@ fun ExploreScreen(
                 shape = CircleShape,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Background intelligence", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf(
+                    Triple("Universal Workspace", "Contextual", "Monitors multi-step research and exports inside Chat."),
+                    Triple("Creative Studio", "Automatic", "Delivers visual renders, diagrams, and creative outputs when ready.")
+                ).forEachIndexed { index, item ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(if (wideLayout) 0.48f else 1f),
+                        shape = RoundedCornerShape(18.dp),
+                        color = ext.surfaceLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Surface(shape = RoundedCornerShape(12.dp), color = ext.surfaceHigh) {
+                                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                                    Icon(if (index == 0) Icons.Default.Layers else Icons.Default.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(item.first, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                                    Surface(shape = CircleShape, color = ext.surfaceHigh) {
+                                        Text(item.second, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                                    }
+                                }
+                                Text(item.third, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Row(
@@ -247,7 +329,7 @@ fun ExploreScreen(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Featured templates", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+            Text("Curated starters", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
             Surface(shape = CircleShape, color = ext.surfaceHigh) {
                 Text(filtered.size.toString(), style = MonoTextStyle.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
             }
@@ -393,7 +475,8 @@ fun PluginsScreen(
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
             .padding(horizontal = if (wideLayout) 36.dp else 18.dp, vertical = if (wideLayout) 28.dp else 18.dp)
-            .widthIn(max = if (wideLayout) 1440.dp else 760.dp),
+            .widthIn(max = if (wideLayout) 1440.dp else 760.dp)
+            .padding(bottom = if (wideLayout) 20.dp else 92.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(
@@ -406,7 +489,7 @@ fun PluginsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text("Plugins & Tools", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
+                    Text("Plugins", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
                     Surface(shape = CircleShape, color = ext.successContainer) {
                         Text(
                             text = "$enabledCount Active",
@@ -421,6 +504,27 @@ fun PluginsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = ext.surfaceLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(shape = RoundedCornerShape(12.dp), color = ext.surfaceHigh) {
+                    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("AI auto-discovery", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Connected tools are available to AURORA in Chat. External actions still respect your permission checks.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Surface(shape = CircleShape, color = ext.successContainer) {
+                    Text("Active", style = MaterialTheme.typography.labelSmall, color = ext.onSuccessContainer, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                }
             }
         }
 
@@ -1159,6 +1263,27 @@ fun PluginsScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun SettingsOverviewRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open $title", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+    }
+}
+
+@Composable
 fun SettingsScreen(
     settings: UserSettings,
     telemetry: DeviceTelemetryState,
@@ -1205,7 +1330,8 @@ fun SettingsScreen(
     onCancelVoiceCloneRecording: () -> Unit = {},
     onDeleteClonedVoice: (String) -> Unit = {},
     onPreviewClonedVoice: (ClonedVoiceProfile) -> Unit = {},
-    onSetThemePreset: (String) -> Unit = {}
+    onSetThemePreset: (String) -> Unit = {},
+    onOpenThemeStudio: () -> Unit = {}
 ) {
     val ext = LocalAuroraColors.current
     val wideLayout = LocalConfiguration.current.screenWidthDp >= 840
@@ -1247,7 +1373,8 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
             .padding(horizontal = if (wideLayout) 36.dp else 18.dp, vertical = if (wideLayout) 28.dp else 18.dp)
-            .widthIn(max = if (wideLayout) 1440.dp else 760.dp),
+            .widthIn(max = if (wideLayout) 1440.dp else 760.dp)
+            .padding(bottom = if (wideLayout) 20.dp else 92.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1255,6 +1382,9 @@ fun SettingsScreen(
             Text("Personalize how AURORA looks, thinks, speaks, and works across your device.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
+        if (!wideLayout) {
+            TextButton(onClick = { onSelectTab("overview") }) { Text("← Settings overview") }
+        } else {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1285,6 +1415,7 @@ fun SettingsScreen(
                 }
             }
         }
+        }
 
         Surface(
             shape = MaterialTheme.shapes.large,
@@ -1298,38 +1429,12 @@ fun SettingsScreen(
             ) {
                 when (activeTab) {
                     "themes" -> {
-                        Text("Theme Studio", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text("Choose a visual atmosphere for the whole AURORA interface. Your selection is saved on this device.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        val themeGroups = listOf(
-                            "Seasons" to listOf("spring" to "Spring", "summer" to "Summer", "autumn" to "Autumn", "winter" to "Winter"),
-                            "Time of day" to listOf("sunrise" to "Sunrise", "daylight" to "Daylight", "sunset" to "Sunset", "midnight" to "Midnight"),
-                            "Nature" to listOf("ocean" to "Ocean", "forest" to "Forest"),
-                            "Atmosphere" to listOf("aurora" to "Aurora", "cosmic" to "Cosmic", "neon" to "Neon", "amoled" to "AMOLED")
-                        )
-                        themeGroups.forEach { (group, options) ->
-                            Text(group, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                options.forEach { (key, label) ->
-                                    val selected = settings.themePreset == key
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else ext.surfaceLow,
-                                        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                                        modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(14.dp)).clickable { onSetThemePreset(key) }
-                                    ) {
-                                        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
-                                    }
-                                }
-                            }
-                        }
-                        Text("Display mode", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("dark" to "Dark", "light" to "Light", "system" to "System").forEach { (mode, label) ->
-                                val selected = settings.themeMode == mode
-                                OutlinedButton(onClick = { onSetThemeMode(mode) }) {
-                                    Text(if (selected) "✓ $label" else label)
-                                }
-                            }
+                        Text("Appearance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Customize the look and atmosphere of your AURORA workspace.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = onOpenThemeStudio, shape = CircleShape) {
+                            Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Open Theme Studio")
                         }
                     }
                     "general" -> {
