@@ -407,7 +407,7 @@ private fun WelcomeScreenContent(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "One intelligence platform. Multiple models. Connected tools.",
+                text = "Your personal intelligence workspace. Think, create, explore, and get things done.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
