@@ -348,9 +348,9 @@ fun AuroraSidebarContent(
 
     Column(
         modifier = Modifier
-            .width(276.dp)
+            .width(264.dp)
             .fillMaxHeight()
-            .background(ext.surfaceLow)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f))
             .statusBarsPadding()
     ) {
         // Brand Header
@@ -373,7 +373,7 @@ fun AuroraSidebarContent(
                 }
                 Column {
                     Text("AURORA", style = MaterialTheme.typography.titleMedium)
-                    Text("Novaris AI Labs", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("v2.4 · Novaris AI Labs", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (onCloseSidebar != null) {
@@ -467,7 +467,7 @@ fun AuroraSidebarContent(
             SidebarNavRow("Explore", Icons.Default.Explore, activeView == WorkspaceView.EXPLORE, onClick = { onSelectView(WorkspaceView.EXPLORE) })
             SidebarNavRow("Theme Studio", Icons.Default.AutoAwesome, activeView == WorkspaceView.THEMES, onClick = { onSelectView(WorkspaceView.THEMES) })
             SidebarNavRow(
-                label = "Plugins & Tools",
+                label = "Plugins",
                 icon = Icons.Default.Extension,
                 selected = activeView == WorkspaceView.PLUGINS,
                 badge = activePluginCount.toString(),
