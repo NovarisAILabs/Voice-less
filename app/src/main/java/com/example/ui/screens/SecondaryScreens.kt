@@ -403,6 +403,7 @@ fun PluginsScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var showImportJsonDialog by remember { mutableStateOf(false) }
+    var showAdvancedIntegrations by remember { mutableStateOf(false) }
     var presetToConfigure by remember { mutableStateOf<EssentialMcpPreset?>(null) }
     val tabs = listOf("All", "Connected", "Research & Web", "Productivity", "Developer", "Media")
     val enabledCount = plugins.count { it.enabled } +
@@ -545,426 +546,435 @@ fun PluginsScreen(
             }
         }
 
-        // On-Device Coding Workspace & Creative Agents
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = ext.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        TextButton(onClick = { showAdvancedIntegrations = !showAdvancedIntegrations }) {
+            Text(if (showAdvancedIntegrations) "Hide advanced integrations" else "Advanced integrations & MCP controls")
+        }
+        if (showAdvancedIntegrations) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // On-Device Coding Workspace & Creative Agents
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = ext.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.SmartToy, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        Text("Make Anything Agent Workspace", style = MaterialTheme.typography.titleMedium)
-                    }
-                    Surface(shape = CircleShape, color = ext.successContainer) {
-                        Text(
-                            text = "${workspaceFiles.size} file(s)",
-                            style = MonoTextStyle.copy(fontSize = 11.sp),
-                            color = ext.onSuccessContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-                Text(
-                    "Dynamic Tool Loading keeps Context7 & Workspace active by default, loading Blender 3D, Playwright, Cloudflare, GitHub, and Slides tools on demand.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (workspaceFiles.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        workspaceFiles.take(8).forEach { file ->
-                            Surface(shape = CircleShape, color = ext.surfaceHigh) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.SmartToy, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Text("Make Anything Agent Workspace", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Surface(shape = CircleShape, color = ext.successContainer) {
+                            Text(
+                                text = "${workspaceFiles.size} file(s)",
+                                style = MonoTextStyle.copy(fontSize = 11.sp),
+                                color = ext.onSuccessContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        "Dynamic Tool Loading keeps Context7 & Workspace active by default, loading Blender 3D, Playwright, Cloudflare, GitHub, and Slides tools on demand.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (workspaceFiles.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            workspaceFiles.take(8).forEach { file ->
+                                Surface(shape = CircleShape, color = ext.surfaceHigh) {
+                                    Text(
+                                        text = file.path,
+                                        style = MonoTextStyle.copy(fontSize = 10.sp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = onOpenWorkspacePreview, shape = CircleShape) {
+                                Text("Open Preview Studio")
+                            }
+                            TextButton(onClick = onClearWorkspace) {
+                                Text("Clear Workspace", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "Coding Agent" to "/code Build an interactive neon synthesizer web app in HTML/JS",
+                            "Blender 3D Scene" to "Create an interactive 3D sci-fi crystal observatory scene with PBR lighting and orbit controls",
+                            "Cloudflare Worker" to "Write a Cloudflare Worker API with KV caching and edge routing",
+                            "Slides Agent" to "/slides Build a 5-slide product launch pitch deck for AURORA OS"
+                        ).forEach { (label, prompt) ->
+                            Surface(
+                                shape = CircleShape,
+                                color = ext.surfaceHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable { onTryToolPrompt(prompt) }
+                            ) {
                                 Text(
-                                    text = file.path,
-                                    style = MonoTextStyle.copy(fontSize = 10.sp),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                 )
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onOpenWorkspacePreview, shape = CircleShape) {
-                            Text("Open Preview Studio")
-                        }
-                        TextButton(onClick = onClearWorkspace) {
-                            Text("Clear Workspace", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        "Coding Agent" to "/code Build an interactive neon synthesizer web app in HTML/JS",
-                        "Blender 3D Scene" to "Create an interactive 3D sci-fi crystal observatory scene with PBR lighting and orbit controls",
-                        "Cloudflare Worker" to "Write a Cloudflare Worker API with KV caching and edge routing",
-                        "Slides Agent" to "/slides Build a 5-slide product launch pitch deck for AURORA OS"
-                    ).forEach { (label, prompt) ->
-                        Surface(
-                            shape = CircleShape,
-                            color = ext.surfaceHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(CircleShape)
-                                .clickable { onTryToolPrompt(prompt) }
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
                 }
             }
-        }
-
-        // Ready-to-Connect MCP Connectors (1-tap Connect + OAuth Browser Sign-In)
-        if (essentialPresets.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Ready-to-Connect Services",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Pre-configured MCP apps — press Connect to sign in and start working right away.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                val preconfiguredIds = remember { AuroraMcpSecrets.configuredPresetIds() }
-                val hasBackendProxy = remember { AuroraMcpSecrets.hasBackendProxy() }
-                essentialPresets.forEach { preset ->
-                    val existing = mcpServers.find {
-                        it.id == preset.id || it.name.equals(preset.name, ignoreCase = true)
-                    }
-                    val isConnected = existing?.status == McpConnectionState.CONNECTED
-                    val isConnecting = existing?.status == McpConnectionState.TESTING
-                    val isPreconfigured = preset.id in preconfiguredIds
-                    val isBackendManaged = preset.id == "preset_github"
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = ext.surfaceContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isConnected) ext.success.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(preset.name, style = MaterialTheme.typography.titleSmall)
-                                    val categoryLine = when {
-                                        isBackendManaged && hasBackendProxy -> "Repos & PRs · One-Tap Sign-In"
-                                        isPreconfigured -> "${preset.categoryLabel} · Pre-configured"
-                                        else -> "${preset.categoryLabel} · ${preset.defaultLoadingMode.label}"
-                                    }
-                                    Text(
-                                        categoryLine,
-                                        style = MonoTextStyle.copy(fontSize = 10.sp),
-                                        color = if (isPreconfigured || (isBackendManaged && hasBackendProxy)) ext.success else MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (isConnected) {
-                                        Surface(shape = CircleShape, color = ext.successContainer) {
-                                            Text(
-                                                text = "Connected",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = ext.onSuccessContainer,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                            )
-                                        }
-                                        if (isBackendManaged) {
-                                            TextButton(
-                                                onClick = { onRemoveMcpServer(existing.id) },
-                                                modifier = Modifier.testTag("disconnect_preset_${preset.id}")
-                                            ) {
-                                                Text("Disconnect", style = MaterialTheme.typography.labelSmall)
-                                            }
-                                        }
-                                    } else {
-                                        Button(
-                                            onClick = { onConnectPreset(preset, null, null) },
-                                            enabled = !isConnecting,
-                                            shape = CircleShape,
-                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                            modifier = Modifier.testTag("connect_preset_${preset.id}")
-                                        ) {
-                                            Text(
-                                                when {
-                                                    isConnecting -> "Connecting..."
-                                                    isPreconfigured || !preset.requiresAuth -> "Connect"
-                                                    else -> "Connect & Sign In"
-                                                }
-                                            )
-                                        }
-                                    }
-                                    if (!isBackendManaged) {
-                                        IconButton(
-                                            onClick = { presetToConfigure = preset },
-                                            modifier = Modifier.testTag("configure_preset_${preset.id}")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Tune,
-                                                contentDescription = "Edit endpoint URL for ${preset.name}",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Text(
-                                text = preset.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+    
+            // Ready-to-Connect MCP Connectors (1-tap Connect + OAuth Browser Sign-In)
+            if (essentialPresets.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Ready-to-Connect Services",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "Pre-configured MCP apps — press Connect to sign in and start working right away.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val preconfiguredIds = remember { AuroraMcpSecrets.configuredPresetIds() }
+                    val hasBackendProxy = remember { AuroraMcpSecrets.hasBackendProxy() }
+                    essentialPresets.forEach { preset ->
+                        val existing = mcpServers.find {
+                            it.id == preset.id || it.name.equals(preset.name, ignoreCase = true)
+                        }
+                        val isConnected = existing?.status == McpConnectionState.CONNECTED
+                        val isConnecting = existing?.status == McpConnectionState.TESTING
+                        val isPreconfigured = preset.id in preconfiguredIds
+                        val isBackendManaged = preset.id == "preset_github"
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = ext.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isConnected) ext.success.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
                             )
-                            if (isConnected && preset.starterPrompt.isNotBlank()) {
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "${existing.tools.size} live tool(s) ready",
-                                        style = MonoTextStyle.copy(fontSize = 10.5.sp),
-                                        color = ext.success
-                                    )
-                                    OutlinedButton(
-                                        onClick = { onTryToolPrompt(preset.starterPrompt) },
-                                        shape = CircleShape,
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                        modifier = Modifier.testTag("start_working_${preset.id}")
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(preset.name, style = MaterialTheme.typography.titleSmall)
+                                        val categoryLine = when {
+                                            isBackendManaged && hasBackendProxy -> "Repos & PRs · One-Tap Sign-In"
+                                            isPreconfigured -> "${preset.categoryLabel} · Pre-configured"
+                                            else -> "${preset.categoryLabel} · ${preset.defaultLoadingMode.label}"
+                                        }
+                                        Text(
+                                            categoryLine,
+                                            style = MonoTextStyle.copy(fontSize = 10.sp),
+                                            color = if (isPreconfigured || (isBackendManaged && hasBackendProxy)) ext.success else MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Start Working", style = MaterialTheme.typography.labelMedium)
+                                        if (isConnected) {
+                                            Surface(shape = CircleShape, color = ext.successContainer) {
+                                                Text(
+                                                    text = "Connected",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ext.onSuccessContainer,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                            if (isBackendManaged) {
+                                                TextButton(
+                                                    onClick = { onRemoveMcpServer(existing.id) },
+                                                    modifier = Modifier.testTag("disconnect_preset_${preset.id}")
+                                                ) {
+                                                    Text("Disconnect", style = MaterialTheme.typography.labelSmall)
+                                                }
+                                            }
+                                        } else {
+                                            Button(
+                                                onClick = { onConnectPreset(preset, null, null) },
+                                                enabled = !isConnecting,
+                                                shape = CircleShape,
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                                modifier = Modifier.testTag("connect_preset_${preset.id}")
+                                            ) {
+                                                Text(
+                                                    when {
+                                                        isConnecting -> "Connecting..."
+                                                        isPreconfigured || !preset.requiresAuth -> "Connect"
+                                                        else -> "Connect & Sign In"
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        if (!isBackendManaged) {
+                                            IconButton(
+                                                onClick = { presetToConfigure = preset },
+                                                modifier = Modifier.testTag("configure_preset_${preset.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Tune,
+                                                    contentDescription = "Edit endpoint URL for ${preset.name}",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
-                            }
-                            if (preset.stdioCommandHint.isNotBlank()) {
                                 Text(
-                                    text = "Desktop CLI: ${preset.stdioCommandHint}",
-                                    style = MonoTextStyle.copy(fontSize = 10.sp),
+                                    text = preset.description,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Quick 1-Tap Jarvis Runtime Tools
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = ext.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Live Assistant Tools", style = MaterialTheme.typography.titleMedium)
-                    Surface(shape = CircleShape, color = ext.successContainer) {
-                        Text(
-                            text = "${builtInTools.size.coerceAtLeast(7)} Ready",
-                            style = MonoTextStyle.copy(fontSize = 11.sp),
-                            color = ext.onSuccessContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-                Text(
-                    "Built-in keyless tools active across voice and chat sessions. Tap any action to run it live.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        "System Diagnostics" to "Run full system diagnostics right now",
-                        "Live Weather" to "What is the live weather in Lagos right now?",
-                        "World Time" to "What time is it in Tokyo and London right now?",
-                        "BTC Quote" to "What is the current live price of BTC?",
-                        "Flashlight" to "Toggle my flashlight",
-                        "Call Reminder" to "Call me in 5 minutes to check my tasks"
-                    ).forEach { (label, prompt) ->
-                        Surface(
-                            shape = CircleShape,
-                            color = ext.surfaceHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(CircleShape)
-                                .clickable { onTryToolPrompt(prompt) }
-                                .testTag("try_tool_${label.lowercase(Locale.ROOT).replace(' ', '_')}")
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Connected Remote MCP Servers (live JSON-RPC 2.0 Streamable HTTP)
-        if (mcpServers.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Remote MCP Servers",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                mcpServers.forEach { server ->
-                    val statusColor = when (server.status) {
-                        McpConnectionState.CONNECTED -> ext.success
-                        McpConnectionState.TESTING -> MaterialTheme.colorScheme.primary
-                        McpConnectionState.ERROR -> MaterialTheme.colorScheme.error
-                        McpConnectionState.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    val statusText = when (server.status) {
-                        McpConnectionState.CONNECTED -> "Connected · ${server.tools.size} tools · ${server.latencyMs}ms"
-                        McpConnectionState.TESTING -> "Connecting..."
-                        McpConnectionState.ERROR -> "Offline"
-                        McpConnectionState.IDLE -> "Idle"
-                    }
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = ext.surfaceContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.4f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(server.name, style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        server.endpointUrl,
-                                        style = MonoTextStyle.copy(fontSize = 11.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Switch(
-                                    checked = server.enabled,
-                                    onCheckedChange = { onToggleMcpServer(server.id, it) }
-                                )
-                            }
-                            Text(
-                                text = server.lastError?.let { "$statusText · $it" } ?: statusText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = statusColor
-                            )
-                            if (server.tools.isNotEmpty()) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    server.tools.take(8).forEach { tool ->
-                                        Surface(
+                                if (isConnected && preset.starterPrompt.isNotBlank()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${existing.tools.size} live tool(s) ready",
+                                            style = MonoTextStyle.copy(fontSize = 10.5.sp),
+                                            color = ext.success
+                                        )
+                                        OutlinedButton(
+                                            onClick = { onTryToolPrompt(preset.starterPrompt) },
                                             shape = CircleShape,
-                                            color = ext.surfaceHigh
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            modifier = Modifier.testTag("start_working_${preset.id}")
                                         ) {
-                                            Text(
-                                                text = tool.name,
-                                                style = MonoTextStyle.copy(fontSize = 10.sp),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                            )
+                                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Start Working", style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                 }
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = ext.surfaceHigh,
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            val next = if (server.loadingMode == McpLoadingMode.ALWAYS_ON) {
-                                                McpLoadingMode.ON_DEMAND
-                                            } else {
-                                                McpLoadingMode.ALWAYS_ON
-                                            }
-                                            onSetMcpLoadingMode(server.id, next)
-                                        }
-                                ) {
+                                if (preset.stdioCommandHint.isNotBlank()) {
                                     Text(
-                                        text = "${server.skillPack.label} · ${server.loadingMode.label}",
+                                        text = "Desktop CLI: ${preset.stdioCommandHint}",
                                         style = MonoTextStyle.copy(fontSize = 10.sp),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                }
-                                TextButton(
-                                    onClick = { onTestMcpServer(server.id) },
-                                    modifier = Modifier.testTag("test_mcp_${server.id}")
-                                ) {
-                                    Text("Test & Refresh")
-                                }
-                                TextButton(
-                                    onClick = { onRemoveMcpServer(server.id) },
-                                    modifier = Modifier.testTag("remove_mcp_${server.id}")
-                                ) {
-                                    Text("Remove", color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
                     }
                 }
+            }
+    
+            // Quick 1-Tap Jarvis Runtime Tools
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = ext.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Live Assistant Tools", style = MaterialTheme.typography.titleMedium)
+                        Surface(shape = CircleShape, color = ext.successContainer) {
+                            Text(
+                                text = "${builtInTools.size.coerceAtLeast(7)} Ready",
+                                style = MonoTextStyle.copy(fontSize = 11.sp),
+                                color = ext.onSuccessContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        "Built-in keyless tools active across voice and chat sessions. Tap any action to run it live.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "System Diagnostics" to "Run full system diagnostics right now",
+                            "Live Weather" to "What is the live weather in Lagos right now?",
+                            "World Time" to "What time is it in Tokyo and London right now?",
+                            "BTC Quote" to "What is the current live price of BTC?",
+                            "Flashlight" to "Toggle my flashlight",
+                            "Call Reminder" to "Call me in 5 minutes to check my tasks"
+                        ).forEach { (label, prompt) ->
+                            Surface(
+                                shape = CircleShape,
+                                color = ext.surfaceHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable { onTryToolPrompt(prompt) }
+                                    .testTag("try_tool_${label.lowercase(Locale.ROOT).replace(' ', '_')}")
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+    
+            // Connected Remote MCP Servers (live JSON-RPC 2.0 Streamable HTTP)
+            if (mcpServers.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Remote MCP Servers",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    mcpServers.forEach { server ->
+                        val statusColor = when (server.status) {
+                            McpConnectionState.CONNECTED -> ext.success
+                            McpConnectionState.TESTING -> MaterialTheme.colorScheme.primary
+                            McpConnectionState.ERROR -> MaterialTheme.colorScheme.error
+                            McpConnectionState.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        val statusText = when (server.status) {
+                            McpConnectionState.CONNECTED -> "Connected · ${server.tools.size} tools · ${server.latencyMs}ms"
+                            McpConnectionState.TESTING -> "Connecting..."
+                            McpConnectionState.ERROR -> "Offline"
+                            McpConnectionState.IDLE -> "Idle"
+                        }
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = ext.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.4f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(server.name, style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            server.endpointUrl,
+                                            style = MonoTextStyle.copy(fontSize = 11.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Switch(
+                                        checked = server.enabled,
+                                        onCheckedChange = { onToggleMcpServer(server.id, it) }
+                                    )
+                                }
+                                Text(
+                                    text = server.lastError?.let { "$statusText · $it" } ?: statusText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = statusColor
+                                )
+                                if (server.tools.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        server.tools.take(8).forEach { tool ->
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = ext.surfaceHigh
+                                            ) {
+                                                Text(
+                                                    text = tool.name,
+                                                    style = MonoTextStyle.copy(fontSize = 10.sp),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = ext.surfaceHigh,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                val next = if (server.loadingMode == McpLoadingMode.ALWAYS_ON) {
+                                                    McpLoadingMode.ON_DEMAND
+                                                } else {
+                                                    McpLoadingMode.ALWAYS_ON
+                                                }
+                                                onSetMcpLoadingMode(server.id, next)
+                                            }
+                                    ) {
+                                        Text(
+                                            text = "${server.skillPack.label} · ${server.loadingMode.label}",
+                                            style = MonoTextStyle.copy(fontSize = 10.sp),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { onTestMcpServer(server.id) },
+                                        modifier = Modifier.testTag("test_mcp_${server.id}")
+                                    ) {
+                                        Text("Test & Refresh")
+                                    }
+                                    TextButton(
+                                        onClick = { onRemoveMcpServer(server.id) },
+                                        modifier = Modifier.testTag("remove_mcp_${server.id}")
+                                    ) {
+                                        Text("Remove", color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+    
+    
             }
         }
 
@@ -1004,57 +1014,12 @@ fun PluginsScreen(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            filtered.forEach { plugin ->
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = ext.surfaceContainer,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(shape = MaterialTheme.shapes.small, color = ext.surfaceHigh) {
-                                Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                                    Icon(templateIcon(plugin.iconKey), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                            Surface(shape = CircleShape, color = ext.surfaceHigh) {
-                                Text(
-                                    text = plugin.category,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                        Text(plugin.name, style = MaterialTheme.typography.titleMedium)
-                        Text(plugin.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (plugin.enabled) "Connected" else "Disabled",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (plugin.enabled) ext.success else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Switch(
-                                checked = plugin.enabled,
-                                onCheckedChange = { onTogglePlugin(plugin.id, plugin.enabled) }
-                            )
-                        }
-                    }
-                }
-            }
+            val connectedPlugins = filtered.filter { it.enabled }
+            val availablePlugins = filtered.filter { !it.enabled }
+            Text("Connected (${connectedPlugins.size})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+            connectedPlugins.forEach { plugin -> PluginIntegrationCard(plugin, onTogglePlugin) }
+            Text("Available", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+            availablePlugins.forEach { plugin -> PluginIntegrationCard(plugin, onTogglePlugin) }
         }
     }
     }
@@ -1219,6 +1184,49 @@ fun PluginsScreen(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PluginIntegrationCard(
+    plugin: PluginItem,
+    onTogglePlugin: (String, Boolean) -> Unit
+) {
+    val ext = LocalAuroraColors.current
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = ext.surfaceLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = RoundedCornerShape(11.dp), color = ext.surfaceHigh) {
+                    Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                        Icon(templateIcon(plugin.iconKey), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Surface(shape = CircleShape, color = if (plugin.enabled) ext.successContainer else ext.surfaceHigh) {
+                    Text(
+                        text = if (plugin.enabled) "Connected" else "Available",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (plugin.enabled) ext.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            Text(plugin.name, style = MaterialTheme.typography.titleMedium)
+            Text(plugin.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(if (plugin.enabled) "Available to AI in Chat" else "Connect to enable in Chat", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (plugin.enabled) {
+                    TextButton(onClick = { onTogglePlugin(plugin.id, false) }) { Text("Disconnect") }
+                } else {
+                    Button(onClick = { onTogglePlugin(plugin.id, true) }, shape = CircleShape) { Text("Connect") }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SettingsOverviewCard(
     icon: ImageVector,
