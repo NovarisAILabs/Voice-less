@@ -173,12 +173,10 @@ fun ExploreScreen(
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Explore AURORA", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
-            Text(
-                "Launch multi-model workflows, interactive study decks, financial charts, and split-screen canvas templates in one tap.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Discover what AURORA can do", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
+                Text("Explore ready-to-run workflows, tools, and ideas. Choose a template to bring it into your chat.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Spacer(Modifier.height(4.dp))
             OutlinedTextField(
                 value = searchQuery,
@@ -248,7 +246,12 @@ fun ExploreScreen(
             }
         }
 
-        Text("Featured smart templates", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Featured templates", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+            Surface(shape = CircleShape, color = ext.surfaceHigh) {
+                Text(filtered.size.toString(), style = MonoTextStyle.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+            }
+        }
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             filtered.forEach { template ->
@@ -295,7 +298,7 @@ fun ExploreScreen(
             }
         }
 
-        Text("Trending workflows", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+        Text("Popular workflows", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             trending.forEach { wf ->
                 Surface(
@@ -414,7 +417,7 @@ fun PluginsScreen(
                     }
                 }
                 Text(
-                    "Connect MCP-compatible tools, live web search, code sandboxes, and Android device actions.",
+                    "Bring your connected services and tools into one place. Manage integrations and MCP servers here.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1247,22 +1250,20 @@ fun SettingsScreen(
             .widthIn(max = if (wideLayout) 1440.dp else 760.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
-        Text(
-            "Configure appearance, Intelligence Router providers, Android Assistant overlay, Accessibility controls, and workspace data.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Your workspace", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
+            Text("Personalize how AURORA looks, thinks, speaks, and works across your device.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(
-                "general" to "General & Appearance",
-                "accessibility" to "Accessibility & Controls",
-                "router" to "Intelligence Centre",
-                "themes" to "Theme Studio",
+                "general" to "General",
+                "accessibility" to "Accessibility",
+                "router" to "Intelligence",
+                "themes" to "Themes",
                 "voice" to "Voice & Android",
                 "data" to "Data & Privacy"
             ).forEach { (key, label) ->
