@@ -4,9 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,6 +36,7 @@ import com.example.ui.components.MarkdownRichText
  * It renders the same markdown and structured output blocks as Chat; it does not
  * create a second execution engine or fabricate preview data.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UniversalWorkspaceScreen(
     taskPrompt: String,
