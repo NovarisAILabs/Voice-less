@@ -1225,7 +1225,7 @@ private fun AnchoredComposerDock(
                         modifier = Modifier
                             .fillMaxWidth()
                             .drawBehind {
-                                val corner = CornerRadius(28.dp.toPx(), 28.dp.toPx())
+                                val corner = CornerRadius(22.dp.toPx(), 22.dp.toPx())
                                 // Subtle outer rainbow halo glow
                                 val haloLayers = if (isComposerGlowActive) {
                                     listOf(
@@ -1233,9 +1233,7 @@ private fun AnchoredComposerDock(
                                         4.dp.toPx() to 0.24f
                                     )
                                 } else {
-                                    listOf(
-                                        5.dp.toPx() to 0.10f
-                                    )
+                                    emptyList()
                                 }
                                 haloLayers.forEach { (spreadPx, layerAlpha) ->
                                     val half = spreadPx / 2f
@@ -1255,22 +1253,22 @@ private fun AnchoredComposerDock(
                                 val strokePx = borderWidth.toPx()
                                 val inset = strokePx / 2f
                                 drawRoundRect(
-                                    brush = rainbowBrush,
+                                    brush = if (isComposerGlowActive) rainbowBrush else SolidColor(MaterialTheme.colorScheme.outlineVariant),
                                     topLeft = Offset(inset, inset),
                                     size = Size(
                                         (size.width - strokePx).coerceAtLeast(1f),
                                         (size.height - strokePx).coerceAtLeast(1f)
                                     ),
                                     cornerRadius = corner,
-                                    alpha = glowIntensity.coerceIn(0f, 1f),
+                                    alpha = if (isComposerGlowActive) glowIntensity.coerceIn(0f, 1f) else 0.9f,
                                     style = Stroke(width = strokePx)
                                 )
                             }
                             .padding(borderWidth)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(26.dp),
-                            color = ext.surfaceLowest,
+                            shape = RoundedCornerShape(20.dp),
+                            color = ext.surfaceLow,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.fillMaxWidth()
                         ) {
