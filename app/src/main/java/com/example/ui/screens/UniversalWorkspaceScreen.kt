@@ -3,6 +3,10 @@ package com.example.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.model.CanvasArtifact
 import com.example.domain.model.DeviceTelemetryState
 import com.example.domain.model.GenerativeBlock
+import com.example.domain.model.RouteInfo
+import com.example.domain.model.SourceItem
 import com.example.ui.components.GenerativeBlockView
 import com.example.ui.components.MarkdownRichText
 
@@ -43,7 +49,11 @@ fun UniversalWorkspaceScreen(
     onFollowUpPrompt: (String) -> Unit = {},
     onSpeakText: (String) -> Unit = {},
     onExecuteDeviceAction: (String, String) -> Unit = { _, _ -> },
-    onRefreshLiveCards: () -> Unit = {}
+    onRefreshLiveCards: () -> Unit = {},
+    routeInfo: RouteInfo? = null,
+    sources: List<SourceItem> = emptyList(),
+    followups: List<String> = emptyList(),
+    onOpenSource: (String) -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
@@ -77,12 +87,28 @@ fun UniversalWorkspaceScreen(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (isWorking) "Live output" else "Result",
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                routeInfo?.let { route ->
+                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)) {
+                        Text("${route.label} · ${route.modelName}", modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                }
                 if (liveResponse.isBlank()) {
                     Text(if (isWorking) "AURORA has started. Live output will appear here as it arrives."
                         else "The task finished without a text preview. Return to chat to see any generated artifact or attachment.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     MarkdownRichText(markdown = liveResponse, modifier = Modifier.fillMaxWidth(), isStreaming = isWorking)
+                }
+                if (!isWorking && sources.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        sources.forEach { source ->
+                            Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.clickable(enabled = source.url.isNotBlank()) { onOpenSource(source.url) }) {
+                                Text("${source.domain}: ${source.title}", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
+                        }
+                    }
                 }
                 if (!isWorking && block != null) {
                     GenerativeBlockView(
@@ -94,6 +120,13 @@ fun UniversalWorkspaceScreen(
                         onExecuteDeviceAction = onExecuteDeviceAction,
                         onRefreshLiveCards = onRefreshLiveCards
                     )
+                }
+                if (!isWorking && followups.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        followups.forEach { question ->
+                            androidx.compose.material3.OutlinedButton(onClick = { onFollowUpPrompt(question) }) { Text(question, maxLines = 2) }
+                        }
+                    }
                 }
             }
         }
