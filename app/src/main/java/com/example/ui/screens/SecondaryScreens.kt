@@ -37,6 +37,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
@@ -156,51 +158,6 @@ fun ExploreScreen(
             (activeCategory == "All" || t.category == activeCategory) &&
                 (q.isEmpty() || t.title.lowercase().contains(q) || t.description.lowercase().contains(q))
         }
-    }
-
-    if (!wideLayout && activeTab == "overview") {
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 16.dp).padding(bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            @Composable fun OverviewCard(icon: ImageVector, title: String, summary: String, detail: String, action: () -> Unit) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = action),
-                    shape = RoundedCornerShape(18.dp), color = ext.surfaceLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Surface(shape = RoundedCornerShape(12.dp), color = ext.surfaceHigh) {
-                            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                            Text(summary, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open $title", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
-            OverviewCard(Icons.Default.Memory, "Intelligence Centre", "Gemini + Groq", "Provider selection, routing, and automatic fallback.", { onSelectTab("router") })
-            OverviewCard(Icons.Default.Memory, "Memory", "24 saved", "Search and manage what AURORA remembers.", { onSelectTab("data") })
-            Surface(shape = RoundedCornerShape(18.dp), color = ext.surfaceLow, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                Column {
-                    SettingsOverviewRow(Icons.Default.GraphicEq, "Voice", "Lyra · Calm", { onSelectTab("voice") })
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsOverviewRow(Icons.Default.Tune, "Personalisation", settings.responseStyle.replaceFirstChar { it.uppercase() }, { onSelectTab("general") })
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsOverviewRow(Icons.Default.Smartphone, "Permissions", "Microphone & files", { onSelectTab("accessibility") })
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsOverviewRow(Icons.Default.Layers, "Workspace", "Memory and workspace data", { onSelectTab("data") })
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingsOverviewRow(Icons.Default.Palette, "Appearance", "Theme Studio", onOpenThemeStudio)
-                }
-            }
-            Text("General  ·  AURORA v2.4", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-        }
-        return
     }
 
     Surface(
@@ -1263,6 +1220,35 @@ fun PluginsScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun SettingsOverviewCard(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    detail: String,
+    onClick: () -> Unit
+) {
+    val ext = LocalAuroraColors.current
+    Surface(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = ext.surfaceLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(shape = RoundedCornerShape(12.dp), color = ext.surfaceHigh) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(summary, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open $title", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+@Composable
 private fun SettingsOverviewRow(
     icon: ImageVector,
     title: String,
@@ -1360,6 +1346,32 @@ fun SettingsScreen(
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
         runCatching { RingtoneManager.getRingtone(context, uri)?.getTitle(context) }
             .getOrNull() ?: "Device default alarm"
+    }
+
+    if (!wideLayout && activeTab == "overview") {
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 16.dp).padding(bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SettingsOverviewCard(Icons.Default.Memory, "Intelligence Centre", "Gemini + Groq", "Provider selection, routing, and automatic fallback.", { onSelectTab("router") })
+            SettingsOverviewCard(Icons.Default.Memory, "Memory", "24 saved", "Search and manage what AURORA remembers.", { onSelectTab("data") })
+            Surface(shape = RoundedCornerShape(18.dp), color = ext.surfaceLow, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Column {
+                    SettingsOverviewRow(Icons.Default.GraphicEq, "Voice", "Lyra · Calm", { onSelectTab("voice") })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsOverviewRow(Icons.Default.Tune, "Personalisation", settings.responseStyle.replaceFirstChar { it.uppercase() }, { onSelectTab("general") })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsOverviewRow(Icons.Default.Smartphone, "Permissions", "Microphone & files", { onSelectTab("accessibility") })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsOverviewRow(Icons.Default.Layers, "Workspace", "Memory and workspace data", { onSelectTab("data") })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsOverviewRow(Icons.Default.Palette, "Appearance", "Theme Studio", onOpenThemeStudio)
+                }
+            }
+            Text("General  ·  AURORA v2.4", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+        }
+        return
     }
 
     Surface(
