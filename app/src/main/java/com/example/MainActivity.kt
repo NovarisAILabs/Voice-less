@@ -409,7 +409,25 @@ fun AuroraApp(
                                     liveResponse = latestAssistant?.text.orEmpty(),
                                     thinkingLabel = latestAssistant?.thinkingLabel.orEmpty(),
                                     isWorking = uiState.isStreaming,
-                                    onBackToChat = { viewModel.switchView(WorkspaceView.CHAT) }
+                                    onBackToChat = { viewModel.switchView(WorkspaceView.CHAT) },
+                                    block = latestAssistant?.block,
+                                    telemetry = telemetry,
+                                    onOpenArtifact = viewModel::openCanvasArtifact,
+                                    onFollowUpPrompt = { prompt -> viewModel.sendPrompt(prompt) },
+                                    onSpeakText = { text ->
+                                        viewModel.voiceEngine.speak(
+                                            text = text,
+                                            speed = settings.speechSpeed,
+                                            autoRead = true,
+                                            voiceName = settings.selectedVoice
+                                        )
+                                    },
+                                    onExecuteDeviceAction = { cmd, param ->
+                                        viewModel.executeDeviceCommand(cmd, param, speakResult = true)
+                                    },
+                                    onRefreshLiveCards = {
+                                        latestAssistant?.id?.let(viewModel::refreshChatLiveCards)
+                                    }
                                 )
                             }
                             WorkspaceView.CHAT -> {
