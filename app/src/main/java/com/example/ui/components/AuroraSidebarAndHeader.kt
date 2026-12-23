@@ -101,10 +101,10 @@ fun AuroraTopHeader(
 ) {
     val ext = LocalAuroraColors.current
     val title = when (activeView) {
-        WorkspaceView.CHAT -> "AURORA"
+        WorkspaceView.CHAT -> "Chat"
         WorkspaceView.UNIVERSAL -> "Universal Workspace"
         WorkspaceView.EXPLORE -> "Explore"
-        WorkspaceView.PLUGINS -> "Plugins & Tools"
+        WorkspaceView.PLUGINS -> "Plugins"
         WorkspaceView.SETTINGS -> "Settings"
         WorkspaceView.THEMES -> "Theme Studio"
     }
@@ -174,7 +174,7 @@ fun AuroraTopHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (showMemoryPill) {
+                    if (showMemoryPill && !showMenuButton) {
                         Surface(
                             shape = CircleShape,
                             color = ext.successContainer.copy(alpha = 0.75f),
@@ -203,7 +203,7 @@ fun AuroraTopHeader(
                     }
 
                     // System Overlay Mode Button
-                    Surface(
+                    if (!showMenuButton) Surface(
                         shape = CircleShape,
                         color = ext.surfaceContainer,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -223,7 +223,7 @@ fun AuroraTopHeader(
                         }
                     }
 
-                    IconButton(
+                    if (!showMenuButton) IconButton(
                         onClick = onOpenAccessibility,
                         modifier = Modifier.testTag("header_accessibility_button")
                     ) {
@@ -234,7 +234,7 @@ fun AuroraTopHeader(
                         )
                     }
 
-                    if (hasArtifact) {
+                    if (hasArtifact && !showMenuButton) {
                         IconButton(
                             onClick = onToggleCanvas,
                             modifier = Modifier.testTag("toggle_canvas_button")
@@ -243,7 +243,7 @@ fun AuroraTopHeader(
                         }
                     }
 
-                    IconButton(
+                    if (!showMenuButton) IconButton(
                         onClick = onToggleTheme,
                         modifier = Modifier.testTag("theme_toggle_button")
                     ) {
