@@ -81,8 +81,9 @@ fun ThemeStudioScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(
-            horizontal = if (wideLayout) 36.dp else 18.dp,
+            start = if (wideLayout) 36.dp else 18.dp,
             top = if (wideLayout) 28.dp else 16.dp,
+            end = if (wideLayout) 36.dp else 18.dp,
             bottom = if (wideLayout) 28.dp else 100.dp
         ),
         verticalArrangement = Arrangement.spacedBy(if (wideLayout) 20.dp else 16.dp)

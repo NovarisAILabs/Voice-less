@@ -1277,6 +1277,7 @@ private fun SettingsOverviewRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: UserSettings,

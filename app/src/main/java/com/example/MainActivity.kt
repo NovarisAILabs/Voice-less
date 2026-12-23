@@ -586,7 +586,7 @@ fun AuroraApp(
                                     onStopVoiceCloneRecordingAndSave = { name -> viewModel.stopVoiceCloneRecordingAndSave(name) },
                                     onCancelVoiceCloneRecording = viewModel::cancelVoiceCloneRecording,
                                     onDeleteClonedVoice = viewModel::deleteClonedVoice,
-                                    onPreviewClonedVoice = viewModel::previewClonedVoiceSample
+                                    onPreviewClonedVoice = viewModel::previewClonedVoiceSample,
                                     onOpenThemeStudio = { viewModel.switchView(WorkspaceView.THEMES) }
                                 )
                             }

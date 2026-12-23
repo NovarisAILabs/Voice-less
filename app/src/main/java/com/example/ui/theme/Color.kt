@@ -75,6 +75,7 @@ object AuroraColors {
     val DarkSurfaceHigh = Color(0xFF262B2A)
     val DarkSurfaceHighest = Color(0xFF313635)
     val DarkOnSurface = Color(0xFFE0E3E1)
+    val DarkSurfaceVariant = Color(0xFF3E4947)
     val DarkOnSurfaceVariant = Color(0xFFBDC9C6)
     val DarkOutline = Color(0xFF889391)
     val DarkOutlineVariant = Color(0xFF3E4947)
