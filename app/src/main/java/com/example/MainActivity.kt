@@ -427,6 +427,17 @@ fun AuroraApp(
                                     },
                                     onRefreshLiveCards = {
                                         latestAssistant?.id?.let(viewModel::refreshChatLiveCards)
+                                    },
+                                    routeInfo = latestAssistant?.routeInfo,
+                                    sources = latestAssistant?.sources.orEmpty(),
+                                    followups = latestAssistant?.followups.orEmpty(),
+                                    onOpenSource = { url ->
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
                                     }
                                 )
                             }
