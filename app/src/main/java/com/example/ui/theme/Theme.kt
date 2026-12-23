@@ -124,6 +124,7 @@ fun AuroraTheme(
         else -> true
     }
 
+    val isAmoled = themePreset == "amoled" && isDark
     val baseScheme = if (isDark) AuroraDarkColorScheme else AuroraLightColorScheme
     val accent = when (themePreset) {
         "spring" -> Color(0xFF56A77B)
@@ -144,7 +145,15 @@ fun AuroraTheme(
     val themedBaseScheme = baseScheme.copy(
         primary = accent,
         secondary = accent.copy(alpha = 0.82f),
-        tertiary = accent.copy(alpha = 0.68f)
+        tertiary = accent.copy(alpha = 0.68f),
+        background = if (isAmoled) Color.Black else baseScheme.background,
+        surface = if (isAmoled) Color.Black else baseScheme.surface,
+        surfaceVariant = if (isAmoled) Color(0xFF111111) else baseScheme.surfaceVariant,
+        surfaceContainerLowest = if (isAmoled) Color.Black else baseScheme.surfaceContainerLowest,
+        surfaceContainerLow = if (isAmoled) Color(0xFF050505) else baseScheme.surfaceContainerLow,
+        surfaceContainer = if (isAmoled) Color(0xFF0B0B0B) else baseScheme.surfaceContainer,
+        surfaceContainerHigh = if (isAmoled) Color(0xFF111111) else baseScheme.surfaceContainerHigh,
+        surfaceContainerHighest = if (isAmoled) Color(0xFF171717) else baseScheme.surfaceContainerHighest
     )
     val colorScheme = if (highContrastEnabled) {
         if (isDark) {
@@ -179,11 +188,11 @@ fun AuroraTheme(
             warning = AuroraColors.DarkWarning,
             warningContainer = AuroraColors.DarkWarningContainer,
             onWarningContainer = AuroraColors.DarkOnWarningContainer,
-            surfaceLowest = AuroraColors.DarkSurfaceLowest,
-            surfaceLow = AuroraColors.DarkSurfaceLow,
-            surfaceContainer = AuroraColors.DarkSurfaceContainer,
-            surfaceHigh = AuroraColors.DarkSurfaceHigh,
-            surfaceHighest = AuroraColors.DarkSurfaceHighest,
+            surfaceLowest = if (isAmoled) Color.Black else AuroraColors.DarkSurfaceLowest,
+            surfaceLow = if (isAmoled) Color(0xFF050505) else AuroraColors.DarkSurfaceLow,
+            surfaceContainer = if (isAmoled) Color(0xFF0B0B0B) else AuroraColors.DarkSurfaceContainer,
+            surfaceHigh = if (isAmoled) Color(0xFF111111) else AuroraColors.DarkSurfaceHigh,
+            surfaceHighest = if (isAmoled) Color(0xFF171717) else AuroraColors.DarkSurfaceHighest,
             isDark = true
         )
     } else {
