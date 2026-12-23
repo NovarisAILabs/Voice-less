@@ -170,7 +170,7 @@ fun ExploreScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = if (wideLayout) 36.dp else 18.dp, vertical = if (wideLayout) 28.dp else 18.dp)
+            .padding(horizontal = if (wideLayout) 36.dp else 24.dp, vertical = if (wideLayout) 28.dp else 18.dp)
             .widthIn(max = if (wideLayout) 1440.dp else 760.dp)
             .padding(bottom = if (wideLayout) 20.dp else 92.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -432,7 +432,7 @@ fun PluginsScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = if (wideLayout) 36.dp else 18.dp, vertical = if (wideLayout) 28.dp else 18.dp)
+            .padding(horizontal = if (wideLayout) 36.dp else 24.dp, vertical = if (wideLayout) 28.dp else 18.dp)
             .widthIn(max = if (wideLayout) 1440.dp else 760.dp)
             .padding(bottom = if (wideLayout) 20.dp else 92.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1361,7 +1361,7 @@ fun SettingsScreen(
     if (!wideLayout && activeTab == "overview") {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 16.dp).padding(bottom = 92.dp),
+                .padding(horizontal = 24.dp, vertical = 16.dp).padding(bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SettingsOverviewCard(Icons.Default.Memory, "Intelligence Centre", "Gemini + Groq", "Provider selection, routing, and automatic fallback.", { onSelectTab("router") })
@@ -1394,7 +1394,7 @@ fun SettingsScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = if (wideLayout) 36.dp else 18.dp, vertical = if (wideLayout) 28.dp else 18.dp)
+            .padding(horizontal = if (wideLayout) 36.dp else 24.dp, vertical = if (wideLayout) 28.dp else 18.dp)
             .widthIn(max = if (wideLayout) 1440.dp else 760.dp)
             .padding(bottom = if (wideLayout) 20.dp else 92.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)

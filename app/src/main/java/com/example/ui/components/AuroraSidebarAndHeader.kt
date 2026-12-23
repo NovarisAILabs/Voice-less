@@ -119,8 +119,8 @@ fun AuroraTopHeader(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .height(56.dp)
-                    .padding(horizontal = 8.dp),
+                    .height(if (showMenuButton) 56.dp else 64.dp)
+                    .padding(horizontal = if (showMenuButton) 16.dp else 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
