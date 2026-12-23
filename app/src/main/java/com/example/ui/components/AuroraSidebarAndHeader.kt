@@ -138,12 +138,15 @@ fun AuroraTopHeader(
                     } else {
                         Spacer(Modifier.width(8.dp))
                     }
+                    Icon(Icons.Default.AutoAwesome, contentDescription = "AURORA", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(7.dp))
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (activeView == WorkspaceView.CHAT) {
                     Spacer(Modifier.width(8.dp))
                     Surface(
                         shape = CircleShape,
@@ -168,6 +171,7 @@ fun AuroraTopHeader(
                                 maxLines = 1
                             )
                         }
+                    }
                     }
                 }
 
