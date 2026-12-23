@@ -46,7 +46,7 @@ private data class AuroraThemeChoice(
     val swatches: List<Color>
 )
 
-private val auroraThemeGroups = listOf("Atmospheric", "Seasonal", "Time", "Nature")
+private val auroraThemeGroups = listOf("Atmospheric", "Seasonal", "Time-based", "Nature")
 private val auroraThemeChoices = listOf(
     AuroraThemeChoice("aurora", "Aurora Borealis", "Glacial teal on midnight slate", "Atmospheric", listOf(Color(0xFF80D5CB), Color(0xFF0F766E), Color(0xFF101414))),
     AuroraThemeChoice("cosmic", "Cosmic", "Deep-space violet with crisp accents", "Atmospheric", listOf(Color(0xFFC4A5F2), Color(0xFF9A70C9), Color(0xFF1A1424))),
@@ -56,10 +56,10 @@ private val auroraThemeChoices = listOf(
     AuroraThemeChoice("summer", "Summer", "Golden seasonal palette", "Seasonal", listOf(Color(0xFFFFCF7A), Color(0xFFE29A36), Color(0xFF251D12))),
     AuroraThemeChoice("autumn", "Autumn", "Earthy amber and terracotta", "Seasonal", listOf(Color(0xFFE8A17C), Color(0xFFC46A3D), Color(0xFF251912))),
     AuroraThemeChoice("winter", "Winter", "Glacial blue and slate", "Seasonal", listOf(Color(0xFFB5D6F0), Color(0xFF6D9EC7), Color(0xFF121D27))),
-    AuroraThemeChoice("sunrise", "Sunrise", "Warm peach and early-light tones", "Time", listOf(Color(0xFFFFB79B), Color(0xFFE18A65), Color(0xFF241713))),
-    AuroraThemeChoice("daylight", "Daylight", "Clear blue for a brighter workspace", "Time", listOf(Color(0xFF9DC6F7), Color(0xFF477BC4), Color(0xFF142033))),
-    AuroraThemeChoice("sunset", "Sunset", "Warm rose with a soft glow", "Time", listOf(Color(0xFFF1A7BC), Color(0xFFC66B91), Color(0xFF24151C))),
-    AuroraThemeChoice("midnight", "Midnight", "Quiet indigo for low-light use", "Time", listOf(Color(0xFFA9A0F0), Color(0xFF8172C8), Color(0xFF11121E))),
+    AuroraThemeChoice("sunrise", "Sunrise", "Warm peach and early-light tones", "Time-based", listOf(Color(0xFFFFB79B), Color(0xFFE18A65), Color(0xFF241713))),
+    AuroraThemeChoice("daylight", "Daylight", "Clear blue for a brighter workspace", "Time-based", listOf(Color(0xFF9DC6F7), Color(0xFF477BC4), Color(0xFF142033))),
+    AuroraThemeChoice("sunset", "Sunset", "Warm rose with a soft glow", "Time-based", listOf(Color(0xFFF1A7BC), Color(0xFFC66B91), Color(0xFF24151C))),
+    AuroraThemeChoice("midnight", "Midnight", "Quiet indigo for low-light use", "Time-based", listOf(Color(0xFFA9A0F0), Color(0xFF8172C8), Color(0xFF11121E))),
     AuroraThemeChoice("ocean", "Ocean", "Cool blue-green atmosphere", "Nature", listOf(Color(0xFF67C7D4), Color(0xFF238DAB), Color(0xFF102027))),
     AuroraThemeChoice("forest", "Forest", "Natural greens and soft contrast", "Nature", listOf(Color(0xFF86C7A6), Color(0xFF43866B), Color(0xFF14231C)))
 )
@@ -73,7 +73,7 @@ fun ThemeStudioScreen(
     onSetThemePreset: (String) -> Unit
 ) {
     val wideLayout = LocalConfiguration.current.screenWidthDp >= 840
-    var activeGroup by remember { mutableStateOf("Atmospheric") }
+    var activeGroup by remember(selectedPreset) { mutableStateOf(auroraThemeChoices.firstOrNull { it.id == selectedPreset }?.group ?: "Atmospheric") }
     var draftPreset by remember(selectedPreset) { mutableStateOf(selectedPreset) }
     val draftTheme = auroraThemeChoices.firstOrNull { it.id == draftPreset } ?: auroraThemeChoices.first()
     val visibleChoices = auroraThemeChoices.filter { it.group == activeGroup }
