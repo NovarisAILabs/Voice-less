@@ -1423,9 +1423,9 @@ fun SettingsScreen(
                         "voice" to "Voice",
                         "general" to "Personalisation",
                         "accessibility" to "Permissions",
-                        "data" to "Workspace",
+                        "workspace" to "Workspace",
                         "themes" to "Appearance",
-                        "general" to "General"
+                        "general_settings" to "General"
                     ).forEach { (key, label) ->
                         val selected = activeTab == key
                         val icon = when (key) {
