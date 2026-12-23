@@ -1220,6 +1220,9 @@ private fun AnchoredComposerDock(
                         }
                     }
 
+                    // Resolve theme colors in composition; drawBehind itself is not composable.
+                    val idleComposerBorderColor = MaterialTheme.colorScheme.outlineVariant
+
                     // Composer Box with pill-shaped animated rainbow glow border
                     Box(
                         modifier = Modifier
@@ -1253,7 +1256,7 @@ private fun AnchoredComposerDock(
                                 val strokePx = borderWidth.toPx()
                                 val inset = strokePx / 2f
                                 drawRoundRect(
-                                    brush = if (isComposerGlowActive) rainbowBrush else SolidColor(MaterialTheme.colorScheme.outlineVariant),
+                                    brush = if (isComposerGlowActive) rainbowBrush else SolidColor(idleComposerBorderColor),
                                     topLeft = Offset(inset, inset),
                                     size = Size(
                                         (size.width - strokePx).coerceAtLeast(1f),
