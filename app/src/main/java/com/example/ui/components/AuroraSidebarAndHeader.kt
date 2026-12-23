@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
@@ -254,6 +255,66 @@ fun AuroraTopHeader(
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        }
+    }
+}
+
+@Composable
+fun AuroraMobileBottomDock(
+    activeView: WorkspaceView,
+    onSelectView: (WorkspaceView) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val items = listOf(
+        Triple(WorkspaceView.CHAT, Icons.Default.ChatBubbleOutline, "Chat"),
+        Triple(WorkspaceView.EXPLORE, Icons.Default.Explore, "Explore"),
+        Triple(WorkspaceView.PLUGINS, Icons.Default.Extension, "Plugins"),
+        Triple(WorkspaceView.THEMES, Icons.Default.Palette, "Theme"),
+        Triple(WorkspaceView.SETTINGS, Icons.Default.Settings, "Settings")
+    )
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .height(66.dp),
+        shape = RoundedCornerShape(34.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f)),
+        tonalElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            items.forEach { (view, icon, label) ->
+                val selected = activeView == view
+                Surface(
+                    modifier = Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
+                        .clickable { onSelectView(view) },
+                    shape = CircleShape,
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 }

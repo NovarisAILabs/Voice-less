@@ -286,6 +286,7 @@ fun ChatWorkspaceScreen(
             }
 
             AnchoredComposerDock(
+                isWideScreen = isWideScreen,
                 composerText = composerText,
                 attachedFiles = attachedFiles,
                 isStreaming = isStreaming,
@@ -1039,6 +1040,7 @@ private fun StreamingTypingCursor() {
 
 @Composable
 private fun AnchoredComposerDock(
+    isWideScreen: Boolean,
     composerText: String,
     attachedFiles: List<String>,
     isStreaming: Boolean,
@@ -1124,6 +1126,7 @@ private fun AnchoredComposerDock(
             .fillMaxWidth()
             .navigationBarsPadding()
             .imePadding()
+            .then(if (isWideScreen) Modifier else Modifier.padding(bottom = 76.dp))
     ) {
         Column(
             modifier = Modifier

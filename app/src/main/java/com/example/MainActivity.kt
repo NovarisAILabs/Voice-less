@@ -61,6 +61,7 @@ import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.signOut
 import com.example.ui.components.AuroraCallReminderStage
 import com.example.ui.components.AuroraSidebarContent
+import com.example.ui.components.AuroraMobileBottomDock
 import com.example.ui.components.AuroraTopHeader
 import com.example.ui.components.WorkspaceMemoryDialog
 import com.example.ui.overlay.AuroraEdgeGlowFrame
@@ -387,6 +388,7 @@ fun AuroraApp(
                     )
 
                     Box(modifier = Modifier.weight(1f)) {
+                        Box(modifier = Modifier.fillMaxSize()) {
                         val hasWorkspaceRun = uiState.messages.any { it.isUser } &&
                             uiState.messages.any { !it.isUser }
                         if (uiState.activeView != WorkspaceView.UNIVERSAL && hasWorkspaceRun) {
@@ -586,6 +588,14 @@ fun AuroraApp(
                                     onPreviewClonedVoice = viewModel::previewClonedVoiceSample
                                 )
                             }
+                        }
+                        }
+                        if (!isWideScreen && uiState.activeView != WorkspaceView.UNIVERSAL) {
+                            AuroraMobileBottomDock(
+                                activeView = uiState.activeView,
+                                onSelectView = viewModel::switchView,
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
+                            )
                         }
                     }
                 }
