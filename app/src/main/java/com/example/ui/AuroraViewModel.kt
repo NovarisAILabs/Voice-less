@@ -143,7 +143,7 @@ data class MainUiState(
     val activeExploreCategory: String = "All",
     val pluginsSearchQuery: String = "",
     val activePluginCategory: String = "All",
-    val activeSettingsTab: String = "general",
+    val activeSettingsTab: String = "overview",
     val providerOrder: List<AiProviderSpec> = emptyList(),
     val syncErrorMessage: String? = null,
     val overlay: OverlayUiState = OverlayUiState()

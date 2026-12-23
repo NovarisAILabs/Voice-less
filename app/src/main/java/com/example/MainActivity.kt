@@ -532,7 +532,7 @@ fun AuroraApp(
                                 SettingsScreen(
                                     settings = settings,
                                     telemetry = telemetry,
-                                    activeTab = uiState.activeSettingsTab,
+                                    activeTab = if (isWideScreen && uiState.activeSettingsTab == "overview") "router" else uiState.activeSettingsTab,
                                     providers = uiState.providerOrder,
                                     conversations = conversations,
                                     onSelectTab = viewModel::selectSettingsTab,
@@ -586,6 +586,7 @@ fun AuroraApp(
                                     onCancelVoiceCloneRecording = viewModel::cancelVoiceCloneRecording,
                                     onDeleteClonedVoice = viewModel::deleteClonedVoice,
                                     onPreviewClonedVoice = viewModel::previewClonedVoiceSample
+                                    onOpenThemeStudio = { viewModel.switchView(WorkspaceView.THEMES) }
                                 )
                             }
                         }

@@ -1355,10 +1355,10 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SettingsOverviewCard(Icons.Default.Memory, "Intelligence Centre", "Gemini + Groq", "Provider selection, routing, and automatic fallback.", { onSelectTab("router") })
-            SettingsOverviewCard(Icons.Default.Memory, "Memory", "24 saved", "Search and manage what AURORA remembers.", { onSelectTab("data") })
+            SettingsOverviewCard(Icons.Default.Memory, "Memory", "Memory Library", "Search and manage what AURORA remembers.", { onSelectTab("data") })
             Surface(shape = RoundedCornerShape(18.dp), color = ext.surfaceLow, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                 Column {
-                    SettingsOverviewRow(Icons.Default.GraphicEq, "Voice", "Lyra · Calm", { onSelectTab("voice") })
+                    SettingsOverviewRow(Icons.Default.GraphicEq, "Voice", settings.selectedVoice.ifBlank { "Default voice" }, { onSelectTab("voice") })
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsOverviewRow(Icons.Default.Tune, "Personalisation", settings.responseStyle.replaceFirstChar { it.uppercase() }, { onSelectTab("general") })
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
