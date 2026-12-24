@@ -2,6 +2,8 @@ package com.example
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class AuroraBrowserCommandTest {
@@ -15,6 +17,14 @@ class AuroraBrowserCommandTest {
     fun parsesClickAndFillWithoutExecutingThem() {
         assertEquals(AuroraBrowserCommand.Click("Continue"), AuroraBrowserCommandParser.parse("click Continue"))
         assertEquals(AuroraBrowserCommand.Fill("Email", "person@example.com"), AuroraBrowserCommandParser.parse("fill Email with person@example.com"))
+    }
+
+    @Test
+    fun blocksAgeGateAndRestrictedServiceTargets() {
+        assertTrue(isRestrictedBrowserTarget("Verify age"))
+        assertTrue(isRestrictedBrowserTarget("I am 18"))
+        assertTrue(isRestrictedBrowserTarget("Casino"))
+        assertFalse(isRestrictedBrowserTarget("Continue to article"))
     }
 
     @Test
