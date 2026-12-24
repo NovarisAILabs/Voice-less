@@ -1,3 +1,4 @@
+import android.media.RingtoneManager
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
@@ -46,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -85,7 +88,18 @@ fun AuroraCallReminderStage(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalAuroraColors.current
+    val context = LocalContext.current
     val isRinging = session.status == VoiceCallStatus.RINGING
+
+    // Use the phone's selected ringtone while this incoming reminder call is ringing.
+    // Stop it as soon as the call is answered, declined, or the stage leaves composition.
+    DisposableEffect(isRinging) {
+        val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val ringtone = ringtoneUri?.let { runCatching { RingtoneManager.getRingtone(context, it) }.getOrNull() }
+        if (isRinging) runCatching { ringtone?.play() }
+        onDispose { runCatching { ringtone?.stop() } }
+    }
 
     val orbState = when {
         isRinging -> OrbState.LISTENING
@@ -114,11 +128,30 @@ fun AuroraCallReminderStage(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
+            // Seasonal AURORA Christmas call styling
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
+                Text(
+                    text = "❄  MERRY CHRISTMAS  ✦  🎄",
+                    style = MonoTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp),
+                    color = Color(0xFFE7C77A)
+                )
+                Text(
+                    text = "AURORA · WINTER CALL",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF9BD9CE),
+                    letterSpacing = 2.sp
+                )
+            }
+
             // Top Call Header
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 16.dp)
+                modifier = Modifier.padding(top = 8.dp)
             ) {
                 Surface(
                     shape = CircleShape,
