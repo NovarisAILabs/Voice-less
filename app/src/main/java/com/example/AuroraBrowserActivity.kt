@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import com.example.data.ai.AiStreamEvent
@@ -119,6 +120,7 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
                       const el=nodes.find(e=>norm(e.innerText||e.getAttribute('aria-label')||e.title)===norm(wanted))
                         || nodes.find(e=>norm(e.innerText||e.getAttribute('aria-label')||e.title).includes(norm(wanted)));
                       if(!el)return 'No visible link or button matched: '+wanted;
+                      if(el.tagName==='A' && new URL(el.href,location.href).protocol!=='https:')return 'Only HTTPS links can be activated.';
                       if(el.tagName==='BUTTON'&&(el.type||'').toLowerCase()==='submit')return 'I did not submit the form. Choose a non-submit control instead.';
                       el.click();return 'Activated: '+(el.innerText||el.getAttribute('aria-label')||wanted).trim().slice(0,120);
                     })()
@@ -285,7 +287,9 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
                                                             }
                                                         }
                                                         "fill" -> {
-                                                            val sensitive = sensitiveTerms.any { target.contains(it, true) }
+                                                            val sensitive = sensitiveTerms.any {
+                                                                target.contains(it, true) || value.contains(it, true)
+                                                            }
                                                             if (target.isNotBlank() && value.isNotBlank() &&
                                                                 !sensitive && !isRestrictedBrowserTarget(target) &&
                                                                 !isRestrictedBrowserTarget(value)
