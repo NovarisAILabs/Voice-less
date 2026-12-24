@@ -151,6 +151,12 @@ fun AuroraAmbientOverlay(
     onHandoffToApp: (String) -> Unit
 ) {
     val context = LocalContext.current
+    LaunchedEffect(overlayState.activeSheet) {
+        if (overlayState.activeSheet == OverlaySheetMode.ACCESSIBILITY_MENU) {
+            onCloseSheet()
+            onOpenSystemAccessibilitySettings()
+        }
+    }
     var quickAskText by remember { mutableStateOf("") }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
@@ -274,43 +280,8 @@ fun AuroraAmbientOverlay(
                                     onCloseDrawer = onCloseSheet
                                 )
                             }
-                            OverlaySheetMode.ACCESSIBILITY_MENU -> {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 520.dp)
-                                        .verticalScroll(rememberScrollState())
-                                ) {
-                                    AuroraAccessibilityMenu(
-                                        settings = settings,
-                                        telemetry = telemetry,
-                                        onExecuteCommand = onExecuteDeviceAction,
-                                        onToggleLargeText = onToggleLargeText,
-                                        onToggleHighContrast = onToggleHighContrast,
-                                        onToggleAutoRead = onToggleAutoRead,
-                                        onToggleWakeHaptics = onToggleWakeHaptics,
-                                        onToggleQuickOverlayNotif = onToggleQuickOverlayNotif,
-                                        onOpenAssistantSettings = onOpenAssistantSettings,
-                                        onOpenSystemAccessibilitySettings = onOpenSystemAccessibilitySettings,
-                                        onTriggerVoiceWake = {
-                                            onCloseSheet()
-                                            if (hasAudioPermission) {
-                                                onStartListening()
-                                            } else {
-                                                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                            }
-                                        },
-                                        isWakeWordListening = isWakeWordListening,
-                                        onToggleWakeWord = onToggleWakeWord,
-                                        onReadScreenAloud = { onReadScreenAloud(readClipboardSnippet()) },
-                                        onTranslateScreen = { onTranslateScreen(readClipboardSnippet()) },
-                                        onAnalyzeScreen = { onAnalyzeScreen(readClipboardSnippet()) },
-                                        onOpenFullStudio = { onHandoffToApp("") },
-                                        onCloseMenu = onCloseSheet,
-                                        darkGlassStyle = true
-                                    )
-                                }
-                            }
+                            // Accessibility controls now open Android's system Accessibility settings.
+                            OverlaySheetMode.ACCESSIBILITY_MENU -> Unit
                             OverlaySheetMode.NONE -> Unit
                         }
                     }
