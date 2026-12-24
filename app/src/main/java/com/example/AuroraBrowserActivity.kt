@@ -186,16 +186,26 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
         assistantCommand = ""
         isPlanning = true
         assistantResult = "Reading the visible page and asking your selected AURORA provider for a safe action plan…"
-        view.evaluateJavascript(
-            "(function(){return document.body ? document.body.innerText.slice(0,12000) : '';})()"
-        ) { raw ->
-            val pageText = decodeJsResult(raw)
-            if (pageText.isBlank()) {
+        // Give the planner a structured, visible-only page map so it can ground
+        // proposed actions in real labels rather than guessing from prose alone.
+        val pageSnapshotScript = """
+            (function(){
+              const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none';};
+              const label=e=>(e.innerText||e.getAttribute('aria-label')||e.getAttribute('placeholder')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,160);
+              const links=[...document.querySelectorAll('a[href]')].filter(visible).slice(0,40).map(e=>({label:label(e),href:e.href}));
+              const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(visible).slice(0,30).map(e=>({label:label(e),type:(e.type||'').toLowerCase()}));
+              const fields=[...document.querySelectorAll('input:not([type="password"]):not([type="file"]):not([type="hidden"]),textarea,select')].filter(e=>visible(e)&&!e.disabled&&!e.readOnly).slice(0,25).map(e=>({label:label(e),type:(e.type||e.tagName).toLowerCase()}));
+              return JSON.stringify({url:location.href,title:document.title,text:document.body?document.body.innerText.slice(0,10000):'',links,buttons,fields});
+            })()
+        """.trimIndent()
+        view.evaluateJavascript(pageSnapshotScript) { raw ->
+            val pageContext = decodeJsResult(raw)
+            if (pageContext.isBlank()) {
                 isPlanning = false
-                assistantResult = "There is no readable page text to work with."
+                assistantResult = "There is no readable page content to work with."
                 return@evaluateJavascript
             }
-            if (isRestrictedBrowserTarget(pageText)) {
+            if (isRestrictedBrowserTarget(pageContext)) {
                 isPlanning = false
                 assistantResult = "I won't automate this page because it appears to involve age-restricted access or a sensitive transaction."
                 return@evaluateJavascript
