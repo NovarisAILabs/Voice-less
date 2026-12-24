@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.media.RingtoneManager
+import android.net.Uri
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -97,7 +98,11 @@ fun AuroraCallReminderStage(
     // Use the phone's selected ringtone while this incoming reminder call is ringing.
     // Stop it as soon as the call is answered, declined, or the stage leaves composition.
     DisposableEffect(isRinging) {
-        val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        val savedTone = context.getSharedPreferences("aurora_reminder_audio", android.content.Context.MODE_PRIVATE)
+            .getString("ringtone_uri", null)
+            ?.let(Uri::parse)
+        val ringtoneUri = savedTone
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val ringtone = ringtoneUri?.let { runCatching { RingtoneManager.getRingtone(context, it) }.getOrNull() }
         if (isRinging) runCatching { ringtone?.play() }
