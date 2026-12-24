@@ -148,11 +148,40 @@ fun AuroraCallReminderStage(
                 )
             }
 
+            // iPhone-inspired caller identity stage with a festive glass avatar.
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 4.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFF18263A),
+                    border = BorderStroke(2.dp, Color(0x99D6C18A)),
+                    modifier = Modifier.size(88.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = session.callerName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "A",
+                            color = Color(0xFFF8E7B0),
+                            fontSize = 38.sp,
+                            fontWeight = FontWeight.Light
+                        )
+                        Text(
+                            text = "✦",
+                            color = Color(0xFF9BD9CE),
+                            fontSize = 13.sp,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                        )
+                    }
+                }
+            }
+
             // Top Call Header
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier.padding(top = 2.dp)
             ) {
                 Surface(
                     shape = CircleShape,
