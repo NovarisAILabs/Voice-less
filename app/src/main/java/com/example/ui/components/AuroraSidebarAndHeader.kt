@@ -218,7 +218,8 @@ fun AuroraTopHeader(
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
-\n                    // System Overlay Mode Button
+
+                    // System Overlay Mode Button
                     if (!showMenuButton) Surface(
                         shape = CircleShape,
                         color = ext.surfaceContainer,
