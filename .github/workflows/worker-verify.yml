@@ -1,0 +1,46 @@
+name: Voice-less Worker verification
+
+on:
+  pull_request:
+    branches: [main, "feat/**"]
+    paths:
+      - "cloudflare/worker/**"
+      - ".github/workflows/worker-verify.yml"
+  push:
+    branches: ["feat/**"]
+    paths:
+      - "cloudflare/worker/**"
+      - ".github/workflows/worker-verify.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cloudflare/worker
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: cloudflare/worker/package-lock.json
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run gateway unit tests
+        run: npm test
+
+      - name: Validate Worker bundle with Wrangler
+        run: npx wrangler deploy --dry-run --outdir .wrangler-build --config wrangler.toml
+
+      - name: Confirm Worker entry point exists
+        run: test -s src/index.js
