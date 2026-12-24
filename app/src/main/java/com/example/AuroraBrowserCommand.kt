@@ -29,3 +29,15 @@ internal object AuroraBrowserCommandParser {
         return null
     }
 }
+
+/** Blocks browser automation that could help bypass age gates or access restricted services. */
+internal fun isRestrictedBrowserTarget(target: String): Boolean {
+    val value = target.lowercase()
+    val restrictedTerms = listOf(
+        "age verification", "verify age", "date of birth", "birthdate", "18+", "21+",
+        "i am 18", "i am 21", "over 18", "over 21", "adult only",
+        "alcohol", "casino", "gambling", "sportsbook", "betting", "vape", "nicotine",
+        "porn", "adult content", "marijuana", "cannabis", "weed"
+    )
+    return restrictedTerms.any(value::contains)
+}
