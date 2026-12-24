@@ -19,7 +19,7 @@ internal object AuroraBrowserCommandParser {
         if (input.equals("read page", true) || input.equals("summarize page", true) ||
             input.equals("what is on this page", true)) return AuroraBrowserCommand.ReadPage
         clickPattern.matchEntire(input)?.let { match ->
-            return match.groupValues[1].trim().takeIf(String::isNotBlank)?.let(AuroraBrowserCommand::Click)
+            return match.groupValues[1].trim().takeIf { label -> label.isNotBlank() }?.let(AuroraBrowserCommand::Click)
         }
         fillPattern.matchEntire(input)?.let { match ->
             val field = match.groupValues[1].trim()
