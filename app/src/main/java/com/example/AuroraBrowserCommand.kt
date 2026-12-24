@@ -37,7 +37,10 @@ internal fun isRestrictedBrowserTarget(target: String): Boolean {
         "age verification", "verify age", "date of birth", "birthdate", "18+", "21+",
         "i am 18", "i am 21", "over 18", "over 21", "adult only",
         "alcohol", "casino", "gambling", "sportsbook", "betting", "vape", "nicotine",
-        "porn", "adult content", "marijuana", "cannabis", "weed"
+        "porn", "adult content", "marijuana", "cannabis", "weed",
+        "delete account", "close account", "remove account", "log out", "sign out",
+        "place order", "add to cart", "purchase", "checkout", "pay now", "send message",
+        "publish", "post now", "accept terms", "agree to terms", "submit form"
     )
     return restrictedTerms.any(value::contains)
 }
