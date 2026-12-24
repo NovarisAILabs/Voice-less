@@ -59,7 +59,7 @@ import org.json.JSONObject
 enum class AuroraEngineId {
     NEURAL_VOICE, LIVE_CONVERSATION, VISION, DOCUMENT_INTELLIGENCE, SCREEN_INTELLIGENCE,
     IMAGE_GENERATION, AUDIO_OVERVIEW, PRESENTATION, INTENT_ROUTER, DEEP_RESEARCH,
-    APP_EXECUTION, CONTACT_EXECUTION, ALARM_TIMER, REMINDERS, WEATHER, NAVIGATION,
+    APP_EXECUTION, CONTACT_EXECUTION, ALARM_TIMER, REMINDERS, WEATHER, NAVIGATION, BROWSER,
     MARKET_DATA, CALCULATOR, TRANSLATION, LEARNING, QR_BARCODE, DEVICE_CONTROL
 }
 
@@ -132,6 +132,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.REMINDERS, "Reminders", EngineState.READY, "Local scheduled notifications are persisted and restored after reboot; Android 13+ notification permission must be granted for visible alerts."),
         EngineCapability(AuroraEngineId.WEATHER, "Weather", EngineState.READY, "Live Open-Meteo weather and city geocoding."),
         EngineCapability(AuroraEngineId.NAVIGATION, "Navigation", EngineState.READY, "OSRM route planning exists; turn-by-turn background navigation and live GPS are not wired."),
+        EngineCapability(AuroraEngineId.BROWSER, "AURORA Browser", EngineState.READY, "Dedicated in-app WebView browser with user-entered URLs/searches, back/forward/reload, JavaScript for modern sites, and local file/content access disabled. AI-driven page actions are not enabled yet."),
         EngineCapability(AuroraEngineId.MARKET_DATA, "Market data", EngineState.READY, "Specialised live crypto/equity/FX quotes; broad statistics, SEO, business intelligence, dataset analysis and evidence-backed forecasting are handled through the Deep Research intelligence workflow."),
         EngineCapability(AuroraEngineId.CALCULATOR, "Calculator", EngineState.READY, "Offline arithmetic parser; no eval or arbitrary code execution."),
         EngineCapability(AuroraEngineId.TRANSLATION, "Translation", EngineState.READY, "Can route translation prompts through the configured AI repository."),
@@ -172,6 +173,7 @@ class AuroraEngineSuite(
             match(AuroraEngineId.PRESENTATION, listOf("create slides", "make a presentation", "build a powerpoint", "presentation about"), "Presentation request"),
             match(AuroraEngineId.WEATHER, listOf("weather", "temperature", "forecast"), "Weather query"),
             match(AuroraEngineId.NAVIGATION, listOf("directions", "navigate", "route to", "how do i get"), "Route query"),
+            match(AuroraEngineId.BROWSER, listOf("open browser", "launch browser", "browse the web", "open a website", "go to website"), "User-requested browser navigation"),
             match(AuroraEngineId.MARKET_DATA, listOf("stock price", "share price", "bitcoin price", "ethereum price", "crypto price", "exchange rate", "forex rate", "market quote", "ticker", "quote for"), "Live market quote request"),
             match(AuroraEngineId.CALCULATOR, listOf("calculate", "compute", "plus", "minus", "multiplied", "divided by"), "Calculation query"),
             match(AuroraEngineId.TRANSLATION, listOf("translate", "in french", "in yoruba", "in hausa", "in igbo"), "Translation query"),
