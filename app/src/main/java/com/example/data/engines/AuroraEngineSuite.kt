@@ -667,7 +667,7 @@ class AuroraEngineSuite(
                 val name = displayName.lowercase(Locale.ROOT)
                 val extracted = appContext.contentResolver.openInputStream(uri)?.use { input ->
                     when {
-                        name.endsWith(".docx") || mime.contains("wordprocessingml") -> {
+                        AuroraDocumentFormatDetector.detect(displayName, mime) == AuroraDocumentFormat.DOCX -> {
                             val xml = ZipInputStream(input).use { zip ->
                                 var documentXml = ""
                                 while (true) {
@@ -706,14 +706,13 @@ class AuroraEngineSuite(
                                 (0 until nodes.length).joinToString(" ") { nodes.item(it).textContent }
                             }
                         }
-                        name.endsWith(".xlsx") || mime.contains("spreadsheetml") ->
+                        AuroraDocumentFormatDetector.detect(displayName, mime) == AuroraDocumentFormat.XLSX ->
                             extractXlsx(input)
-                        name.endsWith(".json") || name.endsWith(".xml") ||
-                            mime.contains("application/json") || mime.contains("application/xml") || mime.contains("text/xml") ->
+                        AuroraDocumentFormatDetector.detect(displayName, mime) == AuroraDocumentFormat.TEXT ->
                             readTextLimited(input, MAX_TEXT_DOCUMENT_BYTES)
-                        name.endsWith(".txt") || name.endsWith(".csv") || mime.startsWith("text/") ->
-                            readTextLimited(input, MAX_TEXT_DOCUMENT_BYTES)
-                        else -> throw IllegalArgumentException("Supported local formats: TXT, CSV, Markdown, HTML, JSON, XML, DOCX and XLSX. PDF uses the OCR workflow.")
+                        AuroraDocumentFormatDetector.detect(displayName, mime) == AuroraDocumentFormat.PDF_OCR ->
+                            throw IllegalArgumentException("PDF files use the dedicated PDF OCR workflow.")
+                        else -> throw IllegalArgumentException("Unsupported document type. Supported formats: TXT, CSV, Markdown, HTML, JSON, XML, DOCX and XLSX; PDF uses OCR.")
                     }
                 } ?: throw IllegalArgumentException("Could not open the selected document.")
                 EngineResult(true, "Extracted " + extracted.length + " characters.", extracted.take(200000))
