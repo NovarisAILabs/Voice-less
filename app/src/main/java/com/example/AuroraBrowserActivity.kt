@@ -77,7 +77,7 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
         if (input.isBlank()) return
         val target = when {
             input.startsWith("https://", true) -> input
-            input.startsWith("http://", true) -> "https://" + input.removePrefix("http://")
+            input.startsWith("http://", true) -> input.replace(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
             input.contains(" ") || !input.contains(".") ->
                 "https://www.google.com/search?q=" + URLEncoder.encode(input, "UTF-8")
             else -> "https://$input"
