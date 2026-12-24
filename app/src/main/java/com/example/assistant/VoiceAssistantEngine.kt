@@ -204,9 +204,23 @@ class VoiceAssistantEngine(
         scope.launch(Dispatchers.Main) {
             runCatching {
                 wakeRecognizer?.destroy()
-                val recognizer = SpeechRecognizer.createSpeechRecognizer(appContext)
+                // Use Android's on-device recognizer only. Do not silently fall back
+                // to a cloud-backed recognizer for an always-listening wake phrase.
+                val recognizer = if (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
+                ) {
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+                } else {
+                    _isWakeWordListening.value = false
+                    wakeLoopDesired = false
+                    _statusMessage.value =
+                        "Offline wake phrase unavailable · Install an offline speech pack or use the assistant button"
+                    return@runCatching
+                }
                 wakeRecognizer = recognizer
                 _isWakeWordListening.value = true
+                _statusMessage.value = "AURORA · On-device wake phrase listening"
 
                 recognizer.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) = Unit
@@ -265,6 +279,7 @@ class VoiceAssistantEngine(
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, wakeLanguageTag)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 }
                 recognizer.startListening(intent)
             }.onFailure { err ->
