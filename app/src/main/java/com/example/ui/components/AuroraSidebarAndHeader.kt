@@ -208,7 +208,17 @@ fun AuroraTopHeader(
                         }
                     }
 
-                    IconButton(onClick = onOpenBrowser, modifier = Modifier.testTag("aurora_browser_button")) {\n                        Icon(Icons.Default.Public, contentDescription = "Open AURORA Browser", tint = MaterialTheme.colorScheme.primary)\n                    }\n\n                    // System Overlay Mode Button
+                    IconButton(
+                        onClick = onOpenBrowser,
+                        modifier = Modifier.testTag("aurora_browser_button")
+                    ) {
+                        Icon(
+                            Icons.Default.Public,
+                            contentDescription = "Open AURORA Browser",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+\n                    // System Overlay Mode Button
                     if (!showMenuButton) Surface(
                         shape = CircleShape,
                         color = ext.surfaceContainer,
