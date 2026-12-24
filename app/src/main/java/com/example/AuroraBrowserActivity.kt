@@ -76,13 +76,14 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
         val input = raw.trim()
         if (input.isBlank()) return
         val target = when {
-            input.startsWith("https://", true) || input.startsWith("http://", true) -> input
+            input.startsWith("https://", true) -> input
+            input.startsWith("http://", true) -> "https://" + input.removePrefix("http://")
             input.contains(" ") || !input.contains(".") ->
                 "https://www.google.com/search?q=" + URLEncoder.encode(input, "UTF-8")
             else -> "https://$input"
         }
-        if (!target.startsWith("https://", true) && !target.startsWith("http://", true)) {
-            assistantResult = "Only web addresses (HTTP or HTTPS) are supported."
+        if (!target.startsWith("https://", true)) {
+            assistantResult = "Only secure HTTPS websites are supported."
             return
         }
         address = target
@@ -327,7 +328,7 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                             val scheme = request.url.scheme?.lowercase()
-                            return scheme != "https" && scheme != "http"
+                            return scheme != "https"
                         }
                         override fun onPageFinished(view: WebView, url: String) {
                             currentUrl = url
