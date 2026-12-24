@@ -23,6 +23,8 @@ class AuroraBrowserCommandTest {
     fun blocksAgeGateAndRestrictedServiceTargets() {
         assertTrue(isRestrictedBrowserTarget("Verify age"))
         assertTrue(isRestrictedBrowserTarget("I am 18"))
+        assertTrue(isRestrictedBrowserTarget("Age"))
+        assertTrue(isRestrictedBrowserTarget("DOB"))
         assertTrue(isRestrictedBrowserTarget("Casino"))
         assertFalse(isRestrictedBrowserTarget("Continue to article"))
     }
