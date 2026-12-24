@@ -482,8 +482,8 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
                         if (remaining.isNotEmpty()) {
                             pendingCommand = remaining.first()
                             assistantResult = "Step completed. Review the next proposed action before it runs."
-                        } else if (pendingPlan.isNotEmpty()) {
-                            assistantResult = "The confirmed page steps are complete. No form was submitted."
+                        } else {
+                            assistantResult = "Confirmed action finished. No form was submitted."
                         }
                     }
                 }) { Text("Confirm") }
