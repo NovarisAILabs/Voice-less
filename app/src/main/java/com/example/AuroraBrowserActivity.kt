@@ -191,7 +191,7 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
         val pageSnapshotScript = """
             (function(){
               const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none';};
-              const label=e=>(e.innerText||e.getAttribute('aria-label')||e.getAttribute('placeholder')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,160);
+              const label=e=>(e.innerText||e.getAttribute('aria-label')||e.getAttribute('placeholder')||e.title||'').replace(/\s+/g,' ').trim().slice(0,160);
               const links=[...document.querySelectorAll('a[href]')].filter(visible).slice(0,40).map(e=>({label:label(e),href:e.href}));
               const buttons=[...document.querySelectorAll('button,[role="button"]')].filter(visible).slice(0,30).map(e=>({label:label(e),type:(e.type||'').toLowerCase()}));
               const fields=[...document.querySelectorAll('input:not([type="password"]):not([type="file"]):not([type="hidden"]),textarea,select')].filter(e=>visible(e)&&!e.disabled&&!e.readOnly).slice(0,25).map(e=>({label:label(e),type:(e.type||e.tagName).toLowerCase()}));
