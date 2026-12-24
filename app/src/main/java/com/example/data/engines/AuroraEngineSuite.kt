@@ -119,7 +119,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.READY, "Native Kokoro English TTS runs through sherpa-onnx; model delivery uses a public Hugging Face manifest with resumable byte-range downloads and SHA-256 verification, then runs offline on-device. Android TTS remains the fallback."),
         EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.READY, "Hands-free turn-taking voice sessions with automatic listening recovery, bounded exponential retry after recoverable recognizer errors, and speech-response resumption; simultaneous full-duplex VAD/barge-in remains unavailable."),
         EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.READY, "Local image understanding supports text OCR and QR/barcode decoding on supplied bitmaps; live CameraX capture and multimodal provider analysis are not wired."),
-        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.READY, "TXT, CSV, DOCX and XLSX extraction, structured bounded CSV parsing, PDF page OCR and optional AI document analysis; XLSX formulas are reported with cached values when present."),
+        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.READY, "TXT, CSV, Markdown, HTML, JSON, XML, DOCX and XLSX extraction, structured bounded CSV parsing, PDF page OCR and optional AI document analysis; XLSX formulas are reported with cached values when present."),
         EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.READY, "User-consented Live View samples the shared screen about every two seconds and, when Android 10+, RECORD_AUDIO permission, and the source app's capture policy allow it, samples eligible app playback (never microphone input); screen/audio stay in private app cache and are sent for multimodal analysis only after a user question; the persistent notification provides Stop."),
         EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.READY, "Uses the classic keyless Pollinations image endpoint; public free-tier requests are rate-limited and availability can change."),
         EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.READY, "Android TTS can export a spoken audio file; two-speaker dialogue generation and podcast-style mixing are not yet wired."),
@@ -708,9 +708,12 @@ class AuroraEngineSuite(
                         }
                         name.endsWith(".xlsx") || mime.contains("spreadsheetml") ->
                             extractXlsx(input)
+                        name.endsWith(".json") || name.endsWith(".xml") ||
+                            mime.contains("application/json") || mime.contains("application/xml") || mime.contains("text/xml") ->
+                            readTextLimited(input, MAX_TEXT_DOCUMENT_BYTES)
                         name.endsWith(".txt") || name.endsWith(".csv") || mime.startsWith("text/") ->
                             readTextLimited(input, MAX_TEXT_DOCUMENT_BYTES)
-                        else -> throw IllegalArgumentException("Supported local formats: TXT, CSV, DOCX and XLSX. Use PDF OCR for PDF files.")
+                        else -> throw IllegalArgumentException("Supported local formats: TXT, CSV, Markdown, HTML, JSON, XML, DOCX and XLSX. PDF uses the OCR workflow.")
                     }
                 } ?: throw IllegalArgumentException("Could not open the selected document.")
                 EngineResult(true, "Extracted " + extracted.length + " characters.", extracted.take(200000))
