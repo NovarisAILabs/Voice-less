@@ -2,7 +2,7 @@ package com.example
 
 import android.annotation.SuppressLint
 import android.os.Bundle
-import.webkit.WebChromeClient
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
