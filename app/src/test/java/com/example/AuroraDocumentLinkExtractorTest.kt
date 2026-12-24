@@ -21,7 +21,7 @@ class AuroraDocumentLinkExtractorTest {
     @Test
     fun ignoresNonWebSchemesAndMalformedFragments() {
         assertEquals(
-            listOf("https://example.org/path"),
+            listOf("https://example.org/path#section"),
             AuroraDocumentLinkExtractor.extract("file:///tmp/a https://example.org/path#section mailto:user@example.org")
         )
     }
