@@ -42,5 +42,5 @@ internal fun isRestrictedBrowserTarget(target: String): Boolean {
         "place order", "add to cart", "purchase", "checkout", "pay now", "send message",
         "publish", "post now", "accept terms", "agree to terms", "submit form"
     )
-    return restrictedTerms.any(value::contains)
+    return Regex("""\\bage\\b|\\bdob\\b""", RegexOption.IGNORE_CASE).containsMatchIn(target) || restrictedTerms.any(value::contains)
 }
