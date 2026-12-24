@@ -101,7 +101,7 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
                       const wanted=$label;
                       const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none';};
                       const nodes=[...document.querySelectorAll('a,button,[role="button"]')].filter(visible);
-                      const norm=s=>(s||'').replace(/\\s+/g,' ').trim().toLowerCase();
+                      const norm=s=>(s||'').replace(/\s+/g,' ').trim().toLowerCase();
                       const el=nodes.find(e=>norm(e.innerText||e.getAttribute('aria-label')||e.title)===norm(wanted))
                         || nodes.find(e=>norm(e.innerText||e.getAttribute('aria-label')||e.title).includes(norm(wanted)));
                       if(!el)return 'No visible link or button matched: '+wanted;
