@@ -157,7 +157,16 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
         assistantCommand = ""
         when (parsed) {
             AuroraBrowserCommand.ReadPage -> executeConfirmed(parsed)
-            is AuroraBrowserCommand.Click, is AuroraBrowserCommand.Fill -> pendingCommand = parsed
+            is AuroraBrowserCommand.Click, is AuroraBrowserCommand.Fill -> {
+                val target = when (parsed) {
+                    is AuroraBrowserCommand.Click -> parsed.label
+                    is AuroraBrowserCommand.Fill -> parsed.field
+                    else -> ""
+                }
+                if (isRestrictedBrowserTarget(target)) {
+                    assistantResult = "I can't help bypass age checks or interact with age-restricted services."
+                } else pendingCommand = parsed
+            }
         }
     }
 
@@ -196,7 +205,8 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
                         Allowed action values: "click", "fill", "read", "none".
                         For click, target must be the exact visible link or non-submit button label.
                         For fill, target must be the visible field label and value is the exact text the user requested.
-                        Never fill passwords, passcodes, one-time codes, payment/card/bank details, government IDs, or other highly sensitive fields.
+                        Never fill passwords, passcodes, one-time codes, payment/card/bank details, government IDs, age-verification fields, or other highly sensitive fields.
+                        Never help bypass age gates or access age-restricted goods or services.
                         Never submit forms, make purchases, send messages, accept legal terms, or trigger account/security changes.
                         If the goal is ambiguous, risky, unavailable, or needs a prohibited action, use action "none" and explain in reason.
                         The app will ask the user to confirm any click or field entry before doing it.
@@ -224,14 +234,14 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
                                             val target = parsed.optString("target").trim()
                                             val value = parsed.optString("value")
                                             when (action) {
-                                                "click" -> if (target.isNotBlank()) {
+                                                "click" -> if (target.isNotBlank() && !isRestrictedBrowserTarget(target)) {
                                                     pendingCommand = AuroraBrowserCommand.Click(target)
                                                     assistantResult = "A proposed page action is ready for your confirmation."
                                                 } else assistantResult = parsed.optString("reason", "No safe button or link was identified.")
                                                 "fill" -> {
                                                     val sensitive = listOf("password", "passcode", "otp", "one-time", "verification code", "card", "cvv", "bank", "account number", "government id", "social security")
                                                         .any { target.contains(it, ignoreCase = true) }
-                                                    if (target.isBlank() || value.isBlank() || sensitive) {
+                                                    if (target.isBlank() || value.isBlank() || sensitive || isRestrictedBrowserTarget(target)) {
                                                         assistantResult = "I won't enter sensitive information or use an unclear field."
                                                     } else {
                                                         pendingCommand = AuroraBrowserCommand.Fill(target, value)
