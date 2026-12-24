@@ -393,7 +393,7 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
     if (confirmation != null) {
         val message = when (confirmation) {
             is AuroraBrowserCommand.Click -> "AURORA will activate the visible link or non-submit button labelled “${confirmation.label}”. Continue?"
-            is AuroraBrowserCommand.Fill -> "AURORA will enter the supplied text into the visible field “${confirmation.field}”. It will not submit the form. Continue?"
+            is AuroraBrowserCommand.Fill -> "AURORA will enter “${confirmation.value.take(120)}” into the visible field “${confirmation.field}”. It will not submit the form. Continue?"
             AuroraBrowserCommand.ReadPage -> "Read the visible page text?"
         }
         AlertDialog(
