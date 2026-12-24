@@ -2403,6 +2403,11 @@ fun SettingsScreen(
                                     OutlinedButton(onClick = onOpenAssistantSystemSettings, shape = CircleShape) {
                                         Text("Set as Default Assistant", style = MaterialTheme.typography.labelSmall)
                                     }
+                                    Text(
+                                        "Choose AURORA in Android's voice-assistant settings. If your phone supports a system wake phrase for third-party assistants, enable it there. AURORA does not keep the microphone secretly active or install a custom hotword model.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text("Screen Context", style = MaterialTheme.typography.bodyMedium)
                                         Checkbox(checked = settings.screenContextEnabled, onCheckedChange = onSetScreenContext)
