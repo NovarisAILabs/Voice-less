@@ -664,7 +664,6 @@ class AuroraEngineSuite(
         withContext(Dispatchers.IO) {
             runCatching {
                 val mime = appContext.contentResolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
-                val name = displayName.lowercase(Locale.ROOT)
                 val extracted = appContext.contentResolver.openInputStream(uri)?.use { input ->
                     when {
                         AuroraDocumentFormatDetector.detect(displayName, mime) == AuroraDocumentFormat.DOCX -> {
@@ -715,7 +714,14 @@ class AuroraEngineSuite(
                         else -> throw IllegalArgumentException("Unsupported document type. Supported formats: TXT, CSV, Markdown, HTML, JSON, XML, DOCX and XLSX; PDF uses OCR.")
                     }
                 } ?: throw IllegalArgumentException("Could not open the selected document.")
-                EngineResult(true, "Extracted " + extracted.length + " characters.", extracted.take(200000))
+                val links = AuroraDocumentLinkExtractor.extract(extracted)
+                val withLinks = if (links.isEmpty()) extracted else
+                    extracted + "\n\nExtracted links:\n" + links.joinToString("\n")
+                EngineResult(
+                    true,
+                    "Extracted " + extracted.length + " characters and " + links.size + " web link(s).",
+                    withLinks.take(200000)
+                )
             }.getOrElse { EngineResult(false, it.message ?: "Document extraction failed.") }
         }
 
