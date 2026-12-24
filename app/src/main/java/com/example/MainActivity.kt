@@ -384,6 +384,9 @@ fun AuroraApp(
                         onOpenAccessibility = {
                             launchAuroraSystemOverlay(context, openAccessibilityMenu = true)
                         },
+                        onOpenBrowser = {
+                            context.startActivity(Intent(context, AuroraBrowserActivity::class.java))
+                        },
                         onToggleCanvas = viewModel::toggleDrawer,
                         onToggleTheme = viewModel::toggleLightDarkTheme
                     )
