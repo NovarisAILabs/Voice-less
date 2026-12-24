@@ -193,6 +193,11 @@ private fun AuroraBrowserScreen(onClose: () -> Unit) {
                 assistantResult = "There is no readable page text to work with."
                 return@evaluateJavascript
             }
+            if (isRestrictedBrowserTarget(pageText)) {
+                isPlanning = false
+                assistantResult = "I won't automate this page because it appears to involve age-restricted access or a sensitive transaction."
+                return@evaluateJavascript
+            }
             scope.launch {
                 try {
                     val prompt = """
