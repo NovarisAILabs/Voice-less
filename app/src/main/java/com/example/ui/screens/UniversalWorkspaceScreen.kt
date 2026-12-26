@@ -23,6 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.AuroraUniversalWorkgroundPreview
+import com.example.AuroraWorkgroundIntent
 import com.example.domain.model.CanvasArtifact
 import com.example.domain.model.DeviceTelemetryState
 import com.example.domain.model.GenerativeBlock
@@ -56,6 +58,9 @@ fun UniversalWorkspaceScreen(
     followups: List<String> = emptyList(),
     onOpenSource: (String) -> Unit = {}
 ) {
+    if (AuroraWorkgroundIntent.matches(taskPrompt)) {
+        AuroraUniversalWorkgroundPreview(taskPrompt = taskPrompt, onExit = onBackToChat)
+    } else {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -140,4 +145,6 @@ fun UniversalWorkspaceScreen(
                 color = MaterialTheme.colorScheme.onSurface)
         }
     }
+    }
+}
 }
