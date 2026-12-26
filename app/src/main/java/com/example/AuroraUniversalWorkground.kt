@@ -1,10 +1,12 @@
 package com.example
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
-import android.webkit.SafeBrowsingResponse
 import android.webkit.SslErrorHandler
 import android.net.http.SslError
 import android.webkit.WebChromeClient
@@ -145,11 +147,9 @@ internal fun AuroraUniversalWorkgroundPreview(
     var aiPageAccessAllowed by remember(taskPrompt) { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Opening the requested website…") }
-    var currentUrl by remember { mutableStateOf("") }
     var pendingActions by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var pendingAction by remember { mutableStateOf<JSONObject?>(null) }
     var researchFindings by remember { mutableStateOf<List<AuroraResearchFinding>>(emptyList()) }
-    var navigationVersion by remember { mutableIntStateOf(0) }
 
     fun decodeJs(raw: String?): String = runCatching {
         JSONTokener(raw ?: "null").nextValue() as? String
@@ -205,6 +205,9 @@ internal fun AuroraUniversalWorkgroundPreview(
                   e.click();return 'Activated '+(e.innerText||t).trim().slice(0,100);
                 })()
             """.trimIndent()
+            "copy" -> """
+                (function(){const selected=(window.getSelection()?.toString()||"").trim();return selected||(document.body?.innerText||"").slice(0,12000);})()
+            """.trimIndent()
             "submit" -> """
                 (function(){const t=$targetJson,n=s=>(s||'').replace(/\s+/g,' ').trim().toLowerCase();
                   const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';};
@@ -227,7 +230,14 @@ internal fun AuroraUniversalWorkgroundPreview(
         }
         val beforeUrl = view.url.orEmpty()
         view.evaluateJavascript(script) { raw ->
-            status = decodeJs(raw).ifBlank { "The page did not confirm the action." }
+            val result = decodeJs(raw)
+            if (kind == "copy" && result.isNotBlank()) {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("AURORA page text", result))
+                status = "Copied the approved page text to your clipboard."
+            } else {
+                status = result.ifBlank { "The page did not confirm the action." }
+            }
             pendingAction = null
             pendingActions = pendingActions.drop(1)
             if (view.url.orEmpty() != beforeUrl) {
@@ -277,9 +287,10 @@ internal fun AuroraUniversalWorkgroundPreview(
                         Independent research-ground findings:
                         ${researchText.ifBlank { "No independent search snippets were available." }}
                         
-                        Return ONLY JSON: {"steps":[{"action":"click|fill|submit","target":"exact visible label","value":"user-provided value"}],"reason":"..."}.
+                        Return ONLY JSON: {"steps":[{"action":"click|fill|copy|submit","target":"exact visible label","value":"user-provided value"}],"reason":"..."}.
                         Use at most 4 steps. Only interact with controls shown in the visible page snapshot.
                         Fill only ordinary visible editable fields. Never fill passwords, authentication codes, financial/bank data, government IDs, date of birth or age fields.
+                        Use copy only when the user explicitly asks to copy visible page text or selected text; the app will ask before changing the clipboard.
                         Never bypass age checks or access age-restricted services. Never make purchases, payments, account/security changes, send messages, publish content, or accept legal terms.
                         A generic form may be submitted only when the user clearly asked to submit/complete it; use action submit and the exact visible submit button label. The app will request a separate confirmation.
                         Each click, fill, and submit requires a separate user confirmation. Do not invent values; use only information supplied in the user's task.
@@ -433,6 +444,7 @@ internal fun AuroraUniversalWorkgroundPreview(
             text = {
                 Text(when (kind) {
                     "fill" -> "Fill the visible field “$target” with:\n\n$value\n\nThe form will not be submitted."
+                    "copy" -> "Copy the selected text, or visible page text if nothing is selected, to the device clipboard?"
                     "submit" -> "Submit the visible form using “$target”? Review the website preview and make sure the information is correct first."
                     else -> "Activate the visible control “$target” on the website?"
                 })
