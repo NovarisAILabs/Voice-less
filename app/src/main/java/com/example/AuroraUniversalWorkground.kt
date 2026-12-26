@@ -383,7 +383,6 @@ internal fun AuroraUniversalWorkgroundPreview(
                             }
                         }
                         override fun onPageFinished(view: WebView?, url: String?) {
-                            currentUrl = url.orEmpty()
                             pageReady = true
                             status = "Preview ready"
                         }
