@@ -43,8 +43,8 @@ import java.util.concurrent.TimeUnit
 /** Detects requests that should open the Universal Workspace's embedded web workground. */
 internal object AuroraWorkgroundIntent {
     private val taskTerms = listOf(
-        "browse", "website", "web page", "webpage", "open this site", "visit ", "go to ", "open ", "search for ", "look up ",
-        "go to https://", "http://", "https://", "fill the form", "fill out",
+        "browse", "website", "web page", "webpage", "open this site", "visit ", "search for ", "look up ",
+        "http://", "https://", "fill the form", "fill out",
         "register on", "sign up on", "apply on", "complete the form",
         "search online", "search the web", "research online", "look up online",
         "find pictures", "find images", "find me images", "find me pictures", "pictures of ", "images of ", "photos of ", "image search", "find videos", "find me videos", "videos of ", "watch online",
