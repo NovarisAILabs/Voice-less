@@ -54,12 +54,14 @@ import java.util.concurrent.TimeUnit
 /** Detects requests that should open the Universal Workspace's embedded web workground. */
 internal object AuroraWorkgroundIntent {
     private val taskTerms = listOf(
-        "browse", "website", "web page", "webpage", "open this site", "visit ", "search for ", "look up ",
-        "http://", "https://", "fill the form", "fill out",
-        "register on", "sign up on", "apply on", "complete the form",
-        "search online", "search the web", "research online", "look up online",
-        "find pictures", "find images", "find me images", "find me pictures", "pictures of ", "images of ", "photos of ", "image search", "find videos", "find me videos", "videos of ", "watch online",
-        "compare websites", "on this website", "use this website", "web workground"
+        "browse", "website", "web page", "webpage", "open this site", "open the website", "visit ",
+        "http://", "https://", "fill the form", "fill out", "fill in this form", "complete this form",
+        "register on", "registration on", "sign up on", "apply on", "application on",
+        "search for ", "search online", "search the web", "research", "look up ", "find ",
+        "find pictures", "find images", "find me images", "find me pictures", "pictures of ", "images of ", "photos of ", "image search",
+        "find videos", "find me videos", "videos of ", "watch online", "watch this",
+        "compare websites", "compare these", "download from", "read this website",
+        "on this website", "use this website", "web workground"
     )
 
     fun matches(prompt: String): Boolean {
