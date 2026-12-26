@@ -43,19 +43,20 @@ import java.util.concurrent.TimeUnit
 /** Detects requests that should open the Universal Workspace's embedded web workground. */
 internal object AuroraWorkgroundIntent {
     private val taskTerms = listOf(
-        "browse", "website", "web page", "webpage", "open this site", "visit ",
+        "browse", "website", "web page", "webpage", "open this site", "visit ", "go to ", "open ", "search for ", "look up ",
         "go to https://", "http://", "https://", "fill the form", "fill out",
         "register on", "sign up on", "apply on", "complete the form",
         "search online", "search the web", "research online", "look up online",
-        "find pictures", "find images", "image search", "find videos", "watch online",
+        "find pictures", "find images", "find me images", "find me pictures", "pictures of ", "images of ", "photos of ", "image search", "find videos", "find me videos", "videos of ", "watch online",
         "compare websites", "on this website", "use this website", "web workground"
     )
 
     fun matches(prompt: String): Boolean {
         val value = prompt.trim().lowercase()
         if (value.isBlank()) return false
-        return Regex("""https?://\S+""", RegexOption.IGNORE_CASE).containsMatchIn(value) ||
-            taskTerms.any(value::contains)
+        val explicitUrl = Regex("""https?://\S+""", RegexOption.IGNORE_CASE).containsMatchIn(value)
+        val bareDomain = Regex("""\b(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[^\s]*)?""", RegexOption.IGNORE_CASE).containsMatchIn(value)
+        return explicitUrl || bareDomain || taskTerms.any(value::contains)
     }
 
     fun startUrl(prompt: String): String {
@@ -66,6 +67,9 @@ internal object AuroraWorkgroundIntent {
             if (parsed?.scheme.equals("https", true)) return explicit
             if (parsed?.scheme.equals("http", true)) return explicit.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
         }
+        val bareDomain = Regex("""\b(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[^\s]*)?""", RegexOption.IGNORE_CASE)
+            .find(prompt)?.value
+        if (!bareDomain.isNullOrBlank()) return "https://$bareDomain"
         val query = URLEncoder.encode(prompt.trim(), "UTF-8")
         return when {
             prompt.contains("image", true) || prompt.contains("picture", true) || prompt.contains("photo", true) ->
