@@ -288,8 +288,23 @@ internal fun AuroraUniversalWorkgroundPreview(
             }
             scope.launch {
                 try {
-                    researchFindings = AuroraResearchGround().search(taskPrompt)
-                    val researchText = researchFindings.joinToString("\n") { "- ${it.title}: ${it.snippet} (${it.url})" }.take(5000)
+                    val researchRequested = listOf(
+                        "search online", "search the web", "research", "look up online",
+                        "find images", "find pictures", "find videos", "compare websites"
+                    ).any { taskPrompt.contains(it, ignoreCase = true) }
+                    val researchQuery = taskPrompt
+                        .replace(Regex("""https?://\\S+""", RegexOption.IGNORE_CASE), " ")
+                        .replace(Regex("""[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}""", RegexOption.IGNORE_CASE), " ")
+                        .replace(Regex("""\\+?\\d[\\d\\s().-]{7,}\\d"""), " ")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                        .take(200)
+                    researchFindings = if (researchRequested && researchQuery.isNotBlank()) {
+                        AuroraResearchGround().search(researchQuery)
+                    } else {
+                        emptyList()
+                    }
+                    val researchText = researchFindings.joinToString("\\n") { "- ${it.title}: ${it.snippet} (${it.url})" }.take(5000)
                     val prompt = """
                         You are AURORA's Universal Workspace web task agent.
                         User task: $taskPrompt
