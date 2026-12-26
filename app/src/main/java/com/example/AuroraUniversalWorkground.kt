@@ -129,7 +129,7 @@ private class AuroraResearchGround {
                 url = resolved,
                 snippet = snippetValues.getOrNull(index).orEmpty().take(320)
             )
-        }.distinctBy { it.url }
+        }.distinctBy { it.url }.toList()
     }
 
     private fun cleanHtml(raw: String): String = raw
