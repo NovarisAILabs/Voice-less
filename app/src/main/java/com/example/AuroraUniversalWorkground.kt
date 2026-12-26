@@ -173,7 +173,10 @@ internal fun AuroraUniversalWorkgroundPreview(
             "adult only", "alcohol", "casino", "gambling", "sportsbook", "betting",
             "vape", "nicotine", "porn", "marijuana", "cannabis", "weed",
             "password", "passcode", "one-time code", "verification code", "credit card",
-            "debit card", "cvv", "bank account", "government id", "social security"
+            "debit card", "cvv", "bank account", "government id", "social security",
+            "add to cart", "place order", "purchase", "checkout", "pay now", "payment",
+            "send message", "send email", "publish", "post now", "accept terms", "agree to terms",
+            "delete account", "close account", "change password", "security settings"
         )
         return restricted.none(lower::contains) && !Regex("""\bage\b|\bdob\b""").containsMatchIn(lower)
     }
