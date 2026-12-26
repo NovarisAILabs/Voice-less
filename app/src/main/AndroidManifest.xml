@@ -78,11 +78,6 @@
         android:theme="@style/Theme.MyApplication">
 
         <activity
-            android:name=".AuroraBrowserActivity"
-            android:exported="false"
-            android:label="AURORA Browser" />
-
-        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
