@@ -164,7 +164,7 @@ internal fun AuroraUniversalWorkgroundPreview(
             "password", "passcode", "one-time code", "verification code", "credit card",
             "debit card", "cvv", "bank account", "government id", "social security"
         )
-        return restricted.none(lower::contains) && !Regex("""\\bage\\b|\\bdob\\b""").containsMatchIn(lower)
+        return restricted.none(lower::contains) && !Regex("""\bage\b|\bdob\b""").containsMatchIn(lower)
     }
 
     fun runAction(action: JSONObject) {
@@ -184,7 +184,7 @@ internal fun AuroraUniversalWorkgroundPreview(
             "fill" -> """
                 (function(){const t=$targetJson,v=$valueJson;
                   const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';};
-                  const norm=s=>(s||'').replace(/\\s+/g,' ').trim().toLowerCase();
+                  const norm=s=>(s||'').replace(/\s+/g,' ').trim().toLowerCase();
                   const fields=[...document.querySelectorAll('input:not([type=password]):not([type=file]):not([type=hidden]),textarea,select')].filter(e=>visible(e)&&!e.disabled&&!e.readOnly);
                   const label=e=>{const l=e.id?document.querySelector('label[for="'+CSS.escape(e.id)+'"]'):null;return [e.name,e.placeholder,e.getAttribute('aria-label'),l?.innerText].filter(Boolean).join(' ');};
                   const e=fields.find(x=>norm(label(x))===norm(t))||fields.find(x=>norm(label(x)).includes(norm(t)));
@@ -195,7 +195,7 @@ internal fun AuroraUniversalWorkgroundPreview(
                 })()
             """.trimIndent()
             "click" -> """
-                (function(){const t=$targetJson,n=s=>(s||'').replace(/\\s+/g,' ').trim().toLowerCase();
+                (function(){const t=$targetJson,n=s=>(s||'').replace(/\s+/g,' ').trim().toLowerCase();
                   const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';};
                   const els=[...document.querySelectorAll('a,button,[role=button]')].filter(visible);
                   const e=els.find(x=>n(x.innerText||x.getAttribute('aria-label')||x.title)===n(t))||els.find(x=>n(x.innerText||x.getAttribute('aria-label')||x.title).includes(n(t)));
@@ -206,7 +206,7 @@ internal fun AuroraUniversalWorkgroundPreview(
                 })()
             """.trimIndent()
             "submit" -> """
-                (function(){const t=$targetJson,n=s=>(s||'').replace(/\\s+/g,' ').trim().toLowerCase();
+                (function(){const t=$targetJson,n=s=>(s||'').replace(/\s+/g,' ').trim().toLowerCase();
                   const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';};
                   const fields=[...document.querySelectorAll('input,textarea,select')].filter(visible);
                   const labels=fields.map(e=>[e.name,e.placeholder,e.getAttribute('aria-label'),e.type].join(' ')).join(' ').toLowerCase();
@@ -246,7 +246,7 @@ internal fun AuroraUniversalWorkgroundPreview(
         status = "AURORA is researching and understanding the page…"
         val snapshotScript = """
             (function(){const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';};
-              const label=e=>(e.innerText||e.getAttribute('aria-label')||e.getAttribute('placeholder')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,140);
+              const label=e=>(e.innerText||e.getAttribute('aria-label')||e.getAttribute('placeholder')||e.title||'').replace(/\s+/g,' ').trim().slice(0,140);
               const links=[...document.querySelectorAll('a[href]')].filter(visible).slice(0,35).map(e=>({label:label(e),href:e.href}));
               const buttons=[...document.querySelectorAll('button,[role=button],input[type=submit]')].filter(visible).slice(0,25).map(e=>({label:label(e),type:(e.type||'').toLowerCase()}));
               const fields=[...document.querySelectorAll('input:not([type=password]):not([type=file]):not([type=hidden]),textarea,select')].filter(e=>visible(e)&&!e.disabled&&!e.readOnly).slice(0,20).map(e=>({label:label(e),type:(e.type||e.tagName).toLowerCase()}));
