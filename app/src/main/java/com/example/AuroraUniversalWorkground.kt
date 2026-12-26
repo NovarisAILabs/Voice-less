@@ -15,6 +15,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -174,6 +176,11 @@ internal fun AuroraUniversalWorkgroundPreview(
     var pendingActions by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var pendingAction by remember { mutableStateOf<JSONObject?>(null) }
     var researchFindings by remember { mutableStateOf<List<AuroraResearchFinding>>(emptyList()) }
+    var pendingFileChooser by remember { mutableStateOf<android.webkit.ValueCallback<Array<Uri>>?>(null) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selectedUris ->
+        pendingFileChooser?.onReceiveValue(selectedUris.takeIf { it.isNotEmpty() }?.toTypedArray())
+        pendingFileChooser = null
+    }
 
     fun decodeJs(raw: String?): String = runCatching {
         JSONTokener(raw ?: "null").nextValue() as? String
@@ -401,6 +408,26 @@ internal fun AuroraUniversalWorkgroundPreview(
                     settings.mediaPlaybackRequiresUserGesture = true
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.safeBrowsingEnabled = true
                     webChromeClient = object : WebChromeClient() {
+                        override fun onShowFileChooser(
+                            webView: WebView?,
+                            filePathCallback: android.webkit.ValueCallback<Array<Uri>>?,
+                            fileChooserParams: WebChromeClient.FileChooserParams?
+                        ): Boolean {
+                            pendingFileChooser?.onReceiveValue(null)
+                            pendingFileChooser = filePathCallback
+                            val acceptedTypes = fileChooserParams?.acceptTypes
+                                ?.filter { it.isNotBlank() }
+                                ?.toTypedArray()
+                                ?.takeIf { it.isNotEmpty() } ?: arrayOf("*/*")
+                            return runCatching {
+                                filePicker.launch(acceptedTypes)
+                                true
+                            }.getOrElse {
+                                pendingFileChooser?.onReceiveValue(null)
+                                pendingFileChooser = null
+                                false
+                            }
+                        }
                         override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
                             request.deny()
                         }
@@ -450,6 +477,8 @@ internal fun AuroraUniversalWorkgroundPreview(
 
     DisposableEffect(Unit) {
         onDispose {
+            pendingFileChooser?.onReceiveValue(null)
+            pendingFileChooser = null
             webView?.stopLoading()
             webView?.destroy()
             webView = null
