@@ -375,8 +375,6 @@ internal fun AuroraUniversalWorkgroundPreview(
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             pageReady = false
-                            navigationVersion += 1
-                            currentUrl = url.orEmpty()
                             status = "Loading preview…"
                             if (pendingActions.isNotEmpty()) {
                                 pendingActions = emptyList()
