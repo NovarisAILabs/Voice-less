@@ -102,34 +102,34 @@ private class AuroraResearchGround {
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
             .header("Accept", "text/html")
             .build()
-        try {
+        val html = try {
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    emptyList<AuroraResearchFinding>()
-                } else {
-                    val html = response.body?.string().orEmpty().take(900_000)
-                    val links = Regex("""<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""", RegexOption.IGNORE_CASE)
-                    val snippets = Regex("""<a[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>(.*?)</a>|<td[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>(.*?)</td>""", RegexOption.IGNORE_CASE)
-                    val snippetValues = snippets.findAll(html)
-                        .map { match -> cleanHtml(match.groupValues.drop(1).firstOrNull { it.isNotBlank() }.orEmpty()) }
-                        .toList()
-                    links.findAll(html).take(8).mapIndexedNotNull { index, match ->
-                        val rawHref = match.groupValues[1].replace("&amp;", "&")
-                        val resolved = runCatching {
-                            val parsed = Uri.parse(rawHref)
-                            parsed.getQueryParameter("uddg")?.let { URLDecoder.decode(it, "UTF-8") } ?: rawHref
-                        }.getOrDefault(rawHref)
-                        if (!resolved.startsWith("https://")) null else AuroraResearchFinding(
-                            title = cleanHtml(match.groupValues[2]).take(140),
-                            url = resolved,
-                            snippet = snippetValues.getOrNull(index).orEmpty().take(320)
-                        )
-                    }.distinctBy { it.url }
-                }
+                if (response.isSuccessful) response.body?.string().orEmpty().take(900_000) else ""
             }
         } catch (_: Exception) {
-            emptyList<AuroraResearchFinding>()
+            ""
         }
+        if (html.isBlank()) emptyList<AuroraResearchFinding>() else parseResults(html)
+    }
+
+    private fun parseResults(html: String): List<AuroraResearchFinding> {
+        val links = Regex("""<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""", RegexOption.IGNORE_CASE)
+        val snippets = Regex("""<a[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>(.*?)</a>|<td[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>(.*?)</td>""", RegexOption.IGNORE_CASE)
+        val snippetValues = snippets.findAll(html)
+            .map { match -> cleanHtml(match.groupValues.drop(1).firstOrNull { it.isNotBlank() }.orEmpty()) }
+            .toList()
+        return links.findAll(html).take(8).mapIndexedNotNull { index, match ->
+            val rawHref = match.groupValues[1].replace("&amp;", "&")
+            val resolved = runCatching {
+                val parsed = Uri.parse(rawHref)
+                parsed.getQueryParameter("uddg")?.let { URLDecoder.decode(it, "UTF-8") } ?: rawHref
+            }.getOrDefault(rawHref)
+            if (!resolved.startsWith("https://")) null else AuroraResearchFinding(
+                title = cleanHtml(match.groupValues[2]).take(140),
+                url = resolved,
+                snippet = snippetValues.getOrNull(index).orEmpty().take(320)
+            )
+        }.distinctBy { it.url }
     }
 
     private fun cleanHtml(raw: String): String = raw
