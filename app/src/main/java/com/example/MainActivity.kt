@@ -268,6 +268,13 @@ fun AuroraApp(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val latestUserPromptForWorkground = uiState.messages.lastOrNull { it.isUser }?.text.orEmpty()
+    val userMessageCountForWorkground = uiState.messages.count { it.isUser }
+    LaunchedEffect(latestUserPromptForWorkground, userMessageCountForWorkground) {
+        if (AuroraWorkgroundIntent.matches(latestUserPromptForWorkground)) {
+            viewModel.switchView(WorkspaceView.UNIVERSAL)
+        }
+    }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val telemetry by viewModel.deviceTelemetry.collectAsStateWithLifecycle()
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
@@ -385,7 +392,7 @@ fun AuroraApp(
                             launchAuroraSystemOverlay(context, openAccessibilityMenu = true)
                         },
                         onOpenBrowser = {
-                            context.startActivity(Intent(context, AuroraBrowserActivity::class.java))
+                            viewModel.sendPrompt("Open web workground")
                         },
                         onToggleCanvas = viewModel::toggleDrawer,
                         onToggleTheme = viewModel::toggleLightDarkTheme
