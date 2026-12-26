@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.media.RingtoneManager
+import android.net.Uri
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -30,6 +33,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -85,7 +92,22 @@ fun AuroraCallReminderStage(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalAuroraColors.current
+    val context = LocalContext.current
     val isRinging = session.status == VoiceCallStatus.RINGING
+
+    // Use the phone's selected ringtone while this incoming reminder call is ringing.
+    // Stop it as soon as the call is answered, declined, or the stage leaves composition.
+    DisposableEffect(isRinging) {
+        val savedTone = context.getSharedPreferences("aurora_reminder_audio", android.content.Context.MODE_PRIVATE)
+            .getString("ringtone_uri", null)
+            ?.let(Uri::parse)
+        val ringtoneUri = savedTone
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val ringtone = ringtoneUri?.let { runCatching { RingtoneManager.getRingtone(context, it) }.getOrNull() }
+        if (isRinging) runCatching { ringtone?.play() }
+        onDispose { runCatching { ringtone?.stop() } }
+    }
 
     val orbState = when {
         isRinging -> OrbState.LISTENING
@@ -110,15 +132,64 @@ fun AuroraCallReminderStage(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
+            // Seasonal AURORA Christmas call styling
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
+                Text(
+                    text = "❄  MERRY CHRISTMAS  ✦  🎄",
+                    style = MonoTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp),
+                    color = Color(0xFFE7C77A)
+                )
+                Text(
+                    text = "AURORA · WINTER CALL",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF9BD9CE),
+                    letterSpacing = 2.sp
+                )
+            }
+
+            // iPhone-inspired caller identity stage with a festive glass avatar.
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 4.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFF18263A),
+                    border = BorderStroke(2.dp, Color(0x99D6C18A)),
+                    modifier = Modifier.size(88.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = session.callerName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "A",
+                            color = Color(0xFFF8E7B0),
+                            fontSize = 38.sp,
+                            fontWeight = FontWeight.Light
+                        )
+                        Text(
+                            text = "✦",
+                            color = Color(0xFF9BD9CE),
+                            fontSize = 13.sp,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                        )
+                    }
+                }
+            }
+
             // Top Call Header
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 16.dp)
+                modifier = Modifier.padding(top = 2.dp)
             ) {
                 Surface(
                     shape = CircleShape,

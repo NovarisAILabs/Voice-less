@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +37,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
@@ -97,6 +100,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import android.Manifest
@@ -145,6 +149,7 @@ fun ExploreScreen(
     onTryInChat: (String) -> Unit
 ) {
     val ext = LocalAuroraColors.current
+    val wideLayout = LocalConfiguration.current.screenWidthDp >= 840
     val categories = listOf("All", "Research & Learning", "Coding & Dev", "Slides & Decks", "Data & Sheets", "Creative Visuals", "Productivity")
 
     val filtered = remember(templates, searchQuery, activeCategory) {
@@ -165,16 +170,18 @@ fun ExploreScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 20.dp),
+            .padding(horizontal = if (wideLayout) 36.dp else 24.dp, vertical = if (wideLayout) 28.dp else 18.dp)
+            .widthIn(max = if (wideLayout) 1440.dp else 760.dp)
+            .padding(bottom = if (wideLayout) 20.dp else 92.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Explore AURORA", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
-            Text(
-                "Launch multi-model workflows, interactive study decks, financial charts, and split-screen canvas templates in one tap.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (wideLayout) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Discover AURORA capabilities", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
+                    Text("Launch curated assistants or let AURORA's background intelligence activate specialized tools directly inside Chat.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             Spacer(Modifier.height(4.dp))
             OutlinedTextField(
                 value = searchQuery,
@@ -185,6 +192,40 @@ fun ExploreScreen(
                 shape = CircleShape,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Background intelligence", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf(
+                    Triple("Universal Workspace", "Contextual", "Monitors multi-step research and exports inside Chat."),
+                    Triple("Creative Studio", "Automatic", "Delivers visual renders, diagrams, and creative outputs when ready.")
+                ).forEachIndexed { index, item ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(if (wideLayout) 0.48f else 1f),
+                        shape = RoundedCornerShape(18.dp),
+                        color = ext.surfaceLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Surface(shape = RoundedCornerShape(12.dp), color = ext.surfaceHigh) {
+                                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                                    Icon(if (index == 0) Icons.Default.Layers else Icons.Default.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(item.first, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                                    Surface(shape = CircleShape, color = ext.surfaceHigh) {
+                                        Text(item.second, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                                    }
+                                }
+                                Text(item.third, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Row(
@@ -244,11 +285,17 @@ fun ExploreScreen(
             }
         }
 
-        Text("Featured smart templates", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Curated starters", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+            Surface(shape = CircleShape, color = ext.surfaceHigh) {
+                Text(filtered.size.toString(), style = MonoTextStyle.copy(fontSize = 11.sp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+            }
+        }
 
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             filtered.forEach { template ->
                 Surface(
+                    modifier = Modifier.widthIn(min = 280.dp, max = if (wideLayout) 440.dp else 760.dp).fillMaxWidth(if (wideLayout) 0.48f else 1f),
                     shape = MaterialTheme.shapes.large,
                     color = ext.surfaceContainer,
                     contentColor = MaterialTheme.colorScheme.onSurface,
@@ -290,7 +337,7 @@ fun ExploreScreen(
             }
         }
 
-        Text("Trending workflows", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+        Text("Popular workflows", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             trending.forEach { wf ->
                 Surface(
@@ -352,9 +399,11 @@ fun PluginsScreen(
     onTryToolPrompt: (String) -> Unit = {}
 ) {
     val ext = LocalAuroraColors.current
+    val wideLayout = LocalConfiguration.current.screenWidthDp >= 840
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var showImportJsonDialog by remember { mutableStateOf(false) }
+    var showAdvancedIntegrations by remember { mutableStateOf(false) }
     var presetToConfigure by remember { mutableStateOf<EssentialMcpPreset?>(null) }
     val tabs = listOf("All", "Connected", "Research & Web", "Productivity", "Developer", "Media")
     val enabledCount = plugins.count { it.enabled } +
@@ -383,7 +432,9 @@ fun PluginsScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 20.dp),
+            .padding(horizontal = if (wideLayout) 36.dp else 24.dp, vertical = if (wideLayout) 28.dp else 18.dp)
+            .widthIn(max = if (wideLayout) 1440.dp else 760.dp)
+            .padding(bottom = if (wideLayout) 20.dp else 92.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(
@@ -396,7 +447,7 @@ fun PluginsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text("Plugins & Tools", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
+                    Text("Plugins", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
                     Surface(shape = CircleShape, color = ext.successContainer) {
                         Text(
                             text = "$enabledCount Active",
@@ -407,10 +458,31 @@ fun PluginsScreen(
                     }
                 }
                 Text(
-                    "Connect MCP-compatible tools, live web search, code sandboxes, and Android device actions.",
+                    "Bring your connected services and tools into one place. Manage integrations and MCP servers here.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = ext.surfaceLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(shape = RoundedCornerShape(12.dp), color = ext.surfaceHigh) {
+                    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("AI auto-discovery", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Connected tools are available to AURORA in Chat. External actions still respect your permission checks.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Surface(shape = CircleShape, color = ext.successContainer) {
+                    Text("$enabledCount connected", style = MaterialTheme.typography.labelSmall, color = ext.onSuccessContainer, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                }
             }
         }
 
@@ -474,426 +546,435 @@ fun PluginsScreen(
             }
         }
 
-        // On-Device Coding Workspace & Creative Agents
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = ext.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        TextButton(onClick = { showAdvancedIntegrations = !showAdvancedIntegrations }) {
+            Text(if (showAdvancedIntegrations) "Hide advanced integrations" else "Advanced integrations & MCP controls")
+        }
+        if (showAdvancedIntegrations) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // On-Device Coding Workspace & Creative Agents
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = ext.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.SmartToy, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        Text("Make Anything Agent Workspace", style = MaterialTheme.typography.titleMedium)
-                    }
-                    Surface(shape = CircleShape, color = ext.successContainer) {
-                        Text(
-                            text = "${workspaceFiles.size} file(s)",
-                            style = MonoTextStyle.copy(fontSize = 11.sp),
-                            color = ext.onSuccessContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-                Text(
-                    "Dynamic Tool Loading keeps Context7 & Workspace active by default, loading Blender 3D, Playwright, Cloudflare, GitHub, and Slides tools on demand.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (workspaceFiles.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        workspaceFiles.take(8).forEach { file ->
-                            Surface(shape = CircleShape, color = ext.surfaceHigh) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.SmartToy, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Text("Make Anything Agent Workspace", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Surface(shape = CircleShape, color = ext.successContainer) {
+                            Text(
+                                text = "${workspaceFiles.size} file(s)",
+                                style = MonoTextStyle.copy(fontSize = 11.sp),
+                                color = ext.onSuccessContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        "Dynamic Tool Loading keeps Context7 & Workspace active by default, loading Blender 3D, Playwright, Cloudflare, GitHub, and Slides tools on demand.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (workspaceFiles.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            workspaceFiles.take(8).forEach { file ->
+                                Surface(shape = CircleShape, color = ext.surfaceHigh) {
+                                    Text(
+                                        text = file.path,
+                                        style = MonoTextStyle.copy(fontSize = 10.sp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = onOpenWorkspacePreview, shape = CircleShape) {
+                                Text("Open Preview Studio")
+                            }
+                            TextButton(onClick = onClearWorkspace) {
+                                Text("Clear Workspace", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "Coding Agent" to "/code Build an interactive neon synthesizer web app in HTML/JS",
+                            "Blender 3D Scene" to "Create an interactive 3D sci-fi crystal observatory scene with PBR lighting and orbit controls",
+                            "Cloudflare Worker" to "Write a Cloudflare Worker API with KV caching and edge routing",
+                            "Slides Agent" to "/slides Build a 5-slide product launch pitch deck for AURORA OS"
+                        ).forEach { (label, prompt) ->
+                            Surface(
+                                shape = CircleShape,
+                                color = ext.surfaceHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable { onTryToolPrompt(prompt) }
+                            ) {
                                 Text(
-                                    text = file.path,
-                                    style = MonoTextStyle.copy(fontSize = 10.sp),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                 )
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onOpenWorkspacePreview, shape = CircleShape) {
-                            Text("Open Preview Studio")
-                        }
-                        TextButton(onClick = onClearWorkspace) {
-                            Text("Clear Workspace", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        "Coding Agent" to "/code Build an interactive neon synthesizer web app in HTML/JS",
-                        "Blender 3D Scene" to "Create an interactive 3D sci-fi crystal observatory scene with PBR lighting and orbit controls",
-                        "Cloudflare Worker" to "Write a Cloudflare Worker API with KV caching and edge routing",
-                        "Slides Agent" to "/slides Build a 5-slide product launch pitch deck for AURORA OS"
-                    ).forEach { (label, prompt) ->
-                        Surface(
-                            shape = CircleShape,
-                            color = ext.surfaceHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(CircleShape)
-                                .clickable { onTryToolPrompt(prompt) }
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
                 }
             }
-        }
-
-        // Ready-to-Connect MCP Connectors (1-tap Connect + OAuth Browser Sign-In)
-        if (essentialPresets.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Ready-to-Connect Services",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Pre-configured MCP apps — press Connect to sign in and start working right away.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                val preconfiguredIds = remember { AuroraMcpSecrets.configuredPresetIds() }
-                val hasBackendProxy = remember { AuroraMcpSecrets.hasBackendProxy() }
-                essentialPresets.forEach { preset ->
-                    val existing = mcpServers.find {
-                        it.id == preset.id || it.name.equals(preset.name, ignoreCase = true)
-                    }
-                    val isConnected = existing?.status == McpConnectionState.CONNECTED
-                    val isConnecting = existing?.status == McpConnectionState.TESTING
-                    val isPreconfigured = preset.id in preconfiguredIds
-                    val isBackendManaged = preset.id == "preset_github"
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = ext.surfaceContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isConnected) ext.success.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(preset.name, style = MaterialTheme.typography.titleSmall)
-                                    val categoryLine = when {
-                                        isBackendManaged && hasBackendProxy -> "Repos & PRs · One-Tap Sign-In"
-                                        isPreconfigured -> "${preset.categoryLabel} · Pre-configured"
-                                        else -> "${preset.categoryLabel} · ${preset.defaultLoadingMode.label}"
-                                    }
-                                    Text(
-                                        categoryLine,
-                                        style = MonoTextStyle.copy(fontSize = 10.sp),
-                                        color = if (isPreconfigured || (isBackendManaged && hasBackendProxy)) ext.success else MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (isConnected) {
-                                        Surface(shape = CircleShape, color = ext.successContainer) {
-                                            Text(
-                                                text = "Connected",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = ext.onSuccessContainer,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                            )
-                                        }
-                                        if (isBackendManaged) {
-                                            TextButton(
-                                                onClick = { onRemoveMcpServer(existing.id) },
-                                                modifier = Modifier.testTag("disconnect_preset_${preset.id}")
-                                            ) {
-                                                Text("Disconnect", style = MaterialTheme.typography.labelSmall)
-                                            }
-                                        }
-                                    } else {
-                                        Button(
-                                            onClick = { onConnectPreset(preset, null, null) },
-                                            enabled = !isConnecting,
-                                            shape = CircleShape,
-                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                            modifier = Modifier.testTag("connect_preset_${preset.id}")
-                                        ) {
-                                            Text(
-                                                when {
-                                                    isConnecting -> "Connecting..."
-                                                    isPreconfigured || !preset.requiresAuth -> "Connect"
-                                                    else -> "Connect & Sign In"
-                                                }
-                                            )
-                                        }
-                                    }
-                                    if (!isBackendManaged) {
-                                        IconButton(
-                                            onClick = { presetToConfigure = preset },
-                                            modifier = Modifier.testTag("configure_preset_${preset.id}")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Tune,
-                                                contentDescription = "Edit endpoint URL for ${preset.name}",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Text(
-                                text = preset.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+    
+            // Ready-to-Connect MCP Connectors (1-tap Connect + OAuth Browser Sign-In)
+            if (essentialPresets.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Ready-to-Connect Services",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "Pre-configured MCP apps — press Connect to sign in and start working right away.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val preconfiguredIds = remember { AuroraMcpSecrets.configuredPresetIds() }
+                    val hasBackendProxy = remember { AuroraMcpSecrets.hasBackendProxy() }
+                    essentialPresets.forEach { preset ->
+                        val existing = mcpServers.find {
+                            it.id == preset.id || it.name.equals(preset.name, ignoreCase = true)
+                        }
+                        val isConnected = existing?.status == McpConnectionState.CONNECTED
+                        val isConnecting = existing?.status == McpConnectionState.TESTING
+                        val isPreconfigured = preset.id in preconfiguredIds
+                        val isBackendManaged = preset.id == "preset_github"
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = ext.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isConnected) ext.success.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
                             )
-                            if (isConnected && preset.starterPrompt.isNotBlank()) {
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "${existing.tools.size} live tool(s) ready",
-                                        style = MonoTextStyle.copy(fontSize = 10.5.sp),
-                                        color = ext.success
-                                    )
-                                    OutlinedButton(
-                                        onClick = { onTryToolPrompt(preset.starterPrompt) },
-                                        shape = CircleShape,
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                        modifier = Modifier.testTag("start_working_${preset.id}")
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(preset.name, style = MaterialTheme.typography.titleSmall)
+                                        val categoryLine = when {
+                                            isBackendManaged && hasBackendProxy -> "Repos & PRs · One-Tap Sign-In"
+                                            isPreconfigured -> "${preset.categoryLabel} · Pre-configured"
+                                            else -> "${preset.categoryLabel} · ${preset.defaultLoadingMode.label}"
+                                        }
+                                        Text(
+                                            categoryLine,
+                                            style = MonoTextStyle.copy(fontSize = 10.sp),
+                                            color = if (isPreconfigured || (isBackendManaged && hasBackendProxy)) ext.success else MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Start Working", style = MaterialTheme.typography.labelMedium)
+                                        if (isConnected) {
+                                            Surface(shape = CircleShape, color = ext.successContainer) {
+                                                Text(
+                                                    text = "Connected",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ext.onSuccessContainer,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                            if (isBackendManaged) {
+                                                TextButton(
+                                                    onClick = { onRemoveMcpServer(existing.id) },
+                                                    modifier = Modifier.testTag("disconnect_preset_${preset.id}")
+                                                ) {
+                                                    Text("Disconnect", style = MaterialTheme.typography.labelSmall)
+                                                }
+                                            }
+                                        } else {
+                                            Button(
+                                                onClick = { onConnectPreset(preset, null, null) },
+                                                enabled = !isConnecting,
+                                                shape = CircleShape,
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                                modifier = Modifier.testTag("connect_preset_${preset.id}")
+                                            ) {
+                                                Text(
+                                                    when {
+                                                        isConnecting -> "Connecting..."
+                                                        isPreconfigured || !preset.requiresAuth -> "Connect"
+                                                        else -> "Connect & Sign In"
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        if (!isBackendManaged) {
+                                            IconButton(
+                                                onClick = { presetToConfigure = preset },
+                                                modifier = Modifier.testTag("configure_preset_${preset.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Tune,
+                                                    contentDescription = "Edit endpoint URL for ${preset.name}",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
-                            }
-                            if (preset.stdioCommandHint.isNotBlank()) {
                                 Text(
-                                    text = "Desktop CLI: ${preset.stdioCommandHint}",
-                                    style = MonoTextStyle.copy(fontSize = 10.sp),
+                                    text = preset.description,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Quick 1-Tap Jarvis Runtime Tools
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = ext.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Live Assistant Tools", style = MaterialTheme.typography.titleMedium)
-                    Surface(shape = CircleShape, color = ext.successContainer) {
-                        Text(
-                            text = "${builtInTools.size.coerceAtLeast(7)} Ready",
-                            style = MonoTextStyle.copy(fontSize = 11.sp),
-                            color = ext.onSuccessContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-                Text(
-                    "Built-in keyless tools active across voice and chat sessions. Tap any action to run it live.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        "System Diagnostics" to "Run full system diagnostics right now",
-                        "Live Weather" to "What is the live weather in Lagos right now?",
-                        "World Time" to "What time is it in Tokyo and London right now?",
-                        "BTC Quote" to "What is the current live price of BTC?",
-                        "Flashlight" to "Toggle my flashlight",
-                        "Call Reminder" to "Call me in 5 minutes to check my tasks"
-                    ).forEach { (label, prompt) ->
-                        Surface(
-                            shape = CircleShape,
-                            color = ext.surfaceHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(CircleShape)
-                                .clickable { onTryToolPrompt(prompt) }
-                                .testTag("try_tool_${label.lowercase(Locale.ROOT).replace(' ', '_')}")
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Connected Remote MCP Servers (live JSON-RPC 2.0 Streamable HTTP)
-        if (mcpServers.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Remote MCP Servers",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                mcpServers.forEach { server ->
-                    val statusColor = when (server.status) {
-                        McpConnectionState.CONNECTED -> ext.success
-                        McpConnectionState.TESTING -> MaterialTheme.colorScheme.primary
-                        McpConnectionState.ERROR -> MaterialTheme.colorScheme.error
-                        McpConnectionState.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    val statusText = when (server.status) {
-                        McpConnectionState.CONNECTED -> "Connected · ${server.tools.size} tools · ${server.latencyMs}ms"
-                        McpConnectionState.TESTING -> "Connecting..."
-                        McpConnectionState.ERROR -> "Offline"
-                        McpConnectionState.IDLE -> "Idle"
-                    }
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = ext.surfaceContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.4f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(server.name, style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        server.endpointUrl,
-                                        style = MonoTextStyle.copy(fontSize = 11.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Switch(
-                                    checked = server.enabled,
-                                    onCheckedChange = { onToggleMcpServer(server.id, it) }
-                                )
-                            }
-                            Text(
-                                text = server.lastError?.let { "$statusText · $it" } ?: statusText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = statusColor
-                            )
-                            if (server.tools.isNotEmpty()) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    server.tools.take(8).forEach { tool ->
-                                        Surface(
+                                if (isConnected && preset.starterPrompt.isNotBlank()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${existing.tools.size} live tool(s) ready",
+                                            style = MonoTextStyle.copy(fontSize = 10.5.sp),
+                                            color = ext.success
+                                        )
+                                        OutlinedButton(
+                                            onClick = { onTryToolPrompt(preset.starterPrompt) },
                                             shape = CircleShape,
-                                            color = ext.surfaceHigh
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            modifier = Modifier.testTag("start_working_${preset.id}")
                                         ) {
-                                            Text(
-                                                text = tool.name,
-                                                style = MonoTextStyle.copy(fontSize = 10.sp),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                            )
+                                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Start Working", style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                 }
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = ext.surfaceHigh,
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            val next = if (server.loadingMode == McpLoadingMode.ALWAYS_ON) {
-                                                McpLoadingMode.ON_DEMAND
-                                            } else {
-                                                McpLoadingMode.ALWAYS_ON
-                                            }
-                                            onSetMcpLoadingMode(server.id, next)
-                                        }
-                                ) {
+                                if (preset.stdioCommandHint.isNotBlank()) {
                                     Text(
-                                        text = "${server.skillPack.label} · ${server.loadingMode.label}",
+                                        text = "Desktop CLI: ${preset.stdioCommandHint}",
                                         style = MonoTextStyle.copy(fontSize = 10.sp),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                }
-                                TextButton(
-                                    onClick = { onTestMcpServer(server.id) },
-                                    modifier = Modifier.testTag("test_mcp_${server.id}")
-                                ) {
-                                    Text("Test & Refresh")
-                                }
-                                TextButton(
-                                    onClick = { onRemoveMcpServer(server.id) },
-                                    modifier = Modifier.testTag("remove_mcp_${server.id}")
-                                ) {
-                                    Text("Remove", color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
                     }
                 }
+            }
+    
+            // Quick 1-Tap Jarvis Runtime Tools
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = ext.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Live Assistant Tools", style = MaterialTheme.typography.titleMedium)
+                        Surface(shape = CircleShape, color = ext.successContainer) {
+                            Text(
+                                text = "${builtInTools.size.coerceAtLeast(7)} Ready",
+                                style = MonoTextStyle.copy(fontSize = 11.sp),
+                                color = ext.onSuccessContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        "Built-in keyless tools active across voice and chat sessions. Tap any action to run it live.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "System Diagnostics" to "Run full system diagnostics right now",
+                            "Live Weather" to "What is the live weather in Lagos right now?",
+                            "World Time" to "What time is it in Tokyo and London right now?",
+                            "BTC Quote" to "What is the current live price of BTC?",
+                            "Flashlight" to "Toggle my flashlight",
+                            "Call Reminder" to "Call me in 5 minutes to check my tasks"
+                        ).forEach { (label, prompt) ->
+                            Surface(
+                                shape = CircleShape,
+                                color = ext.surfaceHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable { onTryToolPrompt(prompt) }
+                                    .testTag("try_tool_${label.lowercase(Locale.ROOT).replace(' ', '_')}")
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+    
+            // Connected Remote MCP Servers (live JSON-RPC 2.0 Streamable HTTP)
+            if (mcpServers.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Remote MCP Servers",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    mcpServers.forEach { server ->
+                        val statusColor = when (server.status) {
+                            McpConnectionState.CONNECTED -> ext.success
+                            McpConnectionState.TESTING -> MaterialTheme.colorScheme.primary
+                            McpConnectionState.ERROR -> MaterialTheme.colorScheme.error
+                            McpConnectionState.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        val statusText = when (server.status) {
+                            McpConnectionState.CONNECTED -> "Connected · ${server.tools.size} tools · ${server.latencyMs}ms"
+                            McpConnectionState.TESTING -> "Connecting..."
+                            McpConnectionState.ERROR -> "Offline"
+                            McpConnectionState.IDLE -> "Idle"
+                        }
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = ext.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.4f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(server.name, style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            server.endpointUrl,
+                                            style = MonoTextStyle.copy(fontSize = 11.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Switch(
+                                        checked = server.enabled,
+                                        onCheckedChange = { onToggleMcpServer(server.id, it) }
+                                    )
+                                }
+                                Text(
+                                    text = server.lastError?.let { "$statusText · $it" } ?: statusText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = statusColor
+                                )
+                                if (server.tools.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        server.tools.take(8).forEach { tool ->
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = ext.surfaceHigh
+                                            ) {
+                                                Text(
+                                                    text = tool.name,
+                                                    style = MonoTextStyle.copy(fontSize = 10.sp),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = ext.surfaceHigh,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                val next = if (server.loadingMode == McpLoadingMode.ALWAYS_ON) {
+                                                    McpLoadingMode.ON_DEMAND
+                                                } else {
+                                                    McpLoadingMode.ALWAYS_ON
+                                                }
+                                                onSetMcpLoadingMode(server.id, next)
+                                            }
+                                    ) {
+                                        Text(
+                                            text = "${server.skillPack.label} · ${server.loadingMode.label}",
+                                            style = MonoTextStyle.copy(fontSize = 10.sp),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { onTestMcpServer(server.id) },
+                                        modifier = Modifier.testTag("test_mcp_${server.id}")
+                                    ) {
+                                        Text("Test & Refresh")
+                                    }
+                                    TextButton(
+                                        onClick = { onRemoveMcpServer(server.id) },
+                                        modifier = Modifier.testTag("remove_mcp_${server.id}")
+                                    ) {
+                                        Text("Remove", color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+    
+    
             }
         }
 
@@ -933,57 +1014,12 @@ fun PluginsScreen(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            filtered.forEach { plugin ->
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = ext.surfaceContainer,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(shape = MaterialTheme.shapes.small, color = ext.surfaceHigh) {
-                                Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                                    Icon(templateIcon(plugin.iconKey), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                            Surface(shape = CircleShape, color = ext.surfaceHigh) {
-                                Text(
-                                    text = plugin.category,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                        Text(plugin.name, style = MaterialTheme.typography.titleMedium)
-                        Text(plugin.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (plugin.enabled) "Connected" else "Disabled",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (plugin.enabled) ext.success else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Switch(
-                                checked = plugin.enabled,
-                                onCheckedChange = { onTogglePlugin(plugin.id, plugin.enabled) }
-                            )
-                        }
-                    }
-                }
-            }
+            val connectedPlugins = filtered.filter { it.enabled }
+            val availablePlugins = filtered.filter { !it.enabled }
+            Text("Connected (${connectedPlugins.size})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+            connectedPlugins.forEach { plugin -> PluginIntegrationCard(plugin, onTogglePlugin) }
+            Text("Available", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+            availablePlugins.forEach { plugin -> PluginIntegrationCard(plugin, onTogglePlugin) }
         }
     }
     }
@@ -1149,6 +1185,100 @@ fun PluginsScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun PluginIntegrationCard(
+    plugin: PluginItem,
+    onTogglePlugin: (String, Boolean) -> Unit
+) {
+    val ext = LocalAuroraColors.current
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = ext.surfaceLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = RoundedCornerShape(11.dp), color = ext.surfaceHigh) {
+                    Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                        Icon(templateIcon(plugin.iconKey), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Surface(shape = CircleShape, color = if (plugin.enabled) ext.successContainer else ext.surfaceHigh) {
+                    Text(
+                        text = if (plugin.enabled) "Connected" else "Available",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (plugin.enabled) ext.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            Text(plugin.name, style = MaterialTheme.typography.titleMedium)
+            Text(plugin.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(if (plugin.enabled) "Available to AI in Chat" else "Connect to enable in Chat", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (plugin.enabled) {
+                    TextButton(onClick = { onTogglePlugin(plugin.id, false) }) { Text("Disconnect") }
+                } else {
+                    Button(onClick = { onTogglePlugin(plugin.id, true) }, shape = CircleShape) { Text("Connect") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsOverviewCard(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    detail: String,
+    onClick: () -> Unit
+) {
+    val ext = LocalAuroraColors.current
+    Surface(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = ext.surfaceLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(shape = RoundedCornerShape(12.dp), color = ext.surfaceHigh) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(summary, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open $title", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsOverviewRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open $title", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun SettingsScreen(
     settings: UserSettings,
     telemetry: DeviceTelemetryState,
@@ -1195,9 +1325,12 @@ fun SettingsScreen(
     onCancelVoiceCloneRecording: () -> Unit = {},
     onDeleteClonedVoice: (String) -> Unit = {},
     onPreviewClonedVoice: (ClonedVoiceProfile) -> Unit = {},
-    onSetThemePreset: (String) -> Unit = {}
+    onSetThemePreset: (String) -> Unit = {},
+    onOpenThemeStudio: () -> Unit = {}
 ) {
     val ext = LocalAuroraColors.current
+    val wideLayout = LocalConfiguration.current.screenWidthDp >= 840
+    val effectiveTab = when (activeTab) { "workspace" -> "data"; "general_settings" -> "general"; else -> activeTab }
     val clipboard = LocalClipboardManager.current
     var exportNotice by remember { mutableStateOf("") }
     val context = LocalContext.current
@@ -1225,6 +1358,32 @@ fun SettingsScreen(
             .getOrNull() ?: "Device default alarm"
     }
 
+    if (!wideLayout && activeTab == "overview") {
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp).padding(bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SettingsOverviewCard(Icons.Default.Memory, "Intelligence Centre", "Gemini + Groq", "Provider selection, routing, and automatic fallback.", { onSelectTab("router") })
+            SettingsOverviewCard(Icons.Default.Memory, "Memory", "Memory Library", "Search and manage what AURORA remembers.", { onSelectTab("data") })
+            Surface(shape = RoundedCornerShape(18.dp), color = ext.surfaceLow, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Column {
+                    SettingsOverviewRow(Icons.Default.GraphicEq, "Voice", settings.selectedVoice.ifBlank { "Default voice" }, { onSelectTab("voice") })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsOverviewRow(Icons.Default.Tune, "Personalisation", settings.responseStyle.replaceFirstChar { it.uppercase() }, { onSelectTab("general") })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsOverviewRow(Icons.Default.Smartphone, "Permissions", "Microphone & files", { onSelectTab("accessibility") })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsOverviewRow(Icons.Default.Layers, "Workspace", "Memory and workspace data", { onSelectTab("data") })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsOverviewRow(Icons.Default.Palette, "Appearance", "Theme Studio", onOpenThemeStudio)
+                }
+            }
+            Text("General  ·  AURORA v2.4", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+        }
+        return
+    }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
@@ -1235,1122 +1394,1124 @@ fun SettingsScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 20.dp),
+            .padding(horizontal = if (wideLayout) 36.dp else 24.dp, vertical = if (wideLayout) 28.dp else 18.dp)
+            .widthIn(max = if (wideLayout) 1440.dp else 760.dp)
+            .padding(bottom = if (wideLayout) 20.dp else 92.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
-        Text(
-            "Configure appearance, Intelligence Router providers, Android Assistant overlay, Accessibility controls, and workspace data.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf(
-                "general" to "General & Appearance",
-                "accessibility" to "Accessibility & Controls",
-                "router" to "Intelligence Centre",
-                "themes" to "Theme Studio",
-                "voice" to "Voice & Android",
-                "data" to "Data & Privacy"
-            ).forEach { (key, label) ->
-                val selected = activeTab == key
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = if (selected) ext.surfaceHigh else ext.surfaceContainer,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(MaterialTheme.shapes.medium)
-                        .clickable { onSelectTab(key) }
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
-                }
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Your workspace", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
+            Text("Personalize how AURORA looks, thinks, speaks, and works across your device.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = ext.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        if (!wideLayout) {
+            TextButton(onClick = { onSelectTab("overview") }) { Text("← Settings overview") }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalAlignment = Alignment.Top
         ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                when (activeTab) {
-                    "themes" -> {
-                        Text("Theme Studio", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text("Choose a visual atmosphere for the whole AURORA interface. Your selection is saved on this device.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        val themeGroups = listOf(
-                            "Seasons" to listOf("spring" to "Spring", "summer" to "Summer", "autumn" to "Autumn", "winter" to "Winter"),
-                            "Time of day" to listOf("sunrise" to "Sunrise", "daylight" to "Daylight", "sunset" to "Sunset", "midnight" to "Midnight"),
-                            "Nature" to listOf("ocean" to "Ocean", "forest" to "Forest"),
-                            "Atmosphere" to listOf("aurora" to "Aurora", "cosmic" to "Cosmic", "neon" to "Neon", "amoled" to "AMOLED")
-                        )
-                        themeGroups.forEach { (group, options) ->
-                            Text(group, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                options.forEach { (key, label) ->
-                                    val selected = settings.themePreset == key
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else ext.surfaceLow,
-                                        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                                        modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(14.dp)).clickable { onSetThemePreset(key) }
-                                    ) {
-                                        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
-                                    }
-                                }
-                            }
+            if (wideLayout) {
+                Column(
+                    modifier = Modifier.width(224.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "router" to "Intelligence Centre",
+                        "data" to "Memory",
+                        "voice" to "Voice",
+                        "general" to "Personalisation",
+                        "accessibility" to "Permissions",
+                        "workspace" to "Workspace",
+                        "themes" to "Appearance",
+                        "general_settings" to "General"
+                    ).forEach { (key, label) ->
+                        val selected = activeTab == key
+                        val icon = when (key) {
+                            "router" -> Icons.Default.Memory
+                            "data" -> Icons.Default.Layers
+                            "voice" -> Icons.Default.GraphicEq
+                            "accessibility" -> Icons.Default.Smartphone
+                            "themes" -> Icons.Default.Palette
+                            else -> Icons.Default.Tune
                         }
-                        Text("Display mode", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("dark" to "Dark", "light" to "Light", "system" to "System").forEach { (mode, label) ->
-                                val selected = settings.themeMode == mode
-                                OutlinedButton(onClick = { onSetThemeMode(mode) }) {
-                                    Text(if (selected) "✓ $label" else label)
-                                }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onSelectTab(key) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f) else Color.Transparent,
+                            border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else Color.Transparent)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(icon, contentDescription = null, tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
-                    "general" -> {
-                        Text("General & Appearance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text("Theme Mode", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.medium)
-                                .background(ext.surfaceHigh)
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            listOf("dark" to "Dark", "light" to "Light", "system" to "System").forEach { (mode, label) ->
-                                val selected = settings.themeMode == mode
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                        .clip(MaterialTheme.shapes.small)
-                                        .background(if (selected) ext.surfaceLowest else Color.Transparent)
-                                        .clickable { onSetThemeMode(mode) }
-                                        .padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                }
+            }
+            Box(Modifier.weight(1f)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                color = ext.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    when (effectiveTab) {
+                        "themes" -> {
+                            Text("Appearance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Customize the look and atmosphere of your AURORA workspace.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(onClick = onOpenThemeStudio, shape = CircleShape) {
+                                Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Open Theme Studio")
                             }
                         }
-
-                        Text("Default Response Style", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf("concise" to "Concise", "balanced" to "Balanced", "detailed" to "Detailed").forEach { (key, label) ->
-                                val selected = settings.responseStyle == key
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else ext.surfaceLow,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(CircleShape)
-                                        .clickable { onSetResponseStyle(key) }
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                        Text("Reply Typography & Color", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-
-                        val previewFont = remember(settings.replyFontFamily) {
-                            resolveReplyFontFamily(settings.replyFontFamily)
-                        }
-                        val previewColor = resolveReplyTextColor(
-                            settings.replyTextColorKey,
-                            ext.isDark,
-                            MaterialTheme.colorScheme.onSurface
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = ext.surfaceLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                        "general" -> {
+                            Text("General & Appearance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Theme Mode", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(ext.surfaceHigh)
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(
-                                    text = "Live Reply Preview",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                MarkdownRichText(
-                                    markdown = if (settings.emojisEnabled) {
-                                        "✨ Ready whenever you are! **AURORA** adapts font, size, color & expressive voice tone to every reply. 🚀😊"
-                                    } else {
-                                        "Ready whenever you are. **AURORA** adapts font, size, color, and voice tone to every reply."
-                                    },
-                                    textColor = previewColor,
-                                    fontFamily = previewFont,
-                                    baseFontSizeSp = settings.replyTextSizeSp,
-                                    isStreaming = false
-                                )
-                            }
-                        }
-
-                        Text("Reply Font", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ReplyFontOptions.forEach { option ->
-                                val selected = settings.replyFontFamily == option.key
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else ext.surfaceLow,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                    ),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { onSetReplyFontFamily(option.key) }
-                                        .testTag("reply_font_${option.key}")
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                listOf("dark" to "Dark", "light" to "Light", "system" to "System").forEach { (mode, label) ->
+                                    val selected = settings.themeMode == mode
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .clip(MaterialTheme.shapes.small)
+                                            .background(if (selected) ext.surfaceLowest else Color.Transparent)
+                                            .clickable { onSetThemeMode(mode) }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = option.label,
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontFamily = option.fontFamily,
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = option.sampleTag,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
                             }
-                        }
-
-                        Column {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+    
+                            Text("Default Response Style", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("Reply Text Size", style = MaterialTheme.typography.labelLarge)
-                                Text(
-                                    text = "${settings.replyTextSizeSp.toInt()} sp",
-                                    style = MonoTextStyle,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Slider(
-                                value = settings.replyTextSizeSp,
-                                onValueChange = onSetReplyTextSizeSp,
-                                valueRange = 13f..22f,
-                                steps = 8
-                            )
-                        }
-
-                        Text("Reply Text Color", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ReplyColorOptions.forEach { option ->
-                                val selected = settings.replyTextColorKey == option.key
-                                val swatchColor = if (ext.isDark) option.darkColor else option.lightColor
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceLow,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                    ),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(CircleShape)
-                                        .clickable { onSetReplyTextColorKey(option.key) }
-                                        .testTag("reply_color_${option.key}")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                listOf("concise" to "Concise", "balanced" to "Balanced", "detailed" to "Detailed").forEach { (key, label) ->
+                                    val selected = settings.responseStyle == key
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else ext.surfaceLow,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(CircleShape)
+                                            .clickable { onSetResponseStyle(key) }
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(14.dp)
-                                                .clip(CircleShape)
-                                                .background(swatchColor)
-                                        )
                                         Text(
-                                            text = option.label,
+                                            text = label,
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                                         )
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Default.Check,
-                                                contentDescription = "Selected color",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(14.dp)
+                                    }
+                                }
+                            }
+    
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    
+                            Text("Reply Typography & Color", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+    
+                            val previewFont = remember(settings.replyFontFamily) {
+                                resolveReplyFontFamily(settings.replyFontFamily)
+                            }
+                            val previewColor = resolveReplyTextColor(
+                                settings.replyTextColorKey,
+                                ext.isDark,
+                                MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = ext.surfaceLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Live Reply Preview",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    MarkdownRichText(
+                                        markdown = if (settings.emojisEnabled) {
+                                            "✨ Ready whenever you are! **AURORA** adapts font, size, color & expressive voice tone to every reply. 🚀😊"
+                                        } else {
+                                            "Ready whenever you are. **AURORA** adapts font, size, color, and voice tone to every reply."
+                                        },
+                                        textColor = previewColor,
+                                        fontFamily = previewFont,
+                                        baseFontSizeSp = settings.replyTextSizeSp,
+                                        isStreaming = false
+                                    )
+                                }
+                            }
+    
+                            Text("Reply Font", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ReplyFontOptions.forEach { option ->
+                                    val selected = settings.replyFontFamily == option.key
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else ext.surfaceLow,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                        ),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { onSetReplyFontFamily(option.key) }
+                                            .testTag("reply_font_${option.key}")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = option.label,
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontFamily = option.fontFamily,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = option.sampleTag,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
                                 }
                             }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Expressive Emojis in Replies", style = MaterialTheme.typography.labelLarge)
-                                Text(
-                                    "AURORA uses contextual emojis & adapts voice tone to match them.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+    
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Reply Text Size", style = MaterialTheme.typography.labelLarge)
+                                    Text(
+                                        text = "${settings.replyTextSizeSp.toInt()} sp",
+                                        style = MonoTextStyle,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Slider(
+                                    value = settings.replyTextSizeSp,
+                                    onValueChange = onSetReplyTextSizeSp,
+                                    valueRange = 13f..22f,
+                                    steps = 8
                                 )
                             }
-                            Switch(
-                                checked = settings.emojisEnabled,
-                                onCheckedChange = onSetEmojisEnabled
+    
+                            Text("Reply Text Color", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ReplyColorOptions.forEach { option ->
+                                    val selected = settings.replyTextColorKey == option.key
+                                    val swatchColor = if (ext.isDark) option.darkColor else option.lightColor
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceLow,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                        ),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(CircleShape)
+                                            .clickable { onSetReplyTextColorKey(option.key) }
+                                            .testTag("reply_color_${option.key}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(14.dp)
+                                                    .clip(CircleShape)
+                                                    .background(swatchColor)
+                                            )
+                                            Text(
+                                                text = option.label,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            if (selected) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = "Selected color",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+    
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Expressive Emojis in Replies", style = MaterialTheme.typography.labelLarge)
+                                    Text(
+                                        "AURORA uses contextual emojis & adapts voice tone to match them.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.emojisEnabled,
+                                    onCheckedChange = onSetEmojisEnabled
+                                )
+                            }
+                        }
+    
+                        "accessibility" -> {
+                            AuroraAccessibilityMenu(
+                                settings = settings,
+                                telemetry = telemetry,
+                                onExecuteCommand = onExecuteDeviceAction,
+                                onToggleLargeText = onSetLargeText,
+                                onToggleHighContrast = onSetHighContrast,
+                                onToggleAutoRead = onSetAutoRead,
+                                onToggleWakeHaptics = onSetWakeHaptics,
+                                onToggleQuickOverlayNotif = onSetQuickOverlayNotif,
+                                onOpenAssistantSettings = onOpenAssistantSystemSettings,
+                                onOpenSystemAccessibilitySettings = onOpenSystemAccessibilitySettings,
+                                onTriggerVoiceWake = onLaunchOverlayTest,
+                                darkGlassStyle = false
                             )
                         }
-                    }
-
-                    "accessibility" -> {
-                        AuroraAccessibilityMenu(
-                            settings = settings,
-                            telemetry = telemetry,
-                            onExecuteCommand = onExecuteDeviceAction,
-                            onToggleLargeText = onSetLargeText,
-                            onToggleHighContrast = onSetHighContrast,
-                            onToggleAutoRead = onSetAutoRead,
-                            onToggleWakeHaptics = onSetWakeHaptics,
-                            onToggleQuickOverlayNotif = onSetQuickOverlayNotif,
-                            onOpenAssistantSettings = onOpenAssistantSystemSettings,
-                            onOpenSystemAccessibilitySettings = onOpenSystemAccessibilitySettings,
-                            onTriggerVoiceWake = onLaunchOverlayTest,
-                            darkGlassStyle = false
-                        )
-                    }
-
-                    "router" -> {
-                        Text("Intelligence Centre · Gemini & Groq", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf("smart" to "Auto-Route Smart", "latency" to "Fastest Latency", "reasoning" to "Deep Reasoning").forEach { (key, label) ->
-                                val selected = settings.routingStrategy == key
+    
+                        "router" -> {
+                            Text("Intelligence Centre · Gemini & Groq", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("smart" to "Auto-Route Smart", "latency" to "Fastest Latency", "reasoning" to "Deep Reasoning").forEach { (key, label) ->
+                                    val selected = settings.routingStrategy == key
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else ext.surfaceLow,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(CircleShape)
+                                            .clickable { onSetRoutingStrategy(key) }
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+                            }
+    
+                            providers.forEachIndexed { idx, provider ->
                                 Surface(
-                                    shape = CircleShape,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else ext.surfaceLow,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(CircleShape)
-                                        .clickable { onSetRoutingStrategy(key) }
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = ext.surfaceLow,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                 ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(provider.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                                            Text(provider.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(onClick = { onMoveProvider(idx, -1) }, enabled = idx > 0) {
+                                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move ${provider.label} up")
+                                            }
+                                            IconButton(onClick = { onMoveProvider(idx, 1) }, enabled = idx < providers.lastIndex) {
+                                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move ${provider.label} down")
+                                            }
+                                            Switch(checked = provider.enabled, onCheckedChange = { onToggleProvider(provider.id) })
+                                        }
+                                    }
                                 }
                             }
                         }
-
-                        providers.forEachIndexed { idx, provider ->
+    
+                        "voice" -> {
+                            Text("Voice Personalities & Cloning", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "Each voice shapes AURORA's personality and reacts dynamically to emojis with expressive pitch, speed & vocal tone.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AuroraVoiceProfiles.builtInVoices
+                                    .chunked(2)
+                                    .forEach { rowVoices ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            rowVoices.forEach { profile ->
+                                                val selected = settings.selectedVoice.equals(profile.id, ignoreCase = true)
+                                                Surface(
+                                                    shape = MaterialTheme.shapes.medium,
+                                                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceLow,
+                                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                                    border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .minimumInteractiveComponentSize()
+                                                        .clip(MaterialTheme.shapes.medium)
+                                                        .clickable { onSetVoice(profile.id) }
+                                                        .testTag("voice_chip_${profile.id.lowercase(Locale.ROOT)}")
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.padding(10.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Text(
+                                                                text = profile.displayName,
+                                                                style = MaterialTheme.typography.titleMedium,
+                                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                                                maxLines = 1
+                                                            )
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else ext.surfaceHigh
+                                                            ) {
+                                                                Text(
+                                                                    text = profile.archetype,
+                                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                            }
+                                                        }
+                                                        Text(
+                                                            text = profile.toneTag,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = profile.personalityTagline,
+                                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                            }
+    
+                            // Voice Cloning Studio Card
+                            var cloneNameInput by remember { mutableStateOf("My Voice") }
+                            var micPermissionDeniedNotice by remember { mutableStateOf(false) }
+                            val recordPermissionLauncher = rememberLauncherForActivityResult(
+                                ActivityResultContracts.RequestPermission()
+                            ) { granted ->
+                                micPermissionDeniedNotice = !granted
+                                if (granted) {
+                                    onStartVoiceCloneRecording()
+                                }
+                            }
+    
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = ext.surfaceLow,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (voiceCloneRecorderState.isRecording) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("voice_cloning_studio_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.RecordVoiceOver,
+                                            contentDescription = "Voice cloning studio",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Voice Cloning Studio", style = MaterialTheme.typography.titleMedium)
+                                            Text(
+                                                "Record your voice once so AURORA can learn your pitch & tone and speak like you.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+    
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = ext.surfaceContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "\"${VoiceCloneEngine.CALIBRATION_PHRASE}\"",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+    
+                                    OutlinedTextField(
+                                        value = cloneNameInput,
+                                        onValueChange = { cloneNameInput = it },
+                                        label = { Text("Voice Clone Name") },
+                                        singleLine = true,
+                                        enabled = !voiceCloneRecorderState.isRecording && !voiceCloneRecorderState.isProcessing,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+    
+                                    if (voiceCloneRecorderState.isRecording) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = voiceCloneRecorderState.statusMessage,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = String.format(Locale.US, "%.1fs", voiceCloneRecorderState.elapsedSeconds),
+                                                    style = MonoTextStyle,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            LinearProgressIndicator(
+                                                progress = { voiceCloneRecorderState.audioLevel.coerceIn(0f, 1f) },
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = voiceCloneRecorderState.errorMessage ?: voiceCloneRecorderState.statusMessage,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (voiceCloneRecorderState.errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+    
+                                    if (micPermissionDeniedNotice) {
+                                        Text(
+                                            text = "Microphone permission is required to record your voice sample.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+    
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (!voiceCloneRecorderState.isRecording) {
+                                            Button(
+                                                onClick = {
+                                                    val granted = ContextCompat.checkSelfPermission(
+                                                        context,
+                                                        Manifest.permission.RECORD_AUDIO
+                                                    ) == PackageManager.PERMISSION_GRANTED
+                                                    if (granted) {
+                                                        micPermissionDeniedNotice = false
+                                                        onStartVoiceCloneRecording()
+                                                    } else {
+                                                        recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                    }
+                                                },
+                                                enabled = !voiceCloneRecorderState.isProcessing,
+                                                shape = CircleShape,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("start_voice_clone_button")
+                                            ) {
+                                                Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(if (voiceCloneRecorderState.isProcessing) "Analyzing Voice..." else "Record Voice Sample")
+                                            }
+                                        } else {
+                                            Button(
+                                                onClick = { onStopVoiceCloneRecordingAndSave(cloneNameInput) },
+                                                shape = CircleShape,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("save_voice_clone_button")
+                                            ) {
+                                                Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Stop & Save Clone")
+                                            }
+                                            OutlinedButton(
+                                                onClick = onCancelVoiceCloneRecording,
+                                                shape = CircleShape,
+                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            ) {
+                                                Text("Cancel")
+                                            }
+                                        }
+                                    }
+    
+                                    if (clonedVoices.isNotEmpty()) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                        Text("Saved Cloned Voices", style = MaterialTheme.typography.labelLarge)
+                                        clonedVoices.forEach { clone ->
+                                            val isActive = settings.selectedVoice == clone.preferenceToken
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceContainer,
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                                ),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable { onSetVoice(clone.preferenceToken) }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = if (isActive) "${clone.name} · Active" else clone.name,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                        Text(
+                                                            text = "${clone.estimatedPitchHz.toInt()} Hz · ${String.format(Locale.US, "%.1fs", clone.durationSec)} sample",
+                                                            style = MonoTextStyle.copy(fontSize = 11.sp),
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        IconButton(onClick = { onPreviewClonedVoice(clone) }) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.PlayArrow,
+                                                                contentDescription = "Play recorded sample for ${clone.name}"
+                                                            )
+                                                        }
+                                                        IconButton(onClick = {
+                                                            onSetVoice(clone.preferenceToken)
+                                                            onTestNeuralVoice()
+                                                        }) {
+                                                            Icon(
+                                                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                                                contentDescription = "Speak as ${clone.name}",
+                                                                tint = MaterialTheme.colorScheme.primary
+                                                            )
+                                                        }
+                                                        IconButton(onClick = { onDeleteClonedVoice(clone.id) }) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.DeleteOutline,
+                                                                contentDescription = "Delete cloned voice ${clone.name}",
+                                                                tint = MaterialTheme.colorScheme.error
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+    
+                            // Kokoro / Sherpa-ONNX Neural Voice Setup Card
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = ext.surfaceLow,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (kokoroStatus.isInstalled) ext.success.copy(alpha = 0.45f)
+                                    else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("kokoro_voice_setup_card")
+                            ) {
+                                val formatMb: (Long) -> String = { bytes ->
+                                    String.format(Locale.US, "%.0f MB", bytes / (1024.0 * 1024.0))
+                                }
+                                val statusLabel = when (kokoroStatus.phase) {
+                                    KokoroInstallPhase.INSTALLED -> "Installed"
+                                    KokoroInstallPhase.DOWNLOADING_ARCHIVE -> "Downloading"
+                                    KokoroInstallPhase.EXTRACTING_MODEL -> "Extracting"
+                                    KokoroInstallPhase.DOWNLOADING_LEXICON -> "Lexicon"
+                                    KokoroInstallPhase.ERROR -> "Error"
+                                    KokoroInstallPhase.NOT_INSTALLED -> "Not Installed"
+                                }
+                                val badgeColor = when (kokoroStatus.phase) {
+                                    KokoroInstallPhase.INSTALLED -> ext.success
+                                    KokoroInstallPhase.ERROR -> MaterialTheme.colorScheme.error
+                                    KokoroInstallPhase.DOWNLOADING_ARCHIVE,
+                                    KokoroInstallPhase.EXTRACTING_MODEL,
+                                    KokoroInstallPhase.DOWNLOADING_LEXICON -> MaterialTheme.colorScheme.primary
+                                    KokoroInstallPhase.NOT_INSTALLED -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+    
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.GraphicEq,
+                                                contentDescription = "Kokoro neural voice",
+                                                tint = badgeColor
+                                            )
+                                            Text(
+                                                text = "Neural Voice (Kokoro · Sherpa-ONNX)",
+                                                style = MaterialTheme.typography.titleMedium
+                                            )
+                                        }
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = badgeColor.copy(alpha = 0.14f),
+                                            border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.35f))
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = when {
+                                                        kokoroStatus.isInstalled -> Icons.Default.CheckCircle
+                                                        kokoroStatus.phase == KokoroInstallPhase.ERROR -> Icons.Default.ErrorOutline
+                                                        else -> Icons.Default.CloudDownload
+                                                    },
+                                                    contentDescription = null,
+                                                    tint = badgeColor,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = statusLabel,
+                                                    style = MonoTextStyle,
+                                                    color = badgeColor
+                                                )
+                                            }
+                                        }
+                                    }
+    
+                                    Text(
+                                        text = kokoroStatus.statusMessage,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+    
+                                    Text(
+                                        text = buildString {
+                                            append("Download: ~${formatMb(kokoroStatus.estimatedDownloadBytes)}")
+                                            append(" · Required free space: ~${formatMb(kokoroStatus.requiredFreeBytes)}")
+                                            if (kokoroStatus.availableFreeBytes > 0L) {
+                                                append(" · Available: ${formatMb(kokoroStatus.availableFreeBytes)}")
+                                            }
+                                            if (kokoroStatus.isInstalled && kokoroStatus.installedSizeBytes > 0L) {
+                                                append(" · On disk: ${formatMb(kokoroStatus.installedSizeBytes)}")
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+    
+                                    if (kokoroStatus.isBusy) {
+                                        val safeProgress = if (kokoroStatus.progress.isFinite()) {
+                                            kokoroStatus.progress.coerceIn(0f, 1f)
+                                        } else {
+                                            0f
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            LinearProgressIndicator(
+                                                progress = { safeProgress },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("kokoro_progress_bar")
+                                            )
+                                            val pct = (safeProgress * 100f).toInt().coerceIn(0, 100)
+                                            val detail = if (kokoroStatus.phase == KokoroInstallPhase.DOWNLOADING_ARCHIVE) {
+                                                "$pct% · ${formatMb(kokoroStatus.downloadedBytes)} / ${formatMb(kokoroStatus.totalBytes)}"
+                                            } else {
+                                                "$pct% · Finalizing offline voice files..."
+                                            }
+                                            Text(
+                                                text = detail,
+                                                style = MonoTextStyle,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+    
+                                    kokoroStatus.errorMessage?.let { err ->
+                                        Text(
+                                            text = err,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+    
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (!kokoroStatus.isInstalled) {
+                                            Button(
+                                                onClick = onDownloadKokoroVoice,
+                                                enabled = !kokoroStatus.isBusy,
+                                                shape = CircleShape,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("kokoro_download_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.CloudDownload,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = when {
+                                                        kokoroStatus.isBusy -> "Setting up Neural Voice..."
+                                                        kokoroStatus.downloadedBytes > 0L -> "Resume Download"
+                                                        kokoroStatus.phase == KokoroInstallPhase.ERROR -> "Retry Download (~330 MB)"
+                                                        else -> "Download Neural Voice (~330 MB)"
+                                                    },
+                                                    style = MaterialTheme.typography.labelLarge
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = onTestNeuralVoice,
+                                                shape = CircleShape,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("kokoro_test_fallback_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Test Device Voice", style = MaterialTheme.typography.labelLarge)
+                                            }
+                                        } else {
+                                            Button(
+                                                onClick = onTestNeuralVoice,
+                                                shape = CircleShape,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("kokoro_test_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Test Voice", style = MaterialTheme.typography.labelLarge)
+                                            }
+                                            OutlinedButton(
+                                                onClick = onRemoveKokoroVoice,
+                                                shape = CircleShape,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("kokoro_remove_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.DeleteOutline,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Remove Model", style = MaterialTheme.typography.labelLarge)
+                                            }
+                                        }
+                                    }
+    
+                                    Text(
+                                        text = "Kokoro runs offline for chat responses, Ambient Voice, and scheduled reminder calls. Android TextToSpeech is used strictly as a fallback when neural voice is unavailable.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+    
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Reminder ringtone", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    selectedToneName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(onClick = {
+                                        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose AURORA reminder ringtone")
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                            putExtra(
+                                                RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
+                                                selectedReminderTone?.let(Uri::parse)
+                                                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                                            )
+                                        }
+                                        ringtonePicker.launch(intent)
+                                    }) { Text("Choose ringtone") }
+                                    TextButton(onClick = {
+                                        selectedReminderTone = null
+                                        ringtonePrefs.edit().remove("ringtone_uri").apply()
+                                    }) { Text("Reset") }
+                                }
+                                Text(
+                                    "Used when an AURORA reminder rings. Choose any alarm tone installed on your phone.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+    
+                            Column {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Speech Speed", style = MaterialTheme.typography.labelLarge)
+                                    Text(String.format("%.2fx", settings.speechSpeed), style = MonoTextStyle, color = MaterialTheme.colorScheme.primary)
+                                }
+                                Slider(
+                                    value = settings.speechSpeed,
+                                    onValueChange = onSetSpeechSpeed,
+                                    valueRange = 0.75f..1.5f
+                                )
+                            }
+    
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Auto-read responses", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = settings.autoReadResponses, onCheckedChange = onSetAutoRead)
+                            }
+    
                             Surface(
                                 shape = MaterialTheme.shapes.medium,
                                 color = ext.surfaceLow,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(provider.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                                        Text(provider.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Default.Smartphone, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Text("Android Default Assistant", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                                     }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(onClick = { onMoveProvider(idx, -1) }, enabled = idx > 0) {
-                                            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move ${provider.label} up")
-                                        }
-                                        IconButton(onClick = { onMoveProvider(idx, 1) }, enabled = idx < providers.lastIndex) {
-                                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move ${provider.label} down")
-                                        }
-                                        Switch(checked = provider.enabled, onCheckedChange = { onToggleProvider(provider.id) })
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    "voice" -> {
-                        Text("Voice Personalities & Cloning", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text(
-                            "Each voice shapes AURORA's personality and reacts dynamically to emojis with expressive pitch, speed & vocal tone.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AuroraVoiceProfiles.builtInVoices
-                                .chunked(2)
-                                .forEach { rowVoices ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        rowVoices.forEach { profile ->
-                                            val selected = settings.selectedVoice.equals(profile.id, ignoreCase = true)
-                                            Surface(
-                                                shape = MaterialTheme.shapes.medium,
-                                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceLow,
-                                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                                border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .minimumInteractiveComponentSize()
-                                                    .clip(MaterialTheme.shapes.medium)
-                                                    .clickable { onSetVoice(profile.id) }
-                                                    .testTag("voice_chip_${profile.id.lowercase(Locale.ROOT)}")
-                                            ) {
-                                                Column(
-                                                    modifier = Modifier.padding(10.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Text(
-                                                            text = profile.displayName,
-                                                            style = MaterialTheme.typography.titleMedium,
-                                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                                            maxLines = 1
-                                                        )
-                                                        Surface(
-                                                            shape = CircleShape,
-                                                            color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else ext.surfaceHigh
-                                                        ) {
-                                                            Text(
-                                                                text = profile.archetype,
-                                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                        }
-                                                    }
-                                                    Text(
-                                                        text = profile.toneTag,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = profile.personalityTagline,
-                                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 2,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                        }
-
-                        // Voice Cloning Studio Card
-                        var cloneNameInput by remember { mutableStateOf("My Voice") }
-                        var micPermissionDeniedNotice by remember { mutableStateOf(false) }
-                        val recordPermissionLauncher = rememberLauncherForActivityResult(
-                            ActivityResultContracts.RequestPermission()
-                        ) { granted ->
-                            micPermissionDeniedNotice = !granted
-                            if (granted) {
-                                onStartVoiceCloneRecording()
-                            }
-                        }
-
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = ext.surfaceLow,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(
-                                1.dp,
-                                if (voiceCloneRecorderState.isRecording) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("voice_cloning_studio_card")
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.RecordVoiceOver,
-                                        contentDescription = "Voice cloning studio",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Voice Cloning Studio", style = MaterialTheme.typography.titleMedium)
-                                        Text(
-                                            "Record your voice once so AURORA can learn your pitch & tone and speak like you.",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = ext.surfaceContainer,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "\"${VoiceCloneEngine.CALIBRATION_PHRASE}\"",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(10.dp)
-                                    )
-                                }
-
-                                OutlinedTextField(
-                                    value = cloneNameInput,
-                                    onValueChange = { cloneNameInput = it },
-                                    label = { Text("Voice Clone Name") },
-                                    singleLine = true,
-                                    enabled = !voiceCloneRecorderState.isRecording && !voiceCloneRecorderState.isProcessing,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                if (voiceCloneRecorderState.isRecording) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = voiceCloneRecorderState.statusMessage,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Text(
-                                                text = String.format(Locale.US, "%.1fs", voiceCloneRecorderState.elapsedSeconds),
-                                                style = MonoTextStyle,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                        LinearProgressIndicator(
-                                            progress = { voiceCloneRecorderState.audioLevel.coerceIn(0f, 1f) },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = voiceCloneRecorderState.errorMessage ?: voiceCloneRecorderState.statusMessage,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (voiceCloneRecorderState.errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                if (micPermissionDeniedNotice) {
-                                    Text(
-                                        text = "Microphone permission is required to record your voice sample.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.error
-                                    )
-                                }
-
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (!voiceCloneRecorderState.isRecording) {
-                                        Button(
-                                            onClick = {
-                                                val granted = ContextCompat.checkSelfPermission(
-                                                    context,
-                                                    Manifest.permission.RECORD_AUDIO
-                                                ) == PackageManager.PERMISSION_GRANTED
-                                                if (granted) {
-                                                    micPermissionDeniedNotice = false
-                                                    onStartVoiceCloneRecording()
-                                                } else {
-                                                    recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                                }
-                                            },
-                                            enabled = !voiceCloneRecorderState.isProcessing,
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("start_voice_clone_button")
-                                        ) {
-                                            Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(if (voiceCloneRecorderState.isProcessing) "Analyzing Voice..." else "Record Voice Sample")
-                                        }
-                                    } else {
-                                        Button(
-                                            onClick = { onStopVoiceCloneRecordingAndSave(cloneNameInput) },
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("save_voice_clone_button")
-                                        ) {
-                                            Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Stop & Save Clone")
-                                        }
-                                        OutlinedButton(
-                                            onClick = onCancelVoiceCloneRecording,
-                                            shape = CircleShape,
-                                            modifier = Modifier.minimumInteractiveComponentSize()
-                                        ) {
-                                            Text("Cancel")
-                                        }
-                                    }
-                                }
-
-                                if (clonedVoices.isNotEmpty()) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                    Text("Saved Cloned Voices", style = MaterialTheme.typography.labelLarge)
-                                    clonedVoices.forEach { clone ->
-                                        val isActive = settings.selectedVoice == clone.preferenceToken
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.surfaceContainer,
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                            ),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable { onSetVoice(clone.preferenceToken) }
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = if (isActive) "${clone.name} · Active" else clone.name,
-                                                        style = MaterialTheme.typography.titleSmall,
-                                                        color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                                    )
-                                                    Text(
-                                                        text = "${clone.estimatedPitchHz.toInt()} Hz · ${String.format(Locale.US, "%.1fs", clone.durationSec)} sample",
-                                                        style = MonoTextStyle.copy(fontSize = 11.sp),
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    IconButton(onClick = { onPreviewClonedVoice(clone) }) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.PlayArrow,
-                                                            contentDescription = "Play recorded sample for ${clone.name}"
-                                                        )
-                                                    }
-                                                    IconButton(onClick = {
-                                                        onSetVoice(clone.preferenceToken)
-                                                        onTestNeuralVoice()
-                                                    }) {
-                                                        Icon(
-                                                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                                            contentDescription = "Speak as ${clone.name}",
-                                                            tint = MaterialTheme.colorScheme.primary
-                                                        )
-                                                    }
-                                                    IconButton(onClick = { onDeleteClonedVoice(clone.id) }) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.DeleteOutline,
-                                                            contentDescription = "Delete cloned voice ${clone.name}",
-                                                            tint = MaterialTheme.colorScheme.error
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Kokoro / Sherpa-ONNX Neural Voice Setup Card
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = ext.surfaceLow,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(
-                                1.dp,
-                                if (kokoroStatus.isInstalled) ext.success.copy(alpha = 0.45f)
-                                else MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("kokoro_voice_setup_card")
-                        ) {
-                            val formatMb: (Long) -> String = { bytes ->
-                                String.format(Locale.US, "%.0f MB", bytes / (1024.0 * 1024.0))
-                            }
-                            val statusLabel = when (kokoroStatus.phase) {
-                                KokoroInstallPhase.INSTALLED -> "Installed"
-                                KokoroInstallPhase.DOWNLOADING_ARCHIVE -> "Downloading"
-                                KokoroInstallPhase.EXTRACTING_MODEL -> "Extracting"
-                                KokoroInstallPhase.DOWNLOADING_LEXICON -> "Lexicon"
-                                KokoroInstallPhase.ERROR -> "Error"
-                                KokoroInstallPhase.NOT_INSTALLED -> "Not Installed"
-                            }
-                            val badgeColor = when (kokoroStatus.phase) {
-                                KokoroInstallPhase.INSTALLED -> ext.success
-                                KokoroInstallPhase.ERROR -> MaterialTheme.colorScheme.error
-                                KokoroInstallPhase.DOWNLOADING_ARCHIVE,
-                                KokoroInstallPhase.EXTRACTING_MODEL,
-                                KokoroInstallPhase.DOWNLOADING_LEXICON -> MaterialTheme.colorScheme.primary
-                                KokoroInstallPhase.NOT_INSTALLED -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.weight(1f)
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.GraphicEq,
-                                            contentDescription = "Kokoro neural voice",
-                                            tint = badgeColor
-                                        )
-                                        Text(
-                                            text = "Neural Voice (Kokoro · Sherpa-ONNX)",
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
-                                    }
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = badgeColor.copy(alpha = 0.14f),
-                                        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.35f))
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = when {
-                                                    kokoroStatus.isInstalled -> Icons.Default.CheckCircle
-                                                    kokoroStatus.phase == KokoroInstallPhase.ERROR -> Icons.Default.ErrorOutline
-                                                    else -> Icons.Default.CloudDownload
-                                                },
-                                                contentDescription = null,
-                                                tint = badgeColor,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Text(
-                                                text = statusLabel,
-                                                style = MonoTextStyle,
-                                                color = badgeColor
-                                            )
+                                        Button(onClick = onLaunchOverlayTest, shape = CircleShape) {
+                                            Text("Launch System Overlay", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        OutlinedButton(onClick = onOpenOverlayAccessibility, shape = CircleShape) {
+                                            Text("Open Overlay Accessibility", style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
-                                }
-
-                                Text(
-                                    text = kokoroStatus.statusMessage,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-
-                                Text(
-                                    text = buildString {
-                                        append("Download: ~${formatMb(kokoroStatus.estimatedDownloadBytes)}")
-                                        append(" · Required free space: ~${formatMb(kokoroStatus.requiredFreeBytes)}")
-                                        if (kokoroStatus.availableFreeBytes > 0L) {
-                                            append(" · Available: ${formatMb(kokoroStatus.availableFreeBytes)}")
-                                        }
-                                        if (kokoroStatus.isInstalled && kokoroStatus.installedSizeBytes > 0L) {
-                                            append(" · On disk: ${formatMb(kokoroStatus.installedSizeBytes)}")
-                                        }
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                if (kokoroStatus.isBusy) {
-                                    val safeProgress = if (kokoroStatus.progress.isFinite()) {
-                                        kokoroStatus.progress.coerceIn(0f, 1f)
-                                    } else {
-                                        0f
+                                    OutlinedButton(onClick = onOpenAssistantSystemSettings, shape = CircleShape) {
+                                        Text("Set as Default Assistant", style = MaterialTheme.typography.labelSmall)
                                     }
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        LinearProgressIndicator(
-                                            progress = { safeProgress },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("kokoro_progress_bar")
-                                        )
-                                        val pct = (safeProgress * 100f).toInt().coerceIn(0, 100)
-                                        val detail = if (kokoroStatus.phase == KokoroInstallPhase.DOWNLOADING_ARCHIVE) {
-                                            "$pct% · ${formatMb(kokoroStatus.downloadedBytes)} / ${formatMb(kokoroStatus.totalBytes)}"
-                                        } else {
-                                            "$pct% · Finalizing offline voice files..."
-                                        }
-                                        Text(
-                                            text = detail,
-                                            style = MonoTextStyle,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-
-                                kokoroStatus.errorMessage?.let { err ->
                                     Text(
-                                        text = err,
+                                        "Choose AURORA in Android's voice-assistant settings. If your phone supports a system wake phrase for third-party assistants, enable it there. AURORA does not keep the microphone secretly active or install a custom hotword model.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                }
-
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (!kokoroStatus.isInstalled) {
-                                        Button(
-                                            onClick = onDownloadKokoroVoice,
-                                            enabled = !kokoroStatus.isBusy,
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("kokoro_download_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.CloudDownload,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = when {
-                                                    kokoroStatus.isBusy -> "Setting up Neural Voice..."
-                                                    kokoroStatus.downloadedBytes > 0L -> "Resume Download"
-                                                    kokoroStatus.phase == KokoroInstallPhase.ERROR -> "Retry Download (~330 MB)"
-                                                    else -> "Download Neural Voice (~330 MB)"
-                                                },
-                                                style = MaterialTheme.typography.labelLarge
-                                            )
-                                        }
-                                        OutlinedButton(
-                                            onClick = onTestNeuralVoice,
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("kokoro_test_fallback_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Test Device Voice", style = MaterialTheme.typography.labelLarge)
-                                        }
-                                    } else {
-                                        Button(
-                                            onClick = onTestNeuralVoice,
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("kokoro_test_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Test Voice", style = MaterialTheme.typography.labelLarge)
-                                        }
-                                        OutlinedButton(
-                                            onClick = onRemoveKokoroVoice,
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("kokoro_remove_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.DeleteOutline,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Remove Model", style = MaterialTheme.typography.labelLarge)
-                                        }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Screen Context", style = MaterialTheme.typography.bodyMedium)
+                                        Checkbox(checked = settings.screenContextEnabled, onCheckedChange = onSetScreenContext)
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Wake Haptics", style = MaterialTheme.typography.bodyMedium)
+                                        Checkbox(checked = settings.wakeHapticsEnabled, onCheckedChange = onSetWakeHaptics)
                                     }
                                 }
-
-                                Text(
-                                    text = "Kokoro runs offline for chat responses, Ambient Voice, and scheduled reminder calls. Android TextToSpeech is used strictly as a fallback when neural voice is unavailable.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Reminder ringtone", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                selectedToneName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+    
+                        "data" -> {
+                            Text("Data, Memory & Privacy", style = MaterialTheme.typography.headlineMedium)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Saved Workspace Memories", style = MaterialTheme.typography.labelLarge)
+                                    Text("Allow AURORA to recall preferences across threads.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Switch(checked = settings.savedMemoriesEnabled, onCheckedChange = onSetSavedMemories)
+                            }
+    
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OutlinedButton(onClick = {
-                                    val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                                        putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                                        putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose AURORA reminder ringtone")
-                                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                                        putExtra(
-                                            RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
-                                            selectedReminderTone?.let(Uri::parse)
-                                                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                                        )
-                                    }
-                                    ringtonePicker.launch(intent)
-                                }) { Text("Choose ringtone") }
-                                TextButton(onClick = {
-                                    selectedReminderTone = null
-                                    ringtonePrefs.edit().remove("ringtone_uri").apply()
-                                }) { Text("Reset") }
-                            }
-                            Text(
-                                "Used when an AURORA reminder rings. Choose any alarm tone installed on your phone.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Column {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Speech Speed", style = MaterialTheme.typography.labelLarge)
-                                Text(String.format("%.2fx", settings.speechSpeed), style = MonoTextStyle, color = MaterialTheme.colorScheme.primary)
-                            }
-                            Slider(
-                                value = settings.speechSpeed,
-                                onValueChange = onSetSpeechSpeed,
-                                valueRange = 0.75f..1.5f
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Auto-read responses", style = MaterialTheme.typography.bodyMedium)
-                            Switch(checked = settings.autoReadResponses, onCheckedChange = onSetAutoRead)
-                        }
-
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = ext.surfaceLow,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Default.Smartphone, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Text("Android Default Assistant", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                                }
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                OutlinedButton(
+                                    onClick = {
+                                        val array = JSONArray()
+                                        conversations.forEach { convo ->
+                                            array.put(
+                                                JSONObject()
+                                                    .put("id", convo.id)
+                                                    .put("title", convo.title)
+                                            )
+                                        }
+                                        clipboard.setText(AnnotatedString(array.toString(2)))
+                                        exportNotice = "Exported JSON to clipboard"
+                                    },
+                                    shape = CircleShape
                                 ) {
-                                    Button(onClick = onLaunchOverlayTest, shape = CircleShape) {
-                                        Text("Launch System Overlay", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    OutlinedButton(onClick = onOpenOverlayAccessibility, shape = CircleShape) {
-                                        Text("Open Overlay Accessibility", style = MaterialTheme.typography.labelSmall)
-                                    }
+                                    Text("Export JSON", style = MaterialTheme.typography.labelSmall)
                                 }
-                                OutlinedButton(onClick = onOpenAssistantSystemSettings, shape = CircleShape) {
-                                    Text("Set as Default Assistant", style = MaterialTheme.typography.labelSmall)
-                                }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Screen Context", style = MaterialTheme.typography.bodyMedium)
-                                    Checkbox(checked = settings.screenContextEnabled, onCheckedChange = onSetScreenContext)
-                                }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Wake Haptics", style = MaterialTheme.typography.bodyMedium)
-                                    Checkbox(checked = settings.wakeHapticsEnabled, onCheckedChange = onSetWakeHaptics)
+                                OutlinedButton(
+                                    onClick = {
+                                        val md = conversations.joinToString("\n") { "- **${it.title}** (${it.groupLabel})" }
+                                        clipboard.setText(AnnotatedString(md))
+                                        exportNotice = "Exported Markdown to clipboard"
+                                    },
+                                    shape = CircleShape
+                                ) {
+                                    Text("Export Markdown", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                        }
-                    }
-
-                    "data" -> {
-                        Text("Data, Memory & Privacy", style = MaterialTheme.typography.headlineMedium)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Saved Workspace Memories", style = MaterialTheme.typography.labelLarge)
-                                Text("Allow AURORA to recall preferences across threads.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (exportNotice.isNotEmpty()) {
+                                Text(exportNotice, style = MaterialTheme.typography.labelSmall, color = ext.success)
                             }
-                            Switch(checked = settings.savedMemoriesEnabled, onCheckedChange = onSetSavedMemories)
-                        }
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    val array = JSONArray()
-                                    conversations.forEach { convo ->
-                                        array.put(
-                                            JSONObject()
-                                                .put("id", convo.id)
-                                                .put("title", convo.title)
-                                        )
-                                    }
-                                    clipboard.setText(AnnotatedString(array.toString(2)))
-                                    exportNotice = "Exported JSON to clipboard"
-                                },
-                                shape = CircleShape
-                            ) {
-                                Text("Export JSON", style = MaterialTheme.typography.labelSmall)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    val md = conversations.joinToString("\n") { "- **${it.title}** (${it.groupLabel})" }
-                                    clipboard.setText(AnnotatedString(md))
-                                    exportNotice = "Exported Markdown to clipboard"
-                                },
-                                shape = CircleShape
-                            ) {
-                                Text("Export Markdown", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                        if (exportNotice.isNotEmpty()) {
-                            Text(exportNotice, style = MaterialTheme.typography.labelSmall, color = ext.success)
-                        }
-
-                        Button(
-                            onClick = onClearHistory,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        ) {
-                            Text("Clear conversation history")
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isGuest) "Guest Mode" else "Google Account",
-                                    style = MaterialTheme.typography.labelLarge
+    
+                            Button(
+                                onClick = onClearHistory,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
                                 )
-                                Text(
-                                    text = if (isGuest) "Local session only · Sign in to sync" else userEmail.ifBlank { "Signed in via Google" },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            ) {
+                                Text("Clear conversation history")
                             }
-                            if (isGuest) {
-                                Button(onClick = onGuestSignIn, shape = CircleShape) {
-                                    Text("Sign in with Google", style = MaterialTheme.typography.labelSmall)
+    
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isGuest) "Guest Mode" else "Google Account",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                    Text(
+                                        text = if (isGuest) "Local session only · Sign in to sync" else userEmail.ifBlank { "Signed in via Google" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                            } else {
-                                OutlinedButton(onClick = onSignOut, shape = CircleShape) {
-                                    Text("Sign out", style = MaterialTheme.typography.labelSmall)
+                                if (isGuest) {
+                                    Button(onClick = onGuestSignIn, shape = CircleShape) {
+                                        Text("Sign in with Google", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                } else {
+                                    OutlinedButton(onClick = onSignOut, shape = CircleShape) {
+                                        Text("Sign out", style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
             }
         }
     }

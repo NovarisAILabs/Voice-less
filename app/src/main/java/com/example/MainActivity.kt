@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -61,6 +62,7 @@ import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.signOut
 import com.example.ui.components.AuroraCallReminderStage
 import com.example.ui.components.AuroraSidebarContent
+import com.example.ui.components.AuroraMobileBottomDock
 import com.example.ui.components.AuroraTopHeader
 import com.example.ui.components.WorkspaceMemoryDialog
 import com.example.ui.overlay.AuroraEdgeGlowFrame
@@ -68,6 +70,7 @@ import com.example.ui.screens.ChatWorkspaceScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.PluginsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.ThemeStudioScreen
 import com.example.ui.screens.UniversalWorkspaceScreen
 import com.example.ui.theme.AuroraTheme
 import com.google.firebase.Firebase
@@ -265,6 +268,13 @@ fun AuroraApp(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val latestUserPromptForWorkground = uiState.messages.lastOrNull { it.isUser }?.text.orEmpty()
+    val userMessageCountForWorkground = uiState.messages.count { it.isUser }
+    LaunchedEffect(latestUserPromptForWorkground, userMessageCountForWorkground) {
+        if (AuroraWorkgroundIntent.matches(latestUserPromptForWorkground)) {
+            viewModel.switchView(WorkspaceView.UNIVERSAL)
+        }
+    }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val telemetry by viewModel.deviceTelemetry.collectAsStateWithLifecycle()
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
@@ -381,11 +391,15 @@ fun AuroraApp(
                         onOpenAccessibility = {
                             launchAuroraSystemOverlay(context, openAccessibilityMenu = true)
                         },
+                        onOpenBrowser = {
+                            viewModel.sendPrompt("Open web workground")
+                        },
                         onToggleCanvas = viewModel::toggleDrawer,
                         onToggleTheme = viewModel::toggleLightDarkTheme
                     )
 
                     Box(modifier = Modifier.weight(1f)) {
+                        Box(modifier = Modifier.fillMaxSize()) {
                         val hasWorkspaceRun = uiState.messages.any { it.isUser } &&
                             uiState.messages.any { !it.isUser }
                         if (uiState.activeView != WorkspaceView.UNIVERSAL && hasWorkspaceRun) {
@@ -405,7 +419,36 @@ fun AuroraApp(
                                     liveResponse = latestAssistant?.text.orEmpty(),
                                     thinkingLabel = latestAssistant?.thinkingLabel.orEmpty(),
                                     isWorking = uiState.isStreaming,
-                                    onBackToChat = { viewModel.switchView(WorkspaceView.CHAT) }
+                                    onBackToChat = { viewModel.switchView(WorkspaceView.CHAT) },
+                                    block = latestAssistant?.block,
+                                    telemetry = telemetry,
+                                    onOpenArtifact = viewModel::openCanvasArtifact,
+                                    onFollowUpPrompt = { prompt -> viewModel.sendPrompt(prompt) },
+                                    onSpeakText = { text ->
+                                        viewModel.voiceEngine.speak(
+                                            text = text,
+                                            speed = settings.speechSpeed,
+                                            autoRead = true,
+                                            voiceName = settings.selectedVoice
+                                        )
+                                    },
+                                    onExecuteDeviceAction = { cmd, param ->
+                                        viewModel.executeDeviceCommand(cmd, param, speakResult = true)
+                                    },
+                                    onRefreshLiveCards = {
+                                        latestAssistant?.id?.let(viewModel::refreshChatLiveCards)
+                                    },
+                                    routeInfo = latestAssistant?.routeInfo,
+                                    sources = latestAssistant?.sources.orEmpty(),
+                                    followups = latestAssistant?.followups.orEmpty(),
+                                    onOpenSource = { url ->
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    }
                                 )
                             }
                             WorkspaceView.CHAT -> {
@@ -521,11 +564,15 @@ fun AuroraApp(
                                 )
                             }
 
+                            WorkspaceView.THEMES -> {
+                                ThemeStudioScreen(themeMode = settings.themeMode, selectedPreset = settings.themePreset, onSetThemeMode = viewModel::setThemeMode, onSetThemePreset = viewModel::setThemePreset)
+                            }
+
                             WorkspaceView.SETTINGS -> {
                                 SettingsScreen(
                                     settings = settings,
                                     telemetry = telemetry,
-                                    activeTab = uiState.activeSettingsTab,
+                                    activeTab = if (isWideScreen && uiState.activeSettingsTab == "overview") "router" else uiState.activeSettingsTab,
                                     providers = uiState.providerOrder,
                                     conversations = conversations,
                                     onSelectTab = viewModel::selectSettingsTab,
@@ -578,9 +625,18 @@ fun AuroraApp(
                                     onStopVoiceCloneRecordingAndSave = { name -> viewModel.stopVoiceCloneRecordingAndSave(name) },
                                     onCancelVoiceCloneRecording = viewModel::cancelVoiceCloneRecording,
                                     onDeleteClonedVoice = viewModel::deleteClonedVoice,
-                                    onPreviewClonedVoice = viewModel::previewClonedVoiceSample
+                                    onPreviewClonedVoice = viewModel::previewClonedVoiceSample,
+                                    onOpenThemeStudio = { viewModel.switchView(WorkspaceView.THEMES) }
                                 )
                             }
+                        }
+                        }
+                        if (!isWideScreen && uiState.activeView != WorkspaceView.UNIVERSAL) {
+                            AuroraMobileBottomDock(
+                                activeView = uiState.activeView,
+                                onSelectView = viewModel::switchView,
+                                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 10.dp)
+                            )
                         }
                     }
                 }

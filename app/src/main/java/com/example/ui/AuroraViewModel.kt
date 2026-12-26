@@ -143,7 +143,7 @@ data class MainUiState(
     val activeExploreCategory: String = "All",
     val pluginsSearchQuery: String = "",
     val activePluginCategory: String = "All",
-    val activeSettingsTab: String = "general",
+    val activeSettingsTab: String = "overview",
     val providerOrder: List<AiProviderSpec> = emptyList(),
     val syncErrorMessage: String? = null,
     val overlay: OverlayUiState = OverlayUiState()
@@ -940,10 +940,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                         "plugins" -> switchView(WorkspaceView.PLUGINS)
                         "settings" -> switchView(WorkspaceView.SETTINGS)
                         "memory" -> setMemoryDialogVisible(true)
-                        "themes" -> {
-                            selectSettingsTab("themes")
-                            switchView(WorkspaceView.SETTINGS)
-                        }
+                        "themes" -> switchView(WorkspaceView.THEMES)
                         "intelligence" -> {
                             selectSettingsTab("router")
                             switchView(WorkspaceView.SETTINGS)
@@ -1901,11 +1898,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
             "open_plugins" -> { switchView(WorkspaceView.PLUGINS); "Opened Plugins." }
             "open_settings" -> { switchView(WorkspaceView.SETTINGS); "Opened Settings." }
             "open_memory" -> { setMemoryDialogVisible(true); "Opened Memory Library." }
-            "open_themes" -> {
-                selectSettingsTab("themes")
-                switchView(WorkspaceView.SETTINGS)
-                "Opened Theme settings."
-            }
+            "open_themes" -> { switchView(WorkspaceView.THEMES); "Opened Theme Studio." }
             "open_intelligence" -> {
                 selectSettingsTab("router")
                 switchView(WorkspaceView.SETTINGS)
