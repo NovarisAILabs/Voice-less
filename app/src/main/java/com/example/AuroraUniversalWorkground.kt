@@ -573,8 +573,8 @@ internal fun AuroraUniversalWorkgroundPreview(
             text = {
                 Text(buildString {
                     append(download.fileName)
-                    if (download.sizeBytes > 0L) append("\\nApprox. ${download.sizeBytes / 1024} KB")
-                    append("\\n\\nIt will be saved to Downloads. The download starts only after you confirm, and is restricted to Wi-Fi to avoid using mobile data. AURORA will not open the file automatically.")
+                    if (download.sizeBytes > 0L) append("\nApprox. ${download.sizeBytes / 1024} KB")
+                    append("\n\nIt will be saved to Downloads. The download starts only after you confirm, and is restricted to Wi-Fi to avoid using mobile data. AURORA will not open the file automatically.")
                 })
             },
             confirmButton = {
