@@ -644,15 +644,19 @@ internal fun AuroraUniversalWorkgroundPreview(
                         runCatching {
                             val request = DownloadManager.Request(Uri.parse(approved.url))
                                 .setTitle(approved.fileName)
-                            CookieManager.getInstance().getCookie(approved.url)?.takeIf { it.isNotBlank() }?.let {
-                                request.addRequestHeader("Cookie", it)
-                            }
-                            request.addRequestHeader("User-Agent", webView?.settings?.userAgentString.orEmpty())
                                 .setDescription("AURORA website download (Wi-Fi only)")
                                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                                 .setAllowedOverMetered(false)
                                 .setAllowedOverRoaming(false)
-                                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, approved.fileName)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, approved.fileName)
+                            } else {
+                                request.setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, approved.fileName)
+                            }
+                            CookieManager.getInstance().getCookie(approved.url)?.takeIf { it.isNotBlank() }?.let {
+                                request.addRequestHeader("Cookie", it)
+                            }
+                            request.addRequestHeader("User-Agent", webView?.settings?.userAgentString.orEmpty())
                             if (approved.mimeType.isNotBlank()) request.setMimeType(approved.mimeType)
                             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                             manager.enqueue(request)
@@ -669,15 +673,19 @@ internal fun AuroraUniversalWorkgroundPreview(
                         runCatching {
                             val request = DownloadManager.Request(Uri.parse(approved.url))
                                 .setTitle(approved.fileName)
-                            CookieManager.getInstance().getCookie(approved.url)?.takeIf { it.isNotBlank() }?.let {
-                                request.addRequestHeader("Cookie", it)
-                            }
-                            request.addRequestHeader("User-Agent", webView?.settings?.userAgentString.orEmpty())
                                 .setDescription("AURORA website download (any network)")
                                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                                 .setAllowedOverMetered(true)
                                 .setAllowedOverRoaming(false)
-                                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, approved.fileName)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, approved.fileName)
+                            } else {
+                                request.setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, approved.fileName)
+                            }
+                            CookieManager.getInstance().getCookie(approved.url)?.takeIf { it.isNotBlank() }?.let {
+                                request.addRequestHeader("Cookie", it)
+                            }
+                            request.addRequestHeader("User-Agent", webView?.settings?.userAgentString.orEmpty())
                             if (approved.mimeType.isNotBlank()) request.setMimeType(approved.mimeType)
                             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                             manager.enqueue(request)
