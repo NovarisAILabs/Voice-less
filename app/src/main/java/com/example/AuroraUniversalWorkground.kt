@@ -572,31 +572,54 @@ internal fun AuroraUniversalWorkgroundPreview(
                 Text(buildString {
                     append(download.fileName)
                     if (download.sizeBytes > 0L) append("\nApprox. ${download.sizeBytes / 1024} KB")
-                    append("\n\nIt will be saved to Downloads. The download starts only after you confirm, and is restricted to Wi-Fi to avoid using mobile data. AURORA will not open the file automatically.")
+                    append("\n\nChoose whether this download may use mobile data. It will not start until you select a download option. AURORA will not open the file automatically.")
                 })
             },
             confirmButton = {
-                Button(onClick = {
-                    val approved = download
-                    pendingDownload = null
-                    runCatching {
-                        val request = DownloadManager.Request(Uri.parse(approved.url))
-                            .setTitle(approved.fileName)
-                            .setDescription("AURORA website download")
-                            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                            .setAllowedOverMetered(false)
-                            .setAllowedOverRoaming(false)
-                            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, approved.fileName)
-                        if (approved.mimeType.isNotBlank()) request.setMimeType(approved.mimeType)
-                        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                        manager.enqueue(request)
-                    }.onSuccess {
-                        status = "Download queued. Check your Downloads notification."
-                        Toast.makeText(context, "Download queued (Wi-Fi only)", Toast.LENGTH_SHORT).show()
-                    }.onFailure {
-                        status = "Could not start the download. Please try again from the website."
-                    }
-                }) { Text("Download on Wi-Fi") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        val approved = download
+                        pendingDownload = null
+                        runCatching {
+                            val request = DownloadManager.Request(Uri.parse(approved.url))
+                                .setTitle(approved.fileName)
+                                .setDescription("AURORA website download (Wi-Fi only)")
+                                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                .setAllowedOverMetered(false)
+                                .setAllowedOverRoaming(false)
+                                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, approved.fileName)
+                            if (approved.mimeType.isNotBlank()) request.setMimeType(approved.mimeType)
+                            val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                            manager.enqueue(request)
+                        }.onSuccess {
+                            status = "Download queued on Wi-Fi only. Check your Downloads notification."
+                            Toast.makeText(context, "Download queued (Wi-Fi only)", Toast.LENGTH_SHORT).show()
+                        }.onFailure {
+                            status = "Could not start the download. Please try again from the website."
+                        }
+                    }) { Text("Wi-Fi only") }
+                    Button(onClick = {
+                        val approved = download
+                        pendingDownload = null
+                        runCatching {
+                            val request = DownloadManager.Request(Uri.parse(approved.url))
+                                .setTitle(approved.fileName)
+                                .setDescription("AURORA website download (any network)")
+                                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                .setAllowedOverMetered(true)
+                                .setAllowedOverRoaming(false)
+                                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, approved.fileName)
+                            if (approved.mimeType.isNotBlank()) request.setMimeType(approved.mimeType)
+                            val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                            manager.enqueue(request)
+                        }.onSuccess {
+                            status = "Download queued. Your network provider may charge for mobile data."
+                            Toast.makeText(context, "Download queued (any network)", Toast.LENGTH_SHORT).show()
+                        }.onFailure {
+                            status = "Could not start the download. Please try again from the website."
+                        }
+                    }) { Text("Any network") }
+                }
             },
             dismissButton = { TextButton(onClick = { pendingDownload = null }) { Text("Cancel") } }
         )
