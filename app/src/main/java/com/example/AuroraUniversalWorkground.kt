@@ -21,6 +21,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -201,6 +202,7 @@ internal fun AuroraUniversalWorkgroundPreview(
     var researchFindings by remember { mutableStateOf<List<AuroraResearchFinding>>(emptyList()) }
     var pendingFileChooser by remember { mutableStateOf<android.webkit.ValueCallback<Array<Uri>>?>(null) }
     var pendingDownload by remember { mutableStateOf<AuroraPendingDownload?>(null) }
+    var showResearchSources by remember { mutableStateOf(false) }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selectedUris ->
         pendingFileChooser?.onReceiveValue(selectedUris.takeIf { it.isNotEmpty() }?.toTypedArray())
         pendingFileChooser = null
@@ -516,25 +518,70 @@ internal fun AuroraUniversalWorkgroundPreview(
                 tonalElevation = 6.dp,
                 shadowElevation = 4.dp
             ) {
-                Row(
+                Column(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (working) CircularProgressIndicator(
-                        modifier = Modifier.height(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                    Text(
-                        text = status,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 2,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedButton(
-                        onClick = { planNextActions() },
-                        enabled = !working && aiPageAccessAllowed
-                    ) { Text("Ask AURORA") }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (working) CircularProgressIndicator(
+                            modifier = Modifier.height(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (researchFindings.isNotEmpty()) {
+                            TextButton(onClick = { showResearchSources = !showResearchSources }) {
+                                Text(if (showResearchSources) "Hide sources" else "Sources ${researchFindings.size}")
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { planNextActions() },
+                            enabled = !working && aiPageAccessAllowed
+                        ) { Text("Ask AURORA") }
+                    }
+                    if (showResearchSources && researchFindings.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Independent research", style = MaterialTheme.typography.labelLarge)
+                            researchFindings.take(5).forEach { finding ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            showResearchSources = false
+                                            webView?.loadUrl(finding.url)
+                                        }
+                                        .padding(vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        finding.title.ifBlank { finding.url },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1
+                                    )
+                                    if (finding.snippet.isNotBlank()) {
+                                        Text(
+                                            finding.snippet,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2
+                                        )
+                                    }
+                                    Text(
+                                        Uri.parse(finding.url).host.orEmpty(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
