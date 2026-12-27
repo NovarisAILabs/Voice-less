@@ -12,6 +12,7 @@ import android.os.Build
 import android.webkit.SslErrorHandler
 import android.net.http.SslError
 import android.webkit.WebChromeClient
+import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -550,34 +551,47 @@ internal fun AuroraUniversalWorkgroundPreview(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Independent research", style = MaterialTheme.typography.labelLarge)
                             researchFindings.take(5).forEach { finding ->
-                                Column(
+                                Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
                                             showResearchSources = false
                                             webView?.loadUrl(finding.url)
-                                        }
-                                        .padding(vertical = 3.dp)
+                                        },
+                                    shape = MaterialTheme.shapes.large,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    tonalElevation = 1.dp
                                 ) {
-                                    Text(
-                                        finding.title.ifBlank { finding.url },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1
-                                    )
-                                    if (finding.snippet.isNotBlank()) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
                                         Text(
-                                            finding.snippet,
-                                            style = MaterialTheme.typography.bodySmall,
+                                            "RESEARCH SOURCE",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.tertiary
+                                        )
+                                        Text(
+                                            finding.title.ifBlank { finding.url },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.primary,
                                             maxLines = 2
                                         )
+                                        if (finding.snippet.isNotBlank()) {
+                                            Text(
+                                                finding.snippet,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 3
+                                            )
+                                        }
+                                        Text(
+                                            Uri.parse(finding.url).host.orEmpty(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
                                     }
-                                    Text(
-                                        Uri.parse(finding.url).host.orEmpty(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
                                 }
                             }
                         }
@@ -630,11 +644,15 @@ internal fun AuroraUniversalWorkgroundPreview(
                         runCatching {
                             val request = DownloadManager.Request(Uri.parse(approved.url))
                                 .setTitle(approved.fileName)
+                            CookieManager.getInstance().getCookie(approved.url)?.takeIf { it.isNotBlank() }?.let {
+                                request.addRequestHeader("Cookie", it)
+                            }
+                            request.addRequestHeader("User-Agent", webView?.settings?.userAgentString.orEmpty())
                                 .setDescription("AURORA website download (Wi-Fi only)")
                                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                                 .setAllowedOverMetered(false)
                                 .setAllowedOverRoaming(false)
-                                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, approved.fileName)
+                                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, approved.fileName)
                             if (approved.mimeType.isNotBlank()) request.setMimeType(approved.mimeType)
                             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                             manager.enqueue(request)
@@ -651,11 +669,15 @@ internal fun AuroraUniversalWorkgroundPreview(
                         runCatching {
                             val request = DownloadManager.Request(Uri.parse(approved.url))
                                 .setTitle(approved.fileName)
+                            CookieManager.getInstance().getCookie(approved.url)?.takeIf { it.isNotBlank() }?.let {
+                                request.addRequestHeader("Cookie", it)
+                            }
+                            request.addRequestHeader("User-Agent", webView?.settings?.userAgentString.orEmpty())
                                 .setDescription("AURORA website download (any network)")
                                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                                 .setAllowedOverMetered(true)
                                 .setAllowedOverRoaming(false)
-                                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, approved.fileName)
+                                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, approved.fileName)
                             if (approved.mimeType.isNotBlank()) request.setMimeType(approved.mimeType)
                             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                             manager.enqueue(request)
