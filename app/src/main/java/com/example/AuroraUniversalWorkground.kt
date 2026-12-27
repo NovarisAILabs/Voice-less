@@ -435,9 +435,7 @@ internal fun AuroraUniversalWorkgroundPreview(
                         val parsed = runCatching { Uri.parse(url) }.getOrNull()
                         val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
                             .replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
-                        val extension = fileName.substringAfterLast('.', "").lowercase()
-                        val allowedExtensions = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "txt", "png", "jpg", "jpeg", "webp", "mp4")
-                        if (parsed?.scheme.equals("https", true) && extension in allowedExtensions && fileName.isNotBlank()) {
+                        if (parsed?.scheme.equals("https", true) && AuroraDownloadPolicy.allows(url, fileName)) {
                             pendingDownload = AuroraPendingDownload(url, fileName, mimeType.orEmpty(), contentLength)
                         } else {
                             status = "Download blocked: only supported HTTPS documents and common media files can be saved."
