@@ -1,9 +1,11 @@
 package com.example
 
 import android.annotation.SuppressLint
+import android.app.DownloadManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Environment
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -14,6 +16,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.URLUtil
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -115,6 +119,7 @@ internal object AuroraWorkgroundIntent {
 }
 
 private data class AuroraResearchFinding(val title: String, val url: String, val snippet: String)
+private data class AuroraPendingDownload(val url: String, val fileName: String, val mimeType: String, val sizeBytes: Long)
 
 /**
  * Independent research lane. It gathers public search snippets separately from the
@@ -195,6 +200,7 @@ internal fun AuroraUniversalWorkgroundPreview(
     var pendingAction by remember { mutableStateOf<JSONObject?>(null) }
     var researchFindings by remember { mutableStateOf<List<AuroraResearchFinding>>(emptyList()) }
     var pendingFileChooser by remember { mutableStateOf<android.webkit.ValueCallback<Array<Uri>>?>(null) }
+    var pendingDownload by remember { mutableStateOf<AuroraPendingDownload?>(null) }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selectedUris ->
         pendingFileChooser?.onReceiveValue(selectedUris.takeIf { it.isNotEmpty() }?.toTypedArray())
         pendingFileChooser = null
@@ -425,6 +431,18 @@ internal fun AuroraUniversalWorkgroundPreview(
                     settings.setSupportMultipleWindows(false)
                     settings.mediaPlaybackRequiresUserGesture = true
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.safeBrowsingEnabled = true
+                    setDownloadListener { url, _, contentDisposition, mimeType, contentLength ->
+                        val parsed = runCatching { Uri.parse(url) }.getOrNull()
+                        val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                            .replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
+                        val extension = fileName.substringAfterLast('.', "").lowercase()
+                        val allowedExtensions = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "txt", "png", "jpg", "jpeg", "webp", "mp4")
+                        if (parsed?.scheme.equals("https", true) && extension in allowedExtensions && fileName.isNotBlank()) {
+                            pendingDownload = AuroraPendingDownload(url, fileName, mimeType.orEmpty(), contentLength)
+                        } else {
+                            status = "Download blocked: only supported HTTPS documents and common media files can be saved."
+                        }
+                    }
                     webChromeClient = object : WebChromeClient() {
                         override fun onShowFileChooser(
                             webView: WebView?,
@@ -545,6 +563,44 @@ internal fun AuroraUniversalWorkgroundPreview(
             dismissButton = {
                 TextButton(onClick = { consentDecided = true; aiPageAccessAllowed = false; status = "Preview only. Page access was not granted." }) { Text("Preview only") }
             }
+        )
+    }
+
+    pendingDownload?.let { download ->
+        AlertDialog(
+            onDismissRequest = { pendingDownload = null },
+            title = { Text("Download this file?") },
+            text = {
+                Text(buildString {
+                    append(download.fileName)
+                    if (download.sizeBytes > 0L) append("\\nApprox. ${download.sizeBytes / 1024} KB")
+                    append("\\n\\nIt will be saved to Downloads. The download starts only after you confirm, and is restricted to Wi-Fi to avoid using mobile data. AURORA will not open the file automatically.")
+                })
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val approved = download
+                    pendingDownload = null
+                    runCatching {
+                        val request = DownloadManager.Request(Uri.parse(approved.url))
+                            .setTitle(approved.fileName)
+                            .setDescription("AURORA website download")
+                            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                            .setAllowedOverMetered(false)
+                            .setAllowedOverRoaming(false)
+                            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, approved.fileName)
+                        if (approved.mimeType.isNotBlank()) request.setMimeType(approved.mimeType)
+                        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                        manager.enqueue(request)
+                    }.onSuccess {
+                        status = "Download queued. Check your Downloads notification."
+                        Toast.makeText(context, "Download queued (Wi-Fi only)", Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        status = "Could not start the download. Please try again from the website."
+                    }
+                }) { Text("Download on Wi-Fi") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDownload = null }) { Text("Cancel") } }
         )
     }
 
