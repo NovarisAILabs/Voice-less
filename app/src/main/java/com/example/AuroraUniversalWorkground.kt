@@ -74,6 +74,24 @@ internal object AuroraWorkgroundIntent {
         return explicitUrl || bareDomain || taskTerms.any(value::contains)
     }
 
+    /** Keep direct website execution separate from optional independent research. */
+    fun requiresIndependentResearch(prompt: String): Boolean {
+        val value = prompt.trim().lowercase()
+        if (value.isBlank()) return false
+        val directExecution = listOf(
+            "fill the form", "fill out", "fill in this form", "complete the form",
+            "complete this form", "register on", "sign up on", "apply on",
+            "submit the form", "upload this file"
+        ).any(value::contains)
+        val explicitResearch = listOf(
+            "research", "search", "look up", "find images", "find pictures",
+            "pictures of", "images of", "photos of", "find videos", "videos of",
+            "watch online", "compare", "sources", "documentation", "open source",
+            "alternatives", "reviews", "collect information", "learn about"
+        ).any(value::contains)
+        return explicitResearch && (!directExecution || explicitResearch)
+    }
+
     fun startUrl(prompt: String): String {
         val explicit = Regex("""https?://[^\s<>()]+""", RegexOption.IGNORE_CASE)
             .find(prompt)?.value?.trimEnd('.', ',', ')', ']')
@@ -311,7 +329,7 @@ internal fun AuroraUniversalWorkgroundPreview(
             }
             scope.launch {
                 try {
-                    val researchRequested = listOf("search", "research", "look up", "find", "discover", "compare", "images", "pictures", "photos", "videos", "watch", "sources", "documentation", "open source", "alternatives", "reviews").any { taskPrompt.contains(it, ignoreCase = true) }
+                    val researchRequested = AuroraWorkgroundIntent.requiresIndependentResearch(taskPrompt)
                     val researchQuery = taskPrompt
                         .replace(Regex("""https?://\S+""", RegexOption.IGNORE_CASE), " ")
                         .replace(Regex("""[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}""", RegexOption.IGNORE_CASE), " ")
