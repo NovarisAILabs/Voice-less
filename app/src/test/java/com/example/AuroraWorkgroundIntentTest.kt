@@ -17,6 +17,22 @@ class AuroraWorkgroundIntentTest {
     }
 
     @Test
+    fun separatesDirectWebsiteExecutionFromIndependentResearch() {
+        assertFalse(AuroraWorkgroundIntent.requiresIndependentResearch(
+            "Open https://example.com and fill the registration form"
+        ))
+        assertTrue(AuroraWorkgroundIntent.requiresIndependentResearch(
+            "Research and compare free hosting platforms"
+        ))
+        assertTrue(AuroraWorkgroundIntent.requiresIndependentResearch(
+            "Find images of Saturn"
+        ))
+        assertTrue(AuroraWorkgroundIntent.requiresIndependentResearch(
+            "Research this website and find alternatives"
+        ))
+    }
+
+    @Test
     fun resolvesExplicitLinksAndVisualSearches() {
         assertEquals("https://example.com/signup", AuroraWorkgroundIntent.startUrl("Open https://example.com/signup"))
         assertEquals("https://example.com", AuroraWorkgroundIntent.startUrl("Visit http://example.com"))
