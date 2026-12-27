@@ -491,6 +491,37 @@ internal fun AuroraUniversalWorkgroundPreview(
             },
             update = { webView = it }
         )
+        // The website remains the workspace's primary surface. These compact floating
+        // controls expose progress and the agent without introducing a second dashboard.
+        if (pageReady) {
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
+                shape = MaterialTheme.shapes.extraLarge,
+                tonalElevation = 6.dp,
+                shadowElevation = 4.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (working) CircularProgressIndicator(
+                        modifier = Modifier.height(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = { planNextActions() },
+                        enabled = !working && aiPageAccessAllowed
+                    ) { Text("Ask AURORA") }
+                }
+            }
+        }
     }
 
     DisposableEffect(Unit) {
