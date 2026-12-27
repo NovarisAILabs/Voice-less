@@ -670,8 +670,12 @@ internal fun AuroraUniversalWorkgroundPreview(
                         }.onSuccess {
                             status = "Download queued on Wi-Fi only. Check your Downloads notification."
                             Toast.makeText(context, "Download queued (Wi-Fi only)", Toast.LENGTH_SHORT).show()
-                        }.onFailure {
-                            status = "Could not start the download. Please try again from the website."
+                        }.onFailure { error ->
+                            status = when (error) {
+                                is SecurityException -> "Android denied this download request. Check the app's download access and try again."
+                                is IllegalArgumentException -> "This download request is not supported by Android."
+                                else -> "The download could not be queued. Check your connection and try again."
+                            }
                         }
                     }) { Text("Wi-Fi only") }
                     Button(onClick = {
@@ -699,8 +703,12 @@ internal fun AuroraUniversalWorkgroundPreview(
                         }.onSuccess {
                             status = "Download queued. Your network provider may charge for mobile data."
                             Toast.makeText(context, "Download queued (any network)", Toast.LENGTH_SHORT).show()
-                        }.onFailure {
-                            status = "Could not start the download. Please try again from the website."
+                        }.onFailure { error ->
+                            status = when (error) {
+                                is SecurityException -> "Android denied this download request. Check the app's download access and try again."
+                                is IllegalArgumentException -> "This download request is not supported by Android."
+                                else -> "The download could not be queued. Check your connection and try again."
+                            }
                         }
                     }) { Text("Any network") }
                 }
