@@ -351,6 +351,13 @@ internal fun AuroraUniversalWorkgroundPreview(
                     } else {
                         emptyList()
                     }
+                    if (researchRequested) {
+                        status = if (researchFindings.isNotEmpty()) {
+                            "Found ${researchFindings.size} independent sources. Preparing the page-aware result…"
+                        } else {
+                            "No independent sources were returned. Continuing with the visible page context…"
+                        }
+                    }
                     val researchText = researchFindings.joinToString("\n") { "- ${it.title}: ${it.snippet} (${it.url})" }.take(5000)
                     val prompt = """
                         You are AURORA's Universal Workspace web task agent.
