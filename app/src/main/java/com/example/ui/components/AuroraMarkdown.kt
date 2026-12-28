@@ -211,6 +211,9 @@ fun MarkdownRichText(
 @Composable
 fun AuroraInAppBrowserDialog(url: String, onDismiss: () -> Unit) {
     var webView by remember(url) { mutableStateOf<WebView?>(null) }
+    androidx.compose.runtime.LaunchedEffect(url) {
+        webView?.loadUrl(url)
+    }
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
             Column {
@@ -252,7 +255,6 @@ fun AuroraInAppBrowserDialog(url: String, onDismiss: () -> Unit) {
                     },
                     update = { view ->
                         webView = view
-                        if (view.url != url) view.loadUrl(url)
                     },
                     onRelease = { view ->
                         if (webView === view) webView = null
