@@ -194,13 +194,13 @@ fun MarkdownRichText(
         }
     }
     inAppLink?.let { url ->
-        AuroraMarkdownInAppBrowser(url = url, onDismiss = { inAppLink = null })
+        AuroraInAppBrowserDialog(url = url, onDismiss = { inAppLink = null })
     }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun AuroraMarkdownInAppBrowser(url: String, onDismiss: () -> Unit) {
+fun AuroraInAppBrowserDialog(url: String, onDismiss: () -> Unit) {
     var webView by remember(url) { mutableStateOf<WebView?>(null) }
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
