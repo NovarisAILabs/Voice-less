@@ -49,3 +49,13 @@ The Android workflow previously listened for pull requests targeting only `main`
 - Android CI trigger corrected in this stage.
 - GitHub Actions must complete after the commit before Android tests/APK build can be marked passed.
 - Physical-device testing remains outstanding; CI cannot prove overlay, WebView or device-permission behavior on the user's phone.
+
+## Compile failures found and fixed during Stage 1
+
+The previous Android verification run at PR #8's original head failed in Kotlin compilation, not in Firebase setup or signing. The log identified these issues:
+
+- Nullable Android URI host access in `AuroraMarkdown.kt`.
+- Missing Compose `height` layout import in `AuroraMarkdown.kt`.
+- A source-chip click handler in `ChatWorkspaceScreen.kt` referenced state owned by its parent composable rather than receiving a callback.
+
+**Implemented:** URI host checks now use safe calls, the missing layout import is present, and source-chip navigation is passed into `MessageStreamList` through an explicit callback. A fresh Android verification run is queued for the updated commits; this audit does not mark the build passed until that run completes.
