@@ -204,6 +204,21 @@ class AuroraCapabilityRegistry(
     fun find(capabilityId: String): AuroraCapability? =
         _capabilities.value.firstOrNull { it.id == capabilityId }
 
+    /** Compact, live inventory for AI planning; only currently discovered capabilities appear. */
+    fun buildContextSummary(limit: Int = 48): String {
+        val current = _capabilities.value.filter { it.available }.take(limit.coerceIn(1, 100))
+        if (current.isEmpty()) return ""
+        val lines = current.joinToString("\n") { capability ->
+            val approval = if (capability.requiresApproval) "approval-required" else "local"
+            "- id=${capability.id}; name=${capability.label}; category=${capability.category}; " +
+                "provider=${capability.provider}; risk=${capability.risk}; policy=$approval; " +
+                "target=${capability.executionTarget}; description=${capability.description.take(120)}"
+        }
+        return "[LIVE AURORA CAPABILITY CATALOGUE — discovered on this device and connected accounts]\n" +
+            "Use only listed capabilities. For unavailable or missing capabilities, explain the limitation. " +
+            "Do not claim an action succeeded until its adapter confirms it. Sensitive/external actions require approval.\n$lines"
+    }
+
     fun findApps(query: String): List<AuroraCapability> {
         val normalized = query.trim().lowercase()
         if (normalized.isEmpty()) return emptyList()
