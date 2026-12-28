@@ -383,14 +383,40 @@ class DeviceActionController(context: Context) {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun launchAppByName(appName: String): PhoneActionOutcome {
         val key = appName.trim().lowercase(Locale.US)
-        val pkg = knownPackages.entries.firstOrNull { (k, _) -> key == k || key.contains(k) }?.value
-        if (pkg == "__SETTINGS__") {
+        if (key.isBlank()) {
+            return PhoneActionOutcome(false, "App name missing", "Tell me which app you want to open.")
+        }
+        val known = knownPackages.entries.firstOrNull { (name, _) -> key == name || key.contains(name) }?.value
+        if (known == "__SETTINGS__") {
             return launchSimpleSettings(Settings.ACTION_SETTINGS, "Settings")
         }
-        if (pkg != null) {
-            val launch = appContext.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+
+        // Discover launchable apps dynamically instead of maintaining a short allowlist.
+        // Android's launcher-intent visibility is declared in <queries>; no broad package
+        // enumeration permission is requested.
+        val discoveredPackage = runCatching {
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            appContext.packageManager.queryIntentActivities(launcherIntent, 0)
+                .distinctBy { it.activityInfo?.packageName.orEmpty() }
+                .mapNotNull { info ->
+                    val packageName = info.activityInfo?.packageName ?: return@mapNotNull null
+                    val label = runCatching {
+                        info.loadLabel(appContext.packageManager).toString()
+                    }.getOrDefault(packageName)
+                    Triple(packageName, label, info)
+                }
+                .firstOrNull { (_, label, _) ->
+                    label.equals(appName.trim(), ignoreCase = true) ||
+                        label.lowercase(Locale.US).contains(key)
+                }?.first
+        }.getOrNull()
+
+        val packageName = known ?: discoveredPackage
+        if (packageName != null) {
+            val launch = appContext.packageManager.getLaunchIntentForPackage(packageName)?.apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             if (launch != null && runCatching { appContext.startActivity(launch) }.isSuccess) {
