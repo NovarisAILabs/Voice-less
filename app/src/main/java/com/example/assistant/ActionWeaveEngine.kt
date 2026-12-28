@@ -7,6 +7,8 @@ package com.example.assistant
  * can be gated for approval, retried after failure, and resumed without replaying completed
  * steps. Execution is deliberately delegated to registered capability adapters.
  */
+import java.util.UUID
+
 enum class ActionWeaveRisk { LOCAL, EXTERNAL, SENSITIVE }
 
 enum class ActionWeaveStepStatus {
@@ -59,6 +61,34 @@ data class ActionWeaveValidation(val errors: List<String>) {
  * or explicitly approved.
  */
 object ActionWeaveEngine {
+    /**
+     * Builds a validated task thread from the live capability catalogue.
+     * Unknown or unavailable capabilities are rejected; external/sensitive steps
+     * inherit an approval gate even if the planner omitted one.
+     */
+    fun createThread(
+        goal: String,
+        steps: List<ActionWeaveStep>,
+        capabilities: List<ActionWeaveCapability>,
+        threadId: String = UUID.randomUUID().toString()
+    ): ActionWeaveThread {
+        require(goal.isNotBlank()) { "Task goal is required." }
+        val byCapability = capabilities.associateBy { it.id }
+        val plannedSteps = steps.map { step ->
+            val capability = requireNotNull(byCapability[step.capabilityId]) {
+                "Unknown capability '${step.capabilityId}'."
+            }
+            require(capability.available) { "Capability '${capability.label}' is not currently available." }
+            val approvalRequired = capability.requiresApproval ||
+                capability.risk != ActionWeaveRisk.LOCAL
+            step.copy(requiresApproval = step.requiresApproval || approvalRequired)
+        }
+        val thread = ActionWeaveThread(id = threadId, goal = goal, steps = plannedSteps)
+        val validation = validate(thread)
+        require(validation.isValid) { validation.errors.joinToString(" ") }
+        return refresh(thread)
+    }
+
     fun validate(thread: ActionWeaveThread): ActionWeaveValidation {
         val errors = mutableListOf<String>()
         if (thread.id.isBlank()) errors += "Task thread ID is blank."
