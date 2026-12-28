@@ -9,6 +9,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.assistant.AuroraActionRegistry
+import com.example.assistant.PendingAuroraAction
 import com.example.assistant.AuroraQuickOverlayNotifier
 import com.example.assistant.PhoneActionRequest
 import com.example.assistant.PhoneActionType
@@ -138,6 +140,7 @@ data class MainUiState(
     val showMemoryPill: Boolean = false,
     val showMemoryDialog: Boolean = false,
     val showMcpDialog: Boolean = false,
+    val pendingPhoneAction: PendingAuroraAction? = null,
     val historySearchQuery: String = "",
     val exploreSearchQuery: String = "",
     val activeExploreCategory: String = "All",
@@ -2488,7 +2491,49 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         executePhoneRequest(request, speakResult)
     }
 
-    fun executePhoneRequest(request: PhoneActionRequest, speakResult: Boolean = false) {
+    fun executePhoneRequest(
+        request: PhoneActionRequest,
+        speakResult: Boolean = false,
+        confirmed: Boolean = false
+    ) {
+        val policy = AuroraActionRegistry.policyFor(request)
+        if (policy.requiresConfirmation && !confirmed) {
+            val pending = PendingAuroraAction(
+                request = request,
+                policy = policy,
+                details = AuroraActionRegistry.detailsFor(request)
+            )
+            _uiState.update { current ->
+                if (current.pendingPhoneAction != null) current
+                else current.copy(pendingPhoneAction = pending)
+            }
+            if (_uiState.value.pendingPhoneAction == null) {
+                _uiState.update {
+                    it.copy(overlay = it.overlay.copy(lastPhoneActionStatus = "Another action is awaiting your approval."))
+                }
+            }
+            return
+        }
+        performPhoneRequestNow(request, speakResult)
+    }
+
+    fun approvePendingPhoneAction() {
+        val pending = _uiState.value.pendingPhoneAction ?: return
+        _uiState.update { it.copy(pendingPhoneAction = null) }
+        executePhoneRequest(pending.request, speakResult = true, confirmed = true)
+    }
+
+    fun rejectPendingPhoneAction() {
+        if (_uiState.value.pendingPhoneAction == null) return
+        _uiState.update {
+            it.copy(
+                pendingPhoneAction = null,
+                overlay = it.overlay.copy(lastPhoneActionStatus = "Action cancelled. No external action was opened.")
+            )
+        }
+    }
+
+    private fun performPhoneRequestNow(request: PhoneActionRequest, speakResult: Boolean) {
         voiceEngine.triggerWakeHaptic(settings.value.wakeHapticsEnabled)
         val outcome = container.deviceActionController.execute(request)
 
