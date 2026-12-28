@@ -34,7 +34,7 @@ import com.example.domain.model.ConversationSummary
 import com.example.domain.model.PluginItem
 import com.example.domain.model.AgencyAgent
 import com.example.data.remote.FirestoreMemory
-import com.example.data.mcp.WorkspaceFileEntry
+import com.example.data.mcp.WorkspaceFileEntry\nimport com.example.assistant.AuroraCapability
 import com.example.domain.model.DeviceTelemetryState
 import com.example.domain.model.GenerativeBlock
 import com.example.domain.model.RouteInfo
@@ -206,6 +206,38 @@ private fun WorkspaceResourceHub(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            ResourceSection(
+                title = "Phone & app capabilities",
+                count = phoneCapabilities.size,
+                expanded = expandedSection == "capabilities",
+                onToggle = {
+                    expandedSection = if (expandedSection == "capabilities") "" else "capabilities"
+                    if (expandedSection == "capabilities") onRefreshCapabilities()
+                }
+            ) {
+                if (phoneCapabilities.isEmpty()) {
+                    ResourceEmptyState("No capabilities discovered yet. Refresh to scan Android actions, launchable apps and connected tools.")
+                } else {
+                    Text(
+                        "${phoneCapabilities.count { it.source.name == "ANDROID_SYSTEM" }} Android actions · " +
+                            "${phoneCapabilities.count { it.source.name == "INSTALLED_APP" }} installed apps · " +
+                            "${phoneCapabilities.count { it.source.name == "MCP_SERVER" }} connected tools",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    phoneCapabilities.take(12).forEach { capability ->
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Text(capability.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(
+                                "${capability.provider} · ${if (capability.requiresApproval) "approval required" else "local action"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    OutlinedButton(onClick = onRefreshCapabilities) { Text("Refresh capabilities") }
+                }
+            }
             ResourceSection(
                 title = "Recent conversations",
                 count = conversations.size,
