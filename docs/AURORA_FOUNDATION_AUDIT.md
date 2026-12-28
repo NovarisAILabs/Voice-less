@@ -74,3 +74,18 @@ The previous Android verification run at PR #8's original head failed in Kotlin 
 **Scope boundary:** this stage surfaces and connects existing resources. It does not claim to implement cloud file sync, a new project database, or new memory retrieval semantics. Those need explicit data contracts and permission rules before being added.
 
 **Verification note:** an earlier Android CI run exposed a missing Compose `clip` import in the research gallery; the import has now been added. The current Stage 2 commits have fresh Android/Worker checks queued. Do not mark Stage 2 build-verified until the latest Android run completes.
+
+## Stage 3 — Capability-aware Gemini/Groq intelligence routing
+
+**Implemented on the existing AI repository and Cloudflare Worker path:**
+
+- Kept Firebase Gemini as AURORA's primary capability-bearing route, including its existing Gemini model failover, tool calling, live search, structured cards, attachments and multimodal handling.
+- Added automatic Cloudflare gateway recovery for eligible ordinary text conversations when Firebase Gemini times out or reports a transient availability/quota/server/network failure.
+- The Cloudflare Worker continues to call Gemini first and Groq only when Gemini is unavailable, fails, or is not configured. Android receives the provider/model/fallback metadata and labels the completed route accordingly.
+- The manually selectable Gemini + Groq gateway uses the same server-side route, but capability-sensitive prompts are kept on Firebase rather than silently losing tools.
+- Explicitly excluded attachments, phone/device actions, maps/routes, live cards, web-search requests, quizzes/flashcards and common creation/tool requests from the text-only gateway fallback. Cancellation is propagated rather than treated as a provider outage.
+- Added Worker tests for health/readiness reporting without credential disclosure and safe failure when neither provider is configured.
+
+**Security boundary:** Gemini and Groq keys remain server-side GitHub/Cloudflare secrets. The Android client sends chat content to the existing gateway endpoint; no provider key is bundled in the APK. This stage does not create new keys, alter Cloudflare account secrets, or deploy the Worker by itself.
+
+**Verification:** Worker unit tests and Android compilation/tests must pass on the latest PR head before Stage 3 is marked build-verified. Physical-device/network failover testing remains necessary to validate the configured production Worker endpoint.
