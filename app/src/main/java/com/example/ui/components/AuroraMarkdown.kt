@@ -2,6 +2,15 @@ package com.example.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.example.domain.model.SourceItem
+import com.example.data.widgets.WikimediaPhotoHydrator
+import com.example.data.widgets.extractHydratedGalleryItems
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -250,6 +259,65 @@ fun AuroraInAppBrowserDialog(url: String, onDismiss: () -> Unit) {
                         runCatching { view.stopLoading(); view.loadUrl("about:blank"); view.removeAllViews(); view.destroy() }
                     }
                 )
+            }
+        }
+    }
+}
+
+
+/** Small, source-grounded image strip for research results. Photos are resolved from Wikimedia/Wikipedia. */
+@Composable
+fun ResearchImageGallery(sources: List<SourceItem>, modifier: Modifier = Modifier) {
+    var photos by remember(sources) { mutableStateOf(emptyList<com.example.data.widgets.HydratedGalleryItem>()) }
+    var loading by remember(sources) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(sources) {
+        val queries = sources.asSequence()
+            .map { it.title.trim().take(100) }
+            .filter { it.length >= 8 }
+            .distinct()
+            .take(4)
+            .toList()
+        if (queries.isEmpty()) {
+            photos = emptyList()
+            return@LaunchedEffect
+        }
+        loading = true
+        val fragment = queries.joinToString("\n") { query ->
+            val safe = query.replace("&", "&amp;").replace("\"", "&quot;").replace("<", " ").replace(">", " ")
+            """<img data-img-query="$safe" alt="$safe" />"""
+        }
+        val hydrated = withContext(Dispatchers.IO) {
+            runCatching {
+                val html = WikimediaPhotoHydrator().hydrateHtml(fragment).first
+                extractHydratedGalleryItems(html)
+            }.getOrDefault(emptyList())
+        }
+        photos = hydrated.distinctBy { it.url }.take(8)
+        loading = false
+    }
+    if (photos.isNotEmpty() || loading) {
+        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Research images", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                if (loading) androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.5.dp)
+                Text("· Wikimedia / Wikipedia", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                photos.forEach { photo ->
+                    Column(modifier = Modifier.width(156.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        AsyncImage(
+                            model = photo.url,
+                            contentDescription = photo.caption,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(12.dp))
+                        )
+                        Text(photo.caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
+                        Text(photo.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
             }
         }
     }
