@@ -21,6 +21,13 @@ data class PendingAuroraAction(
 )
 
 object AuroraActionRegistry {
+    /** Android runtime permissions are requested by the UI/OS, never granted by AI tools. */
+    fun requiredAndroidPermissionForAppAction(actionId: String): String? =
+        when (actionId.trim().lowercase()) {
+            "toggle_voice_mode" -> "android.permission.RECORD_AUDIO"
+            else -> null
+        }
+
     private val confirmationRequired = setOf(
         PhoneActionType.OPEN_CAMERA,
         PhoneActionType.SET_ALARM,
