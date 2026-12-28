@@ -10,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.assistant.AuroraCapability
+import com.example.assistant.ActionWeaveStep
+import com.example.assistant.ActionWeaveAgencyCoordinator
 import com.example.assistant.AuroraActionRegistry
 import com.example.assistant.PendingAuroraAction
 import com.example.assistant.AuroraQuickOverlayNotifier
@@ -288,6 +290,17 @@ class AuroraViewModel(
 
     private val _agencySquadModeEnabled = MutableStateFlow(false)
     val agencySquadModeEnabled: StateFlow<Boolean> = _agencySquadModeEnabled.asStateFlow()
+
+    private val _preparedActionWeaveTask =
+        MutableStateFlow<ActionWeaveAgencyCoordinator.PreparedTask?>(null)
+    val preparedActionWeaveTask: StateFlow<ActionWeaveAgencyCoordinator.PreparedTask?> =
+        _preparedActionWeaveTask.asStateFlow()
+
+    private val _actionWeavePreparationError = MutableStateFlow<String?>(null)
+    val actionWeavePreparationError: StateFlow<String?> = _actionWeavePreparationError.asStateFlow()
+
+    private val _isPreparingActionWeave = MutableStateFlow(false)
+    val isPreparingActionWeave: StateFlow<Boolean> = _isPreparingActionWeave.asStateFlow()
 
     val agencyAgents: StateFlow<List<AgencyAgent>> =
         if (currentUserId != null) {
@@ -3395,6 +3408,41 @@ ${contextParts.joinToString("
 
     fun toggleAgencySquadMode() {
         _agencySquadModeEnabled.update { !it }
+    }
+
+    /**
+     * Assembles the Agency specialist team and attaches it to a validated ActionWeave thread.
+     * The supplied steps must already reference IDs from the live capability catalogue.
+     */
+    fun prepareActionWeaveTask(goal: String, steps: List<ActionWeaveStep>) {
+        if (_isPreparingActionWeave.value) return
+        viewModelScope.launch {
+            _isPreparingActionWeave.value = true
+            _actionWeavePreparationError.value = null
+            try {
+                _preparedActionWeaveTask.value = container.actionWeaveAgencyCoordinator.prepare(
+                    goal = goal,
+                    steps = steps,
+                    capabilities = container.capabilityRegistry.actionWeaveCapabilities(),
+                    availableAgents = agencyAgents.value,
+                    priorContextSummary = uiState.value.messages.takeLast(6).joinToString("\\n") {
+                        (if (it.isUser) "User: " else "Assistant: ") + it.text.take(300)
+                    }
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _actionWeavePreparationError.value =
+                    error.localizedMessage ?: "Could not prepare the ActionWeave task."
+            } finally {
+                _isPreparingActionWeave.value = false
+            }
+        }
+    }
+
+    fun dismissPreparedActionWeaveTask() {
+        _preparedActionWeaveTask.value = null
+        _actionWeavePreparationError.value = null
     }
 
     fun dismissSquadProgress() {
