@@ -59,3 +59,18 @@ The previous Android verification run at PR #8's original head failed in Kotlin 
 - A source-chip click handler in `ChatWorkspaceScreen.kt` referenced state owned by its parent composable rather than receiving a callback.
 
 **Implemented:** URI host checks now use safe calls, the missing layout import is present, and source-chip navigation is passed into `MessageStreamList` through an explicit callback. A fresh Android verification run is queued for the updated commits; this audit does not mark the build passed until that run completes.
+
+## Stage 2 — Universal Workspace resource integration
+
+**Implemented on the existing Universal Workspace screen and app state:**
+
+- Connected the workspace to the live conversation, saved-memory, plugin, agent-directory and local coding-workspace file StateFlows already owned by `AuroraViewModel`.
+- Added an expandable resource hub with counts and concise previews for each resource category.
+- Recent conversation entries open through the existing `openConversation` path; no parallel history store or duplicate chat engine was introduced.
+- Guest mode uses the same existing guest state flows; signed-in mode uses the existing Firestore-backed flows.
+- The coding file shelf reads the existing on-device workspace inventory; it does not upload or expose file contents.
+- Existing preview-first task output, browser workground, artifact rendering and follow-up actions remain in place.
+
+**Scope boundary:** this stage surfaces and connects existing resources. It does not claim to implement cloud file sync, a new project database, or new memory retrieval semantics. Those need explicit data contracts and permission rules before being added.
+
+**Verification note:** an earlier Android CI run exposed a missing Compose `clip` import in the research gallery; the import has now been added. The current Stage 2 commits have fresh Android/Worker checks queued. Do not mark Stage 2 build-verified until the latest Android run completes.
