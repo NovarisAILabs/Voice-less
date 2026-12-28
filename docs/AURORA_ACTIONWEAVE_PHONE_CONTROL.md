@@ -50,6 +50,12 @@ The distinctive design is the continuity thread: intent, plan, approvals, result
 
 ## Implemented in this commit
 
+- Added a unified capability catalogue for every currently registered native phone action, launchable apps discovered through Android's launcher intent, and connected MCP tools.
+- Added a live Android-backed registry, refresh/search helpers, and ActionWeave capability conversion.
+- Exposed the live catalogue from the app container and ViewModel; the Universal Workspace now shows discovered Android actions, installed apps and connected tools.
+- Added launcher-intent package visibility only; no broad QUERY_ALL_PACKAGES permission is requested.
+- Connected MCP connection changes to catalogue refresh. Remote MCP tools remain approval-gated until the server supplies trustworthy risk metadata.
+
 - Added a pure Kotlin ActionWeave task-thread model and state engine.
 - Added dependency validation, including missing-step and cycle detection.
 - Added readiness calculation, approval-gated execution transitions, result checkpoints, failure/retry, pause/resume and cancellation.
@@ -57,11 +63,10 @@ The distinctive design is the continuity thread: intent, plan, approvals, result
 
 ## Remaining integration work
 
-This commit creates the engine foundation, not the full device-control rollout. The next integration pass must:
-- Build adapters for the capability families above and register them in one capability catalogue.
-- Connect the AI planner to the catalogue rather than a hard-coded enum-only prompt.
-- Persist task threads locally and expose them in Universal Workspace.
-- Add a live task-thread UI with plan preview, approvals, progress, evidence and recovery.
+The registry is now discoverable in Universal Workspace, but the full device-control rollout still needs:
+- Capability-specific execution adapters for the newly discovered app and external-service targets.
+- Connect the AI planner and ActionWeave task planner to the live catalogue so plans use only currently available capabilities.
+- Persist ActionWeave threads locally and add a live task-thread UI with plan preview, approvals, progress, evidence and recovery.
 - Add Android-version/device checks and runtime permission requests at the UI boundary.
 - Add app-specific integrations only through official APIs, intents, shortcuts or explicitly enabled accessibility services.
 - Run Android CI and physical-device tests, especially on the target Infinix device.
