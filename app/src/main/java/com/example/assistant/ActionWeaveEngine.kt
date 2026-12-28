@@ -1,5 +1,7 @@
 package com.example.assistant
 
+import java.util.UUID
+
 /**
  * ActionWeave is AURORA's resumable, cross-app task-thread engine.
  *
@@ -7,8 +9,6 @@ package com.example.assistant
  * can be gated for approval, retried after failure, and resumed without replaying completed
  * steps. Execution is deliberately delegated to registered capability adapters.
  */
-import java.util.UUID
-
 enum class ActionWeaveRisk { LOCAL, EXTERNAL, SENSITIVE }
 
 enum class ActionWeaveStepStatus {
