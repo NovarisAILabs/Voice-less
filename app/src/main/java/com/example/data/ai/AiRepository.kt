@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
+import com.example.assistant.AuroraCapabilityRegistry
 import com.example.assistant.PhoneActionRequest
 import com.example.assistant.PhoneActionType
 import com.example.assistant.VoiceActionParser
