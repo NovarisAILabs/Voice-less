@@ -62,6 +62,19 @@ class AuroraActionRegistryTest {
     }
 
     @Test
+    fun `voice mode permission is declared centrally and unknown actions request none`() {
+        assertEquals(
+            "android.permission.RECORD_AUDIO",
+            AuroraActionRegistry.requiredAndroidPermissionForAppAction("toggle_voice_mode")
+        )
+        assertEquals(
+            "android.permission.RECORD_AUDIO",
+            AuroraActionRegistry.requiredAndroidPermissionForAppAction(" TOGGLE_VOICE_MODE ")
+        )
+        assertEquals(null, AuroraActionRegistry.requiredAndroidPermissionForAppAction("open_chat"))
+    }
+
+    @Test
     fun `dial approval clearly leaves placing the call to the user`() {
         val request = PhoneActionRequest(PhoneActionType.DIAL_NUMBER, stringParam = "+2348000000000")
         assertTrue(AuroraActionRegistry.policyFor(request).confirmationReason.contains("place the call yourself"))
