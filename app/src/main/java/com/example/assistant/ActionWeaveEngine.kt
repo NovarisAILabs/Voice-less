@@ -48,7 +48,9 @@ data class ActionWeaveThread(
     val status: ActionWeaveRunStatus = ActionWeaveRunStatus.DRAFT,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val updatedAtMillis: Long = createdAtMillis,
-    val reusableWorkflowId: String? = null
+    val reusableWorkflowId: String? = null,
+    /** Specialist Agency Agents assigned to plan/review this task; they never receive OS permission grants. */
+    val assignedAgentIds: List<String> = emptyList()
 )
 
 data class ActionWeaveValidation(val errors: List<String>) {
@@ -70,7 +72,8 @@ object ActionWeaveEngine {
         goal: String,
         steps: List<ActionWeaveStep>,
         capabilities: List<ActionWeaveCapability>,
-        threadId: String = UUID.randomUUID().toString()
+        threadId: String = UUID.randomUUID().toString(),
+        assignedAgentIds: List<String> = emptyList()
     ): ActionWeaveThread {
         require(goal.isNotBlank()) { "Task goal is required." }
         val byCapability = capabilities.associateBy { it.id }
@@ -83,7 +86,12 @@ object ActionWeaveEngine {
                 capability.risk != ActionWeaveRisk.LOCAL
             step.copy(requiresApproval = step.requiresApproval || approvalRequired)
         }
-        val thread = ActionWeaveThread(id = threadId, goal = goal, steps = plannedSteps)
+        val thread = ActionWeaveThread(
+            id = threadId,
+            goal = goal,
+            steps = plannedSteps,
+            assignedAgentIds = assignedAgentIds.filter(String::isNotBlank).distinct().take(3)
+        )
         val validation = validate(thread)
         require(validation.isValid) { validation.errors.joinToString(" ") }
         return refresh(thread)
