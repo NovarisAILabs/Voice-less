@@ -1909,9 +1909,12 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
             }
             "toggle_voice_mode" -> {
                 val isEnabled = _uiState.value.liveVoiceModeEnabled
+                val requiredPermission = AuroraActionRegistry
+                    .requiredAndroidPermissionForAppAction("toggle_voice_mode")
+                    ?: Manifest.permission.RECORD_AUDIO
                 val hasMicrophonePermission = ContextCompat.checkSelfPermission(
                     applicationContext,
-                    Manifest.permission.RECORD_AUDIO
+                    requiredPermission
                 ) == PackageManager.PERMISSION_GRANTED
                 if (!isEnabled && !hasMicrophonePermission) {
                     "Permission required: enable microphone access in Android app permissions before starting live voice."
@@ -2504,12 +2507,14 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                 details = AuroraActionRegistry.detailsFor(request)
             )
             _uiState.update { current ->
-                if (current.pendingPhoneAction != null) current
-                else current.copy(pendingPhoneAction = pending)
-            }
-            if (_uiState.value.pendingPhoneAction == null) {
-                _uiState.update {
-                    it.copy(overlay = it.overlay.copy(lastPhoneActionStatus = "Another action is awaiting your approval."))
+                if (current.pendingPhoneAction != null) {
+                    current.copy(
+                        overlay = current.overlay.copy(
+                            lastPhoneActionStatus = "Another action is awaiting your approval. Finish that decision first."
+                        )
+                    )
+                } else {
+                    current.copy(pendingPhoneAction = pending)
                 }
             }
             return
