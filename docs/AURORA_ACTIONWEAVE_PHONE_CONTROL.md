@@ -51,7 +51,9 @@ The distinctive design is the continuity thread: intent, plan, approvals, result
 ## Implemented in this commit
 
 - Added a unified capability catalogue for every currently registered native phone action, launchable apps discovered through Android's launcher intent, and connected MCP tools.
-- Added a live Android-backed registry, refresh/search helpers, and ActionWeave capability conversion.
+- Added a live Android-backed registry, refresh/search helpers, AI runtime-context inventory, and ActionWeave capability conversion.
+- Gemini receives the currently discovered capability inventory during runtime planning. Installed launcher apps can be opened by discovered app label through the existing approval-gated `launch_app` action.
+- ActionWeave can now create a validated task thread from the live capability catalogue, rejects missing/unavailable capabilities, and automatically applies approval gates to external/sensitive steps.
 - Exposed the live catalogue from the app container and ViewModel; the Universal Workspace now shows discovered Android actions, installed apps and connected tools.
 - Added launcher-intent package visibility only; no broad QUERY_ALL_PACKAGES permission is requested.
 - Connected MCP connection changes to catalogue refresh. Remote MCP tools remain approval-gated until the server supplies trustworthy risk metadata.
@@ -64,7 +66,7 @@ The distinctive design is the continuity thread: intent, plan, approvals, result
 ## Remaining integration work
 
 The registry is now discoverable in Universal Workspace, but the full device-control rollout still needs:
-- Capability-specific execution adapters for the newly discovered app and external-service targets.
+- Capability-specific execution adapters for external MCP tools and additional Android intents beyond the currently implemented native action set.
 - Connect the AI planner and ActionWeave task planner to the live catalogue so plans use only currently available capabilities.
 - Persist ActionWeave threads locally and add a live task-thread UI with plan preview, approvals, progress, evidence and recovery.
 - Add Android-version/device checks and runtime permission requests at the UI boundary.
