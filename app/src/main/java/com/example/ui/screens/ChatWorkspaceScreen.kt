@@ -150,6 +150,7 @@ import com.example.domain.navigation.AuroraRoadRoute
 import com.example.domain.navigation.AuroraRoutingClient
 import com.example.domain.navigation.RouteCoordinate
 import com.example.ui.components.AuroraCesiumEarthView
+import com.example.ui.components.AuroraInAppBrowserDialog
 import com.example.ui.components.AuroraCesiumGlobeView
 import com.example.ui.components.AuroraOpenMapViewport
 import com.example.ui.components.GenerativeBlockView
@@ -229,6 +230,7 @@ fun ChatWorkspaceScreen(
     val ext = LocalAuroraColors.current
     val wideLayout = isWideScreen || LocalConfiguration.current.screenWidthDp >= 840
     var showAgentDirectory by rememberSaveable { mutableStateOf(false) }
+    var inAppSourceUrl by rememberSaveable { mutableStateOf<String?>(null) }
 
     if (isDrawerOpen && !isWideScreen) {
         BackHandler(onBack = onCloseDrawer)
@@ -353,6 +355,10 @@ fun ChatWorkspaceScreen(
                 onExportSlides = onExportSlides
             )
         }
+    }
+
+    inAppSourceUrl?.let { url ->
+        AuroraInAppBrowserDialog(url = url, onDismiss = { inAppSourceUrl = null })
     }
 
     if (showAgentDirectory) {
@@ -864,13 +870,8 @@ private fun MessageStreamList(
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
                                             .clip(CircleShape)
-                                            .clickable(enabled = src.url.isNotBlank()) {
-                                                runCatching {
-                                                    context.startActivity(
-                                                        Intent(Intent.ACTION_VIEW, Uri.parse(src.url))
-                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    )
-                                                }
+                                            .clickable(enabled = src.url.startsWith("https://", ignoreCase = true)) {
+                                                inAppSourceUrl = src.url
                                             }
                                     ) {
                                         Row(
