@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
 import coil.compose.AsyncImage
 import com.example.domain.model.SourceItem
 import com.example.data.widgets.WikimediaPhotoHydrator
