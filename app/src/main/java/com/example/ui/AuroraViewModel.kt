@@ -2496,15 +2496,15 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
 
     fun executePhoneRequest(
         request: PhoneActionRequest,
-        speakResult: Boolean = false,
-        confirmed: Boolean = false
+        speakResult: Boolean = false
     ) {
         val policy = AuroraActionRegistry.policyFor(request)
-        if (policy.requiresConfirmation && !confirmed) {
+        if (policy.requiresConfirmation) {
             val pending = PendingAuroraAction(
                 request = request,
                 policy = policy,
-                details = AuroraActionRegistry.detailsFor(request)
+                details = AuroraActionRegistry.detailsFor(request),
+                speakResult = speakResult
             )
             _uiState.update { current ->
                 if (current.pendingPhoneAction != null) {
@@ -2525,7 +2525,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
     fun approvePendingPhoneAction() {
         val pending = _uiState.value.pendingPhoneAction ?: return
         _uiState.update { it.copy(pendingPhoneAction = null) }
-        executePhoneRequest(pending.request, speakResult = true, confirmed = true)
+        performPhoneRequestNow(pending.request, pending.speakResult)
     }
 
     fun rejectPendingPhoneAction() {
