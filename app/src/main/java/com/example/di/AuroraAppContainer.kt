@@ -1,6 +1,7 @@
 package com.example.di
 
 import android.content.Context
+import com.example.assistant.AuroraCapabilityRegistry
 import com.example.assistant.DeviceActionController
 import com.example.data.agents.AgencyAgentSyncService
 import com.example.data.agents.JarvisAgencyDirector
@@ -33,6 +34,9 @@ class AuroraAppContainer(context: Context) {
             realTimeCardDataRepository = realTimeCardDataRepository,
             deviceActionController = deviceActionController
         )
+    }
+    val capabilityRegistry: AuroraCapabilityRegistry by lazy {
+        AuroraCapabilityRegistry(appContext, mcpClient)
     }
     val aiRepository: AiRepository by lazy {
         FirebaseAuroraAiRepository(searchAndMapRepository, realTimeCardDataRepository, mcpClient, appContext = appContext)
