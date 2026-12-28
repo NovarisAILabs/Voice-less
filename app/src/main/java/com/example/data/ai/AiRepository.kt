@@ -191,7 +191,8 @@ class FirebaseAuroraAiRepository(
     private val mcpClient: AuroraMcpClient? = null,
     private val widgetPhotoHydrator: WikimediaPhotoHydrator = WikimediaPhotoHydrator(),
     private val cloudflareGateway: CloudflareAiGateway = CloudflareAiGateway(),
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val capabilityRegistry: AuroraCapabilityRegistry? = null
 ) : AiRepository {
 
     override val isFirebaseBacked: Boolean = true
@@ -1972,6 +1973,10 @@ class FirebaseAuroraAiRepository(
         val remoteMcpSummary = mcpClient?.buildDynamicRemoteToolsContextSummary(activeSkills).orEmpty()
         if (remoteMcpSummary.isNotBlank()) {
             parts.add(remoteMcpSummary.trim())
+        }
+        val capabilitySummary = capabilityRegistry?.buildContextSummary().orEmpty()
+        if (capabilitySummary.isNotBlank()) {
+            parts.add(capabilitySummary)
         }
         if (ctx.activeVoicePersonalityPrompt.isNotBlank()) {
             parts.add("Active Persona Guidance: ${ctx.activeVoicePersonalityPrompt}")
