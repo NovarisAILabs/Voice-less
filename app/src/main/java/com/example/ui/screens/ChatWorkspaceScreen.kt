@@ -161,6 +161,7 @@ import com.example.ui.components.AgencyToolbarStrip
 import com.example.ui.components.AgentDirectorySheet
 import com.example.ui.components.GlobeCityPin
 import com.example.ui.components.MarkdownRichText
+import com.example.ui.components.ResearchImageGallery
 import com.example.ui.components.SquadProgressBar
 import com.example.ui.components.WidgetGeneratingShimmerCard
 import com.example.ui.theme.AuroraColors
@@ -891,6 +892,12 @@ private fun MessageStreamList(
                                     }
                                 }
                             }
+                        }
+                        if (!msg.isStreaming && msg.sources.isNotEmpty()) {
+                            ResearchImageGallery(
+                                sources = msg.sources,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
                         }
 
                         if (!msg.isStreaming && msg.followups.isNotEmpty()) {
