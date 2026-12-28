@@ -215,7 +215,9 @@ class AuroraCapabilityRegistry(
                 "target=${capability.executionTarget}; description=${capability.description.take(120)}"
         }
         return "[LIVE AURORA CAPABILITY CATALOGUE — discovered on this device and connected accounts]\n" +
-            "Use only listed capabilities. For unavailable or missing capabilities, explain the limitation. " +
+            "Use only listed capabilities. For android.phone.<type>, call executePhoneControl with that action token; " +
+            "for android.app.launch.* call executePhoneControl(action=launch_app, param=<listed app label); " +
+            "for mcp.* use the matching connected MCP tool. For unavailable or missing capabilities, explain the limitation. " +
             "Do not claim an action succeeded until its adapter confirms it. Sensitive/external actions require approval.\n$lines"
     }
 
