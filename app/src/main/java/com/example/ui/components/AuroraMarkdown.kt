@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -96,9 +97,9 @@ fun MarkdownRichText(
     var inAppLink by remember { mutableStateOf<String?>(null) }
     val openLink: (String) -> Unit = { candidate ->
         val parsed = runCatching { android.net.Uri.parse(candidate) }.getOrNull()
-        if (parsed?.scheme.equals("https", true) && !parsed.host.isNullOrBlank()) {
+        if (parsed?.scheme.equals("https", true) && !parsed?.host.isNullOrBlank()) {
             inAppLink = candidate
-        } else if (parsed?.scheme.equals("http", true) && !parsed.host.isNullOrBlank()) {
+        } else if (parsed?.scheme.equals("http", true) && !parsed?.host.isNullOrBlank()) {
             inAppLink = candidate.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
         }
     }
