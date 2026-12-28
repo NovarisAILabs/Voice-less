@@ -280,6 +280,8 @@ fun AuroraApp(
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val plugins by viewModel.plugins.collectAsStateWithLifecycle()
     val memories by viewModel.memories.collectAsStateWithLifecycle()
+    val agencyAgents by viewModel.agencyAgents.collectAsStateWithLifecycle()
+    val workspaceFiles by viewModel.workspaceFiles.collectAsStateWithLifecycle()
 
     val orbState by viewModel.voiceEngine.orbState.collectAsStateWithLifecycle()
     val audioLevel by viewModel.voiceEngine.audioLevel.collectAsStateWithLifecycle()
@@ -448,7 +450,13 @@ fun AuroraApp(
                                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                             )
                                         }
-                                    }
+                                    },
+                                    conversations = conversations,
+                                    memories = memories,
+                                    plugins = plugins,
+                                    agents = agencyAgents,
+                                    workspaceFiles = workspaceFiles,
+                                    onOpenConversation = viewModel::openConversation
                                 )
                             }
                             WorkspaceView.CHAT -> {
