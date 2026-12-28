@@ -458,6 +458,8 @@ fun AuroraApp(
                                     plugins = plugins,
                                     agents = agencyAgents,
                                     workspaceFiles = workspaceFiles,
+                                    phoneCapabilities = phoneCapabilities,
+                                    onRefreshCapabilities = { viewModel.refreshPhoneCapabilities() },
                                     onOpenConversation = viewModel::openConversation
                                 )
                             }
