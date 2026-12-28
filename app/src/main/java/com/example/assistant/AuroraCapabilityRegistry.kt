@@ -107,7 +107,8 @@ object AuroraCapabilityCatalog {
             requiredPermissions = capability.requiredPermissions,
             available = capability.available,
             supportsVerification = capability.source == AuroraCapabilitySource.ANDROID_SYSTEM,
-            supportsUndo = false
+            supportsUndo = false,
+            requiresApproval = capability.requiresApproval
         )
 
     private fun categoryFor(type: PhoneActionType): AuroraCapabilityCategory = when (type) {
