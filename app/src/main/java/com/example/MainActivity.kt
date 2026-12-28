@@ -282,7 +282,8 @@ fun AuroraApp(
     val plugins by viewModel.plugins.collectAsStateWithLifecycle()
     val memories by viewModel.memories.collectAsStateWithLifecycle()
     val agencyAgents by viewModel.agencyAgents.collectAsStateWithLifecycle()
-    val workspaceFiles by viewModel.workspaceFiles.collectAsStateWithLifecycle()\n    val phoneCapabilities by viewModel.phoneCapabilities.collectAsStateWithLifecycle()
+    val workspaceFiles by viewModel.workspaceFiles.collectAsStateWithLifecycle()
+    val phoneCapabilities by viewModel.phoneCapabilities.collectAsStateWithLifecycle()
 
     val orbState by viewModel.voiceEngine.orbState.collectAsStateWithLifecycle()
     val audioLevel by viewModel.voiceEngine.audioLevel.collectAsStateWithLifecycle()
