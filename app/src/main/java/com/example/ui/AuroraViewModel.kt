@@ -818,8 +818,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                     currentAttachments.isEmpty()
 
             if (shouldRunAgencySquad) {
-                val contextSummary = priorMessages.takeLast(6).joinToString("
-") { turn ->
+                val contextSummary = priorMessages.takeLast(6).joinToString("\n") { turn ->
                     val speaker = if (turn.isUser) "User" else "Assistant"
                     "$speaker: ${turn.text.take(350)}"
                 }
@@ -1489,8 +1488,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         val clean = instruction.trim()
         if (clean.isEmpty()) return
         val nextNum = (current.slides.size + 1).toString().padStart(2, '0')
-        val existingSummary = current.slides.joinToString("
-") { "- ${it.num}: ${it.title}" }
+        val existingSummary = current.slides.joinToString("\n") { "- ${it.num}: ${it.title}" }
         val prompt = """
             Add one concise new presentation slide to this deck based on the instruction: "$clean".
             Existing slides:
