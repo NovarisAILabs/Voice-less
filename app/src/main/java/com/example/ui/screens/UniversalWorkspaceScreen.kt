@@ -20,6 +20,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -31,6 +35,7 @@ import com.example.domain.model.GenerativeBlock
 import com.example.domain.model.RouteInfo
 import com.example.domain.model.SourceItem
 import com.example.ui.components.GenerativeBlockView
+import com.example.ui.components.AuroraInAppBrowserDialog
 import com.example.ui.components.MarkdownRichText
 
 /**
@@ -58,6 +63,7 @@ fun UniversalWorkspaceScreen(
     followups: List<String> = emptyList(),
     onOpenSource: (String) -> Unit = {}
 ) {
+    var inAppSourceUrl by remember { mutableStateOf<String?>(null) }
     if (AuroraWorkgroundIntent.matches(taskPrompt)) {
         AuroraUniversalWorkgroundPreview(taskPrompt = taskPrompt, onExit = onBackToChat)
     } else {
@@ -109,7 +115,7 @@ fun UniversalWorkspaceScreen(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         sources.forEach { source ->
                             Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.clickable(enabled = source.url.isNotBlank()) { onOpenSource(source.url) }) {
+                                modifier = Modifier.clickable(enabled = source.url.startsWith("https://", ignoreCase = true)) { inAppSourceUrl = source.url }) {
                                 Text("${source.domain}: ${source.title}", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
@@ -145,5 +151,8 @@ fun UniversalWorkspaceScreen(
                 color = MaterialTheme.colorScheme.onSurface)
         }
     }
+    }
+    inAppSourceUrl?.let { url ->
+        AuroraInAppBrowserDialog(url = url, onDismiss = { inAppSourceUrl = null })
     }
 }
