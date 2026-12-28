@@ -53,5 +53,6 @@ class AuroraCapabilityCatalogTest {
         assertEquals(capability.provider, converted.provider)
         assertTrue(converted.available)
         assertFalse(converted.supportsUndo)
+        assertEquals(capability.requiresApproval, converted.requiresApproval)
     }
 }
