@@ -89,3 +89,19 @@ The previous Android verification run at PR #8's original head failed in Kotlin 
 **Security boundary:** Gemini and Groq keys remain server-side GitHub/Cloudflare secrets. The Android client sends chat content to the existing gateway endpoint; no provider key is bundled in the APK. This stage does not create new keys, alter Cloudflare account secrets, or deploy the Worker by itself.
 
 **Verification:** Worker unit tests and Android compilation/tests must pass on the latest PR head before Stage 3 is marked build-verified. Physical-device/network failover testing remains necessary to validate the configured production Worker endpoint.
+
+## Stage 4 — Universal Actions and approval boundaries
+
+**Implemented on the existing action, device and MCP paths:**
+
+- Added `AuroraActionRegistry` as the central policy catalogue for native phone actions. It classifies actions as local, external or sensitive and supplies a human-readable approval reason.
+- Low-impact local controls (for example flashlight and media volume) remain immediate. External or sensitive actions (camera launch, alarms, dialer, SMS composer, calendar editor, app launch, external links and call reminders) now pause for an explicit in-app approval.
+- Added a pending-action approval dialog with a useful action summary, context and explicit Approve / Cancel controls. Dismissing the dialog cancels; approval executes the original typed request once.
+- Calls and messages are not sent automatically: approval only opens the Android dialer or message composer, leaving the final call/send decision to the user. Calendar and alarm operations likewise open Android's own editor/clock surfaces.
+- Centralized the Android runtime permission declaration for live voice in the action registry. The existing microphone permission check still blocks voice activation when access is not granted; the registry does not grant or bypass OS permissions.
+- Tightened remote MCP tool execution so a server must be both enabled and in the CONNECTED state at the point of invocation. Existing OAuth/token handling remains in place.
+- Added unit tests for complete phone-action policy coverage, confirmation requirements, sensitive-action classification, SMS preview safety and the centralized microphone permission mapping.
+
+**Boundaries retained:** AURORA does not silently grant Android permissions, place phone calls, send SMS, save calendar events or bypass Android's own confirmation UI. MCP access remains constrained by the user's enabled/connected server configuration and its existing authentication flow.
+
+**Verification:** Latest Android and Worker GitHub Actions checks are required before marking the four-stage upgrade build-verified. Physical-device approval-flow testing is still required for Android intent behavior.
