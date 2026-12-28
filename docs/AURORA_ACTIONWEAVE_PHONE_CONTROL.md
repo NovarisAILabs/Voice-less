@@ -56,7 +56,7 @@ The distinctive design is the continuity thread: intent, plan, approvals, result
 - ActionWeave can now create a validated task thread from the live capability catalogue, rejects missing/unavailable capabilities, and automatically applies approval gates to external/sensitive steps.
 - Exposed the live catalogue from the app container and ViewModel; the Universal Workspace now shows discovered Android actions, installed apps and connected tools.
 - Added launcher-intent package visibility only; no broad QUERY_ALL_PACKAGES permission is requested.
-- Connected MCP connection changes to catalogue refresh. Remote MCP tools remain approval-gated until the server supplies trustworthy risk metadata.
+- Connected MCP connection changes to catalogue refresh. ActionWeave marks remote MCP steps as approval-required; the ordinary direct MCP tool-call loop still needs per-call approval enforcement before all remote side effects can be described as gated.
 
 - Added a pure Kotlin ActionWeave task-thread model and state engine.
 - Added dependency validation, including missing-step and cycle detection.
@@ -67,7 +67,7 @@ The distinctive design is the continuity thread: intent, plan, approvals, result
 
 The registry is now discoverable in Universal Workspace, but the full device-control rollout still needs:
 - Capability-specific execution adapters for external MCP tools and additional Android intents beyond the currently implemented native action set.
-- Connect the AI planner and ActionWeave task planner to the live catalogue so plans use only currently available capabilities.
+- Extend the current AI context inventory into a structured ActionWeave planner that emits dependency graphs and passes them through `ActionWeaveEngine.createThread` before execution.
 - Persist ActionWeave threads locally and add a live task-thread UI with plan preview, approvals, progress, evidence and recovery.
 - Add Android-version/device checks and runtime permission requests at the UI boundary.
 - Add app-specific integrations only through official APIs, intents, shortcuts or explicitly enabled accessibility services.
