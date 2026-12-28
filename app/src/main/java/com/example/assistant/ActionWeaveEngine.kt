@@ -24,7 +24,8 @@ data class ActionWeaveCapability(
     val requiredPermissions: Set<String> = emptySet(),
     val available: Boolean = true,
     val supportsVerification: Boolean = false,
-    val supportsUndo: Boolean = false
+    val supportsUndo: Boolean = false,
+    val requiresApproval: Boolean = risk != ActionWeaveRisk.LOCAL
 )
 
 data class ActionWeaveStep(
