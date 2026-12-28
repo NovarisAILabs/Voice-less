@@ -872,8 +872,9 @@ class AuroraMcpClient(
         toolName: String,
         argumentsJson: String
     ): String = withContext(Dispatchers.IO) {
-        val server = _servers.value.find { it.id == serverId && it.enabled }
-            ?: return@withContext "Error: MCP server '$serverId' is not connected or is disabled."
+        val server = _servers.value.find {
+            it.id == serverId && it.enabled && it.status == McpConnectionState.CONNECTED
+        } ?: return@withContext "Error: MCP server '$serverId' is not connected or is disabled."
 
         val backendProvider = backendProxy.providerKeyForServerId(server.id)
         val hasLocalToken = server.headers.keys.any { it.equals("Authorization", ignoreCase = true) } ||
