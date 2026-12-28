@@ -284,7 +284,8 @@ fun ChatWorkspaceScreen(
                         onRegenerate = onRegenerate,
                         onSpeakText = onSpeakText,
                         onExecuteDeviceAction = onExecuteDeviceAction,
-                        onRefreshLiveCards = onRefreshLiveCards
+                        onRefreshLiveCards = onRefreshLiveCards,
+                        onOpenSource = { inAppSourceUrl = it }
                     )
                 }
             }
@@ -491,7 +492,8 @@ private fun MessageStreamList(
     onRegenerate: (String) -> Unit,
     onSpeakText: (String) -> Unit,
     onExecuteDeviceAction: (String, String) -> Unit,
-    onRefreshLiveCards: (String) -> Unit
+    onRefreshLiveCards: (String) -> Unit,
+    onOpenSource: (String) -> Unit
 ) {
     val ext = LocalAuroraColors.current
     val context = LocalContext.current
@@ -872,7 +874,7 @@ private fun MessageStreamList(
                                             .minimumInteractiveComponentSize()
                                             .clip(CircleShape)
                                             .clickable(enabled = src.url.startsWith("https://", ignoreCase = true)) {
-                                                inAppSourceUrl = src.url
+                                                onOpenSource(src.url)
                                             }
                                     ) {
                                         Row(
