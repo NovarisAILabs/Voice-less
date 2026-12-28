@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -682,6 +683,35 @@ fun AuroraApp(
                     onDismiss = { viewModel.setMemoryDialogVisible(false) },
                     onSave = viewModel::saveWorkspaceMemory,
                     onDelete = viewModel::deleteWorkspaceMemory
+                )
+            }
+
+            uiState.pendingPhoneAction?.let { pending ->
+                AlertDialog(
+                    onDismissRequest = viewModel::rejectPendingPhoneAction,
+                    title = { Text("Approve AURORA action?") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(pending.policy.label, style = MaterialTheme.typography.titleMedium)
+                            Text(pending.details, style = MaterialTheme.typography.bodyMedium)
+                            Text(pending.policy.confirmationReason, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                "Nothing happens until you approve.",
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = viewModel::approvePendingPhoneAction) {
+                            Text("Approve")
+                        }
+                    },
+                    dismissButton = {
+                        Button(onClick = viewModel::rejectPendingPhoneAction) {
+                            Text("Cancel")
+                        }
+                    }
                 )
             }
 
