@@ -81,3 +81,16 @@ The registry is now discoverable in Universal Workspace, but the full device-con
 - Accessibility is opt-in and must never be used to defeat app security, CAPTCHA, payment confirmation or account protections.
 - No credential scraping, hidden recording, or covert background control.
 - If Android or an app does not expose a supported API, AURORA must say so and offer a user-controlled handoff.
+
+
+## Agency Agents + adapter provisioning
+
+- The existing `msitarzewski/agency-agents` catalogue is already synchronized into AURORA's agent store, and Jarvis Agency Director can select and run a small sequential specialist squad.
+- `ActionWeaveAgencyCoordinator` now connects that director to task-thread creation. The selected specialist IDs are attached to the ActionWeave thread, alongside the specialist brief and rationale returned by the squad.
+- Specialist agents can advise, plan and review. They do not receive Android permission grants and do not directly execute phone actions.
+- `ActionWeaveAdapterProvisioner` adds a closed, reviewed adapter catalogue and a deterministic provisioning decision: ready, user consent required, Android runtime permission required, special Settings access required, remote-config disabled, app update required, or unsupported.
+- The permission plan is deliberately staged: AURORA first explains the adapter and asks for in-app consent; then it launches the official Android permission prompt or relevant Settings screen; after the user responds, AURORA must re-check the OS state before execution.
+- Remote config may enable/disable a shipped adapter. It cannot invent adapter code, add AndroidManifest declarations, grant permissions, or override a denial. A missing adapter or missing manifest declaration requires a reviewed APK/app update (or a supported dynamic-feature delivery flow).
+- Only adapter IDs and permission names in the local reviewed catalogue are accepted. Agent output and remote data cannot supply arbitrary executable targets or arbitrary Android permission names.
+
+**Current boundary:** this commit adds the provisioning policy engine and Agency-to-ActionWeave bridge. It does not yet add the Activity Result launcher/UI that displays the new provisioning decisions, a live Remote Config fetcher, a background adapter installer, or new notification/camera/share adapters. Those must be implemented and tested before describing those capabilities as available.
