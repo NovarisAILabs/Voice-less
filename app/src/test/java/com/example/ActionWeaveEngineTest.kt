@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.assistant.ActionWeaveEngine
+import com.example.assistant.ActionWeaveCapability
+import com.example.assistant.ActionWeaveRisk
 import com.example.assistant.ActionWeaveRunStatus
 import com.example.assistant.ActionWeaveStep
 import com.example.assistant.ActionWeaveStepStatus
@@ -20,6 +22,37 @@ class ActionWeaveEngineTest {
             ActionWeaveStep("share", "messages.compose", "Share checklist", dependsOn = setOf("note"), requiresApproval = true)
         )
     )
+
+    @Test fun `createThread derives approval gates from live capabilities`() {
+        val capabilities = listOf(
+            ActionWeaveCapability("local", "Read status", "Read device status", "Android", ActionWeaveRisk.LOCAL),
+            ActionWeaveCapability("external", "Open app", "Launch an app", "Android", ActionWeaveRisk.EXTERNAL)
+        )
+        val thread = ActionWeaveEngine.createThread(
+            goal = "Check status and open an app",
+            threadId = "derived-1",
+            capabilities = capabilities,
+            steps = listOf(
+                ActionWeaveStep("read", "local", "Read status"),
+                ActionWeaveStep("launch", "external", "Open app", dependsOn = setOf("read"))
+            )
+        )
+        assertEquals(ActionWeaveStepStatus.READY, thread.steps[0].status)
+        assertEquals(ActionWeaveStepStatus.BLOCKED, thread.steps[1].status)
+        assertTrue(thread.steps[1].requiresApproval)
+    }
+
+    @Test fun `createThread rejects capabilities not in the live catalogue`() {
+        val result = runCatching {
+            ActionWeaveEngine.createThread(
+                goal = "Open an unavailable app",
+                threadId = "missing-capability",
+                capabilities = emptyList(),
+                steps = listOf(ActionWeaveStep("open", "not-found", "Open app"))
+            )
+        }
+        assertTrue(result.isFailure)
+    }
 
     @Test fun `refresh unlocks only dependency-ready steps`() {
         val ready = ActionWeaveEngine.refresh(sample())
