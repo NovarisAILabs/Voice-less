@@ -34,7 +34,8 @@ import com.example.domain.model.ConversationSummary
 import com.example.domain.model.PluginItem
 import com.example.domain.model.AgencyAgent
 import com.example.data.remote.FirestoreMemory
-import com.example.data.mcp.WorkspaceFileEntry\nimport com.example.assistant.AuroraCapability
+import com.example.data.mcp.WorkspaceFileEntry
+import com.example.assistant.AuroraCapability
 import com.example.domain.model.DeviceTelemetryState
 import com.example.domain.model.GenerativeBlock
 import com.example.domain.model.RouteInfo
