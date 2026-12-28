@@ -9,7 +9,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.assistant.AuroraActionRegistry
+import com.example.assistant.AuroraCapability\nimport com.example.assistant.AuroraActionRegistry
 import com.example.assistant.PendingAuroraAction
 import com.example.assistant.AuroraQuickOverlayNotifier
 import com.example.assistant.PhoneActionRequest
@@ -172,7 +172,7 @@ class AuroraViewModel(
     val engineSuite = container.engineSuite
     private val veraOrchestrator = AuroraVeraOrchestrator()
 
-    val mcpServers: StateFlow<List<McpServerRecord>> = container.mcpClient.servers
+    val mcpServers: StateFlow<List<McpServerRecord>> = container.mcpClient.servers\n    val phoneCapabilities: StateFlow<List<AuroraCapability>> = container.capabilityRegistry.capabilities\n\n    fun refreshPhoneCapabilities(): List<AuroraCapability> = container.capabilityRegistry.refresh()
     val builtInMcpTools: List<McpToolSpec> = container.mcpClient.getBuiltInTools()
     val essentialMcpPresets: List<EssentialMcpPreset> = EssentialMcpCatalog.presets
 
