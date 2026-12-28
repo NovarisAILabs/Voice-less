@@ -37,6 +37,7 @@ import com.example.domain.model.SourceItem
 import com.example.ui.components.GenerativeBlockView
 import com.example.ui.components.AuroraInAppBrowserDialog
 import com.example.ui.components.MarkdownRichText
+import com.example.ui.components.ResearchImageGallery
 
 /**
  * Live/result surface for work executed by the existing chat and AI pipeline.
@@ -121,6 +122,9 @@ fun UniversalWorkspaceScreen(
                             }
                         }
                     }
+                }
+                if (!isWorking && sources.isNotEmpty()) {
+                    ResearchImageGallery(sources = sources)
                 }
                 if (!isWorking && block != null) {
                     GenerativeBlockView(
