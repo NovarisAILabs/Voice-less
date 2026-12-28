@@ -17,7 +17,8 @@ data class AuroraActionPolicy(
 data class PendingAuroraAction(
     val request: PhoneActionRequest,
     val policy: AuroraActionPolicy,
-    val details: String
+    val details: String,
+    val speakResult: Boolean = false
 )
 
 object AuroraActionRegistry {
