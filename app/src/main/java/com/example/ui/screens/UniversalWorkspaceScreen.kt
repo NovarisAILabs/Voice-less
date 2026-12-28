@@ -30,6 +30,11 @@ import androidx.compose.ui.unit.dp
 import com.example.AuroraUniversalWorkgroundPreview
 import com.example.AuroraWorkgroundIntent
 import com.example.domain.model.CanvasArtifact
+import com.example.domain.model.ConversationSummary
+import com.example.domain.model.PluginItem
+import com.example.domain.model.AgencyAgent
+import com.example.data.remote.FirestoreMemory
+import com.example.data.mcp.WorkspaceFileEntry
 import com.example.domain.model.DeviceTelemetryState
 import com.example.domain.model.GenerativeBlock
 import com.example.domain.model.RouteInfo
@@ -62,7 +67,13 @@ fun UniversalWorkspaceScreen(
     routeInfo: RouteInfo? = null,
     sources: List<SourceItem> = emptyList(),
     followups: List<String> = emptyList(),
-    onOpenSource: (String) -> Unit = {}
+    onOpenSource: (String) -> Unit = {},
+    conversations: List<ConversationSummary> = emptyList(),
+    memories: List<FirestoreMemory> = emptyList(),
+    plugins: List<PluginItem> = emptyList(),
+    agents: List<AgencyAgent> = emptyList(),
+    workspaceFiles: List<WorkspaceFileEntry> = emptyList(),
+    onOpenConversation: (ConversationSummary) -> Unit = {}
 ) {
     var inAppSourceUrl by remember { mutableStateOf<String?>(null) }
     if (AuroraWorkgroundIntent.matches(taskPrompt)) {
@@ -147,6 +158,15 @@ fun UniversalWorkspaceScreen(
             }
         }
 
+        WorkspaceResourceHub(
+            conversations = conversations,
+            memories = memories,
+            plugins = plugins,
+            agents = agents,
+            workspaceFiles = workspaceFiles,
+            onOpenConversation = onOpenConversation
+        )
+
         Surface(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)) {
             Text(if (isWorking) "You can leave this view; AURORA keeps working in the chat pipeline. Reopen the workspace to follow the live output."
@@ -159,4 +179,141 @@ fun UniversalWorkspaceScreen(
     inAppSourceUrl?.let { url ->
         AuroraInAppBrowserDialog(url = url, onDismiss = { inAppSourceUrl = null })
     }
+}
+
+
+@Composable
+private fun WorkspaceResourceHub(
+    conversations: List<ConversationSummary>,
+    memories: List<FirestoreMemory>,
+    plugins: List<PluginItem>,
+    agents: List<AgencyAgent>,
+    workspaceFiles: List<WorkspaceFileEntry>,
+    onOpenConversation: (ConversationSummary) -> Unit
+) {
+    var expandedSection by remember { mutableStateOf("recent") }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Workspace resources", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Your existing conversations, saved context, connected tools, agents and coding files — gathered in one place.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            ResourceSection(
+                title = "Recent conversations",
+                count = conversations.size,
+                expanded = expandedSection == "recent",
+                onToggle = { expandedSection = if (expandedSection == "recent") "" else "recent" }
+            ) {
+                if (conversations.isEmpty()) {
+                    ResourceEmptyState("No synced conversations yet.")
+                } else {
+                    conversations.take(5).forEach { conversation ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { onOpenConversation(conversation) }.padding(vertical = 5.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(conversation.title.ifBlank { "Untitled conversation" }, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                Text(conversation.groupLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (conversation.pinned) Text("Pinned", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+            ResourceSection(
+                title = "Saved memory",
+                count = memories.size,
+                expanded = expandedSection == "memory",
+                onToggle = { expandedSection = if (expandedSection == "memory") "" else "memory" }
+            ) {
+                if (memories.isEmpty()) ResourceEmptyState("No saved memories available.")
+                else memories.take(5).forEach { memory ->
+                    Text("•  ${memory.text}", style = MaterialTheme.typography.bodySmall, maxLines = 3)
+                }
+            }
+            ResourceSection(
+                title = "Connected plugins",
+                count = plugins.size,
+                expanded = expandedSection == "plugins",
+                onToggle = { expandedSection = if (expandedSection == "plugins") "" else "plugins" }
+            ) {
+                if (plugins.isEmpty()) ResourceEmptyState("No plugins available.")
+                else plugins.take(8).forEach { plugin ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(plugin.name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        Text(if (plugin.enabled) "Enabled" else "Off", style = MaterialTheme.typography.labelSmall,
+                            color = if (plugin.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            ResourceSection(
+                title = "Agent team",
+                count = agents.size,
+                expanded = expandedSection == "agents",
+                onToggle = { expandedSection = if (expandedSection == "agents") "" else "agents" }
+            ) {
+                if (agents.isEmpty()) ResourceEmptyState("Agent directory is empty or not synced.")
+                else agents.take(8).forEach { agent ->
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(agent.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                        Text(agent.department, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            ResourceSection(
+                title = "Coding workspace files",
+                count = workspaceFiles.size,
+                expanded = expandedSection == "files",
+                onToggle = { expandedSection = if (expandedSection == "files") "" else "files" }
+            ) {
+                if (workspaceFiles.isEmpty()) ResourceEmptyState("No project files in the local coding workspace yet.")
+                else workspaceFiles.take(10).forEach { file ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(file.path, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 1)
+                        Text(formatWorkspaceBytes(file.sizeBytes), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResourceSection(
+    title: String,
+    count: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text("$count  ${if (expanded) "−" else "+"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        if (expanded) content()
+    }
+}
+
+@Composable
+private fun ResourceEmptyState(message: String) {
+    Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+private fun formatWorkspaceBytes(bytes: Long): String = when {
+    bytes < 1024 -> "${bytes} B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> "${bytes / (1024 * 1024)} MB"
 }
