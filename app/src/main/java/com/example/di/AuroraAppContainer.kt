@@ -39,7 +39,7 @@ class AuroraAppContainer(context: Context) {
         AuroraCapabilityRegistry(appContext, mcpClient)
     }
     val aiRepository: AiRepository by lazy {
-        FirebaseAuroraAiRepository(searchAndMapRepository, realTimeCardDataRepository, mcpClient, appContext = appContext)
+        FirebaseAuroraAiRepository(searchAndMapRepository, realTimeCardDataRepository, mcpClient, appContext = appContext, capabilityRegistry = capabilityRegistry)
     }
     val firestoreRepository: FirestoreAuroraRepository by lazy {
         FirestoreAuroraRepository(appContext)
