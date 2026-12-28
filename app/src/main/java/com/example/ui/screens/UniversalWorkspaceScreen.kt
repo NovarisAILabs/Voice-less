@@ -74,6 +74,8 @@ fun UniversalWorkspaceScreen(
     plugins: List<PluginItem> = emptyList(),
     agents: List<AgencyAgent> = emptyList(),
     workspaceFiles: List<WorkspaceFileEntry> = emptyList(),
+    phoneCapabilities: List<AuroraCapability> = emptyList(),
+    onRefreshCapabilities: () -> Unit = {},
     onOpenConversation: (ConversationSummary) -> Unit = {}
 ) {
     var inAppSourceUrl by remember { mutableStateOf<String?>(null) }
@@ -165,6 +167,8 @@ fun UniversalWorkspaceScreen(
             plugins = plugins,
             agents = agents,
             workspaceFiles = workspaceFiles,
+            phoneCapabilities = phoneCapabilities,
+            onRefreshCapabilities = onRefreshCapabilities,
             onOpenConversation = onOpenConversation
         )
 
@@ -190,6 +194,8 @@ private fun WorkspaceResourceHub(
     plugins: List<PluginItem>,
     agents: List<AgencyAgent>,
     workspaceFiles: List<WorkspaceFileEntry>,
+    phoneCapabilities: List<AuroraCapability>,
+    onRefreshCapabilities: () -> Unit,
     onOpenConversation: (ConversationSummary) -> Unit
 ) {
     var expandedSection by remember { mutableStateOf("recent") }
