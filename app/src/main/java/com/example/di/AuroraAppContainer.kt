@@ -2,6 +2,7 @@ package com.example.di
 
 import android.content.Context
 import com.example.assistant.AuroraCapabilityRegistry
+import com.example.assistant.ActionWeaveAgencyCoordinator
 import com.example.assistant.DeviceActionController
 import com.example.data.agents.AgencyAgentSyncService
 import com.example.data.agents.JarvisAgencyDirector
@@ -49,6 +50,9 @@ class AuroraAppContainer(context: Context) {
     }
     val jarvisAgencyDirector: JarvisAgencyDirector by lazy {
         JarvisAgencyDirector()
+    }
+    val actionWeaveAgencyCoordinator: ActionWeaveAgencyCoordinator by lazy {
+        ActionWeaveAgencyCoordinator(jarvisAgencyDirector)
     }
     val preferencesRepository: UserPreferencesRepository by lazy {
         UserPreferencesRepository(appContext)
