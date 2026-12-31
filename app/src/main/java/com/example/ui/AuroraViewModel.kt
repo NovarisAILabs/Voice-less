@@ -1217,8 +1217,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
         var i = startIndex
         while (i < text.length) {
             val ch = text[i]
-            val isBreak = ch == '
-' ||
+            val isBreak = ch == '\n' ||
                 ((ch == '.' || ch == '!' || ch == '?') &&
                     (i + 1 < text.length && text[i + 1].isWhitespace()))
             if (isBreak) {
@@ -1226,8 +1225,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                 val isDecimal = ch == '.' && i > 0 && text[i - 1].isDigit() &&
                     i + 1 < text.length && text[i + 1].isDigit()
                 val isTinyAbbrev = ch == '.' && candidate.length <= 4
-                if (!isDecimal && !isTinyAbbrev && (ch == '
-' || candidate.length >= 14)) {
+                if (!isDecimal && !isTinyAbbrev && (ch == '\n' || candidate.length >= 14)) {
                     if (candidate.isNotBlank()) results.add(candidate)
                     cursor = i + 1
                 }
