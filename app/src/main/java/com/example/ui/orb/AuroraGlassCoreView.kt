@@ -20,6 +20,11 @@ class AuroraGlassCoreView @JvmOverloads constructor(
 ) : GLSurfaceView(context, attrs) {
     private val coreRenderer = GlassCoreRenderer()
 
+    fun setAudioState(state: String, level: Float) {
+        coreRenderer.setAudioState(state, level.coerceIn(0f, 1f))
+        requestRender()
+    }
+
     init {
         setEGLContextClientVersion(2)
         setRenderer(coreRenderer)
@@ -40,6 +45,13 @@ class AuroraGlassCoreView @JvmOverloads constructor(
         private var program = 0
         private var time = 0f
         private var lastNanos = 0L
+        @Volatile private var voiceState = "IDLE"
+        @Volatile private var voiceLevel = 0.12f
+
+        fun setAudioState(state: String, level: Float) {
+            voiceState = state.uppercase()
+            voiceLevel = level.coerceIn(0f, 1f)
+        }
         private lateinit var vertices: FloatBuffer
 
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -72,6 +84,14 @@ class AuroraGlassCoreView @JvmOverloads constructor(
             GLES20.glEnableVertexAttribArray(position)
             GLES20.glVertexAttribPointer(position, 2, GLES20.GL_FLOAT, false, 0, vertices)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uTime"), time)
+            val stateCode = when (voiceState) {
+                "LISTENING" -> 1f
+                "THINKING" -> 2f
+                "SPEAKING" -> 3f
+                else -> 0f
+            }
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uState"), stateCode)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uAudioLevel"), voiceLevel)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             GLES20.glDisableVertexAttribArray(position)
         }
@@ -104,8 +124,7 @@ class AuroraGlassCoreView @JvmOverloads constructor(
         const val FRAGMENT = """
             precision highp float;
             varying vec2 vUv;
-            uniform float uTime;
-            const float PI = 3.14159265359;
+            uniform float uTime;\n            uniform float uState;\n            uniform float uAudioLevel;\n            const float PI = 3.14159265359;
 
             float hash(vec3 p) {
                 p = fract(p * 0.3183099 + vec3(.1,.2,.3));
@@ -150,13 +169,15 @@ class AuroraGlassCoreView @JvmOverloads constructor(
                     vec3 cyan = vec3(.08,.78,1.0);
                     vec3 energy = mix(blue, violet, .5 + .5*sin(longitude*2.0 + uTime*.25));
                     energy = mix(energy, cyan, inner*.54);
-                    float coreGlow = .12 + inner*.65 + filament*.32;
+                    float activity = uState > 0.5 ? (0.35 + uAudioLevel * 0.9) : 0.0;
+                    float coreGlow = .12 + inner*.65 + filament*.32 + activity*.22;
+                    float statePulse = 1.0 + activity * (0.25 + 0.18*sin(uTime*5.0));
                     float diffuse = .28 + .72*max(dot(n,normalize(vec3(-.5,.7,1.0))),0.0);
                     float spec = pow(max(dot(reflect(-normalize(vec3(-.5,.7,1.0)),n),viewDir),0.0),48.0);
                     float rim = pow(1.0-max(dot(n,viewDir),0.0),2.4);
-                    col = energy * coreGlow * diffuse;
+                    col = energy * coreGlow * diffuse * statePulse;
                     col += vec3(.24,.55,1.0)*spec*1.5;
-                    col += mix(vec3(.04,.38,1.0),vec3(.58,.12,1.0),.5+.5*sin(uTime*.2))*rim*.95;
+                    col += mix(vec3(.04,.38,1.0),vec3(.58,.12,1.0),.5+.5*sin(uTime*.2))*rim*(.95 + activity*.3);
                     col += vec3(.6,.78,1.0)*pow(fresnel,5.0)*.8;
                     alpha = .55 + fresnel*.42;
                 }
@@ -165,6 +186,7 @@ class AuroraGlassCoreView @JvmOverloads constructor(
                 float ringA = abs(length(vec2(p.x, p.y*.43 + .055*sin(uTime*.12))) - .57);
                 float ringB = abs(length(vec2(p.x*.82 + p.y*.12, p.y*.34)) - .62);
                 float ring = exp(-ringA*95.0)*.32 + exp(-ringB*110.0)*.22;
+                ring *= 1.0 + (uState > 0.5 ? uAudioLevel*.28 : .0);
                 col += vec3(.12,.42,1.0)*ring;
                 col += vec3(.42,.12,1.0)*exp(-ringB*42.0)*.10;
 
