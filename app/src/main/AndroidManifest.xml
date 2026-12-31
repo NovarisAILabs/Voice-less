@@ -55,6 +55,12 @@
         android:theme="@style/Theme.MyApplication">
 
         <activity
+            android:name=".ui.identity.AuroraIdentityStudioActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.MyApplication" />
+
+        <activity
             android:name=".ui.onboarding.AuroraOnboardingActivity"
             android:exported="false"
             android:screenOrientation="portrait"

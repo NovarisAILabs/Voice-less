@@ -391,6 +391,11 @@ fun AuroraApp(
 
             val workspaceMain: @Composable () -> Unit = {
                 Column(modifier = Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.End) {
+                        androidx.compose.material3.TextButton(onClick = { context.startActivity(Intent(context, com.example.ui.identity.AuroraIdentityStudioActivity::class.java)) }) {
+                            Text("✦ Identity Studio", color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                     AuroraTopHeader(
                         activeView = uiState.activeView,
                         selectedProviderLabel = selectedProviderLabel,
