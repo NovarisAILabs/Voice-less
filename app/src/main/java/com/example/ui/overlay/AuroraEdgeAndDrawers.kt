@@ -153,13 +153,9 @@ fun AuroraEdgeGlowFrame(
     Box(modifier = modifier.fillMaxSize()) {
         // Soft outer edge blur / bloom strictly hugging the perimeter
         Canvas(
-            modifier = if (useNativeBlur) {
-                Modifier
-                    .fillMaxSize()
-                    .blur(10.dp)
-            } else {
-                Modifier.fillMaxSize()
-            }
+            // Keep the overlay edge crisp on low-memory phones; layered strokes
+            // provide a soft glow without a full-screen blur pass.
+            modifier = Modifier.fillMaxSize()
         ) {
             if (useNativeBlur) {
                 val bloomStroke = 8.dp.toPx()

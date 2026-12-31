@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
+import com.example.assistant.AuroraCapabilityRegistry
 import com.example.assistant.PhoneActionRequest
 import com.example.assistant.PhoneActionType
 import com.example.assistant.VoiceActionParser
@@ -191,7 +192,8 @@ class FirebaseAuroraAiRepository(
     private val mcpClient: AuroraMcpClient? = null,
     private val widgetPhotoHydrator: WikimediaPhotoHydrator = WikimediaPhotoHydrator(),
     private val cloudflareGateway: CloudflareAiGateway = CloudflareAiGateway(),
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val capabilityRegistry: AuroraCapabilityRegistry? = null
 ) : AiRepository {
 
     override val isFirebaseBacked: Boolean = true
@@ -964,8 +966,9 @@ class FirebaseAuroraAiRepository(
         if (attachments.isNotEmpty()) emit(AiStreamEvent.Thinking(initialRoute, "Understanding attached files..."))
         val attachmentContext = buildAttachmentUnderstandingContext(userPrompt, attachments)
         val prompt = if (attachmentContext.isBlank()) userPrompt else "$userPrompt\n\n$attachmentContext"
-        val route = resolveRoute(prompt, selectedProviderId)
         val lower = prompt.lowercase(Locale.US)
+        val gatewayEligible = isGatewayEligible(prompt, attachments, selectedProviderId)
+        val route = resolveRoute(prompt, if (selectedProviderId == "gateway" && !gatewayEligible) "auto" else selectedProviderId)
         val styleDirective = when (responseStyle) {
             "concise" -> "Be very concise (1 to 3 crisp sentences)."
             "detailed" -> "Give a thorough, well-structured, easy-to-scan answer."
@@ -973,17 +976,9 @@ class FirebaseAuroraAiRepository(
         }
         val runtimeBlock = buildRuntimeContextBlock(runtimeContext, attachments, includeTurnSummary = false)
 
-        if (selectedProviderId == "gateway") {
-            emit(AiStreamEvent.Thinking(route, "Using the Cloudflare Gemini + Groq gateway..."))
-            val gatewayMessages = runtimeContext.recentMessages.takeLast(10).mapNotNull { turn ->
-                turn.text.takeIf { it.isNotBlank() }?.let {
-                    CloudflareAiGateway.Message(content = it.take(4_000), isAssistant = !turn.isUser)
-                }
-            } + CloudflareAiGateway.Message(content = (prompt + runtimeBlock).take(12_000))
-            val gatewayReply = cloudflareGateway.complete(
-                messages = gatewayMessages,
-                systemInstruction = GATEWAY_SYSTEM_INSTRUCTION
-            )
+        if (selectedProviderId == "gateway" && gatewayEligible) {
+            emit(AiStreamEvent.Thinking(route, "Using the Gemini-primary / Groq-fallback gateway..."))
+            val gatewayReply = requestGatewayReply(prompt, runtimeBlock, runtimeContext)
             val gatewayRoute = route.copy(
                 label = if (gatewayReply.fallbackUsed) "Groq Fallback" else "Gemini Primary",
                 modelName = gatewayReply.model,
@@ -1464,18 +1459,57 @@ class FirebaseAuroraAiRepository(
                 )
             )
         } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Firebase AI request timed out", e)
-            emit(
-                AiStreamEvent.Error(
-                    "The AI request timed out after waiting for primary and fallback models. Check your connection and try again."
-                )
-            )
+            currentCoroutineContext().ensureActive()
+            if (gatewayEligible && selectedProviderId != "gateway") {
+                try {
+                    emit(AiStreamEvent.Thinking(route, "Gemini timed out. Switching to the Cloudflare backup route..."))
+                    val reply = withTimeout(FALLBACK_TIMEOUT_MS) { requestGatewayReply(prompt, runtimeBlock, runtimeContext) }
+                    val fallbackRoute = route.copy(
+                        providerId = "gateway",
+                        label = if (reply.fallbackUsed) "Groq Fallback" else "Gemini Gateway Fallback",
+                        modelName = reply.model,
+                        routedVia = if (reply.fallbackUsed) "Firebase Gemini timeout → Cloudflare → Groq" else "Firebase Gemini timeout → Cloudflare → Gemini"
+                    )
+                    emit(AiStreamEvent.Delta(reply.text))
+                    emit(AiStreamEvent.Completed(
+                        route = fallbackRoute, fullMarkdown = reply.text, block = null,
+                        sources = emptyList(), followups = generateAnticipatoryFollowups(prompt, reply.text)
+                    ))
+                } catch (fallbackError: CancellationException) { throw fallbackError }
+                catch (fallbackError: Exception) {
+                    Log.w(TAG, "Cloudflare backup route also failed", fallbackError)
+                    emit(AiStreamEvent.Error("Gemini timed out and the Cloudflare backup was unavailable. Please retry."))
+                }
+            } else {
+                emit(AiStreamEvent.Error("The AI request timed out after waiting for primary and fallback models. Check your connection and try again."))
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val wrappedCause = e.cause
             if (wrappedCause is CancellationException && wrappedCause !is TimeoutCancellationException) {
                 throw wrappedCause
+            }
+            if (gatewayEligible && selectedProviderId != "gateway" && isTransientAiFailure(e)) {
+                try {
+                    emit(AiStreamEvent.Thinking(route, "Gemini is temporarily unavailable. Switching to the Cloudflare backup route..."))
+                    val reply = withTimeout(FALLBACK_TIMEOUT_MS) { requestGatewayReply(prompt, runtimeBlock, runtimeContext) }
+                    val fallbackRoute = route.copy(
+                        providerId = "gateway",
+                        label = if (reply.fallbackUsed) "Groq Fallback" else "Gemini Gateway Fallback",
+                        modelName = reply.model,
+                        routedVia = if (reply.fallbackUsed) "Firebase Gemini error → Cloudflare → Groq" else "Firebase Gemini error → Cloudflare → Gemini"
+                    )
+                    emit(AiStreamEvent.Delta(reply.text))
+                    emit(AiStreamEvent.Completed(
+                        route = fallbackRoute, fullMarkdown = reply.text, block = null,
+                        sources = emptyList(), followups = generateAnticipatoryFollowups(prompt, reply.text)
+                    ))
+                    return@flow
+                } catch (fallbackError: CancellationException) { throw fallbackError }
+                catch (fallbackError: Exception) {
+                    Log.w(TAG, "Cloudflare backup route also failed", fallbackError)
+                }
             }
             Log.e(
                 TAG,
@@ -1940,6 +1974,10 @@ class FirebaseAuroraAiRepository(
         val remoteMcpSummary = mcpClient?.buildDynamicRemoteToolsContextSummary(activeSkills).orEmpty()
         if (remoteMcpSummary.isNotBlank()) {
             parts.add(remoteMcpSummary.trim())
+        }
+        val capabilitySummary = capabilityRegistry?.buildContextSummary().orEmpty()
+        if (capabilitySummary.isNotBlank()) {
+            parts.add(capabilitySummary)
         }
         if (ctx.activeVoicePersonalityPrompt.isNotBlank()) {
             parts.add("Active Persona Guidance: ${ctx.activeVoicePersonalityPrompt}")
@@ -2805,6 +2843,37 @@ class FirebaseAuroraAiRepository(
                 if (it.isBlank()) throw IllegalStateException("Model returned empty JSON.")
             }
         }
+    }
+
+    /**
+     * The Cloudflare gateway is text-only: it cannot execute Firebase tools, inspect
+     * attachments, or provide live search/map/card data. Keep those requests on Firebase.
+     */
+    private fun isGatewayEligible(prompt: String, attachments: List<String>, selectedProviderId: String): Boolean {
+        if (attachments.isNotEmpty() || VoiceActionParser.parseNaturalLanguage(prompt) != null) return false
+        val lower = prompt.lowercase(Locale.US)
+        if (isExplicitRouteOrMapRequest(lower) || isExplicitLiveCardsRequest(lower)) return false
+        if (lower.contains("flashcard") || lower.contains("quiz") || shouldAutoSearchWeb(prompt, selectedProviderId)) return false
+        val capabilityTerms = listOf(
+            "navigateworkspace", "controlauroraapp", "executephonecontrol", "schedulecallreminder",
+            "flytolocation", "searchliveweb", "create an image", "generate an image", "make an image",
+            "create a video", "generate a video", "create slides", "make a presentation",
+            "create a spreadsheet", "write code", "build an app", "create a website", "open my files"
+        )
+        return capabilityTerms.none { it in lower }
+    }
+
+    private suspend fun requestGatewayReply(
+        prompt: String,
+        runtimeBlock: String,
+        runtimeContext: AuroraRuntimeContext
+    ): CloudflareAiGateway.Reply {
+        val messages = runtimeContext.recentMessages.takeLast(10).mapNotNull { turn ->
+            turn.text.takeIf { it.isNotBlank() }?.let {
+                CloudflareAiGateway.Message(content = it.take(4_000), isAssistant = !turn.isUser)
+            }
+        } + CloudflareAiGateway.Message(content = (prompt + runtimeBlock).take(12_000))
+        return cloudflareGateway.complete(messages, GATEWAY_SYSTEM_INSTRUCTION)
     }
 
     private fun isNetworkLikeFailure(cause: Throwable?): Boolean {

@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -128,6 +129,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.ui.overlay.createRotatingRainbowBrush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -148,6 +150,7 @@ import com.example.domain.navigation.AuroraRoadRoute
 import com.example.domain.navigation.AuroraRoutingClient
 import com.example.domain.navigation.RouteCoordinate
 import com.example.ui.components.AuroraCesiumEarthView
+import com.example.ui.components.AuroraInAppBrowserDialog
 import com.example.ui.components.AuroraCesiumGlobeView
 import com.example.ui.components.AuroraOpenMapViewport
 import com.example.ui.components.GenerativeBlockView
@@ -158,6 +161,7 @@ import com.example.ui.components.AgencyToolbarStrip
 import com.example.ui.components.AgentDirectorySheet
 import com.example.ui.components.GlobeCityPin
 import com.example.ui.components.MarkdownRichText
+import com.example.ui.components.ResearchImageGallery
 import com.example.ui.components.SquadProgressBar
 import com.example.ui.components.WidgetGeneratingShimmerCard
 import com.example.ui.theme.AuroraColors
@@ -225,7 +229,9 @@ fun ChatWorkspaceScreen(
     onDeleteCustomAgent: (String) -> Unit = {}
 ) {
     val ext = LocalAuroraColors.current
+    val wideLayout = isWideScreen || LocalConfiguration.current.screenWidthDp >= 840
     var showAgentDirectory by rememberSaveable { mutableStateOf(false) }
+    var inAppSourceUrl by rememberSaveable { mutableStateOf<String?>(null) }
 
     if (isDrawerOpen && !isWideScreen) {
         BackHandler(onBack = onCloseDrawer)
@@ -238,6 +244,7 @@ fun ChatWorkspaceScreen(
                 .weight(1f)
                 .fillMaxHeight()
                 .background(MaterialTheme.colorScheme.background)
+                .padding(horizontal = if (wideLayout) 12.dp else 0.dp)
         ) {
             AgencyToolbarStrip(
                 agentCount = agencyAgents.size,
@@ -277,12 +284,14 @@ fun ChatWorkspaceScreen(
                         onRegenerate = onRegenerate,
                         onSpeakText = onSpeakText,
                         onExecuteDeviceAction = onExecuteDeviceAction,
-                        onRefreshLiveCards = onRefreshLiveCards
+                        onRefreshLiveCards = onRefreshLiveCards,
+                        onOpenSource = { inAppSourceUrl = it }
                     )
                 }
             }
 
             AnchoredComposerDock(
+                isWideScreen = isWideScreen,
                 composerText = composerText,
                 attachedFiles = attachedFiles,
                 isStreaming = isStreaming,
@@ -350,6 +359,10 @@ fun ChatWorkspaceScreen(
         }
     }
 
+    inAppSourceUrl?.let { url ->
+        AuroraInAppBrowserDialog(url = url, onDismiss = { inAppSourceUrl = null })
+    }
+
     if (showAgentDirectory) {
         AgentDirectorySheet(
             agents = agencyAgents,
@@ -404,7 +417,7 @@ private fun WelcomeScreenContent(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "One intelligence platform. Multiple models. Connected tools.",
+                text = "Your personal intelligence workspace. Think, create, explore, and get things done.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -479,7 +492,8 @@ private fun MessageStreamList(
     onRegenerate: (String) -> Unit,
     onSpeakText: (String) -> Unit,
     onExecuteDeviceAction: (String, String) -> Unit,
-    onRefreshLiveCards: (String) -> Unit
+    onRefreshLiveCards: (String) -> Unit,
+    onOpenSource: (String) -> Unit
 ) {
     val ext = LocalAuroraColors.current
     val context = LocalContext.current
@@ -859,13 +873,8 @@ private fun MessageStreamList(
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
                                             .clip(CircleShape)
-                                            .clickable(enabled = src.url.isNotBlank()) {
-                                                runCatching {
-                                                    context.startActivity(
-                                                        Intent(Intent.ACTION_VIEW, Uri.parse(src.url))
-                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    )
-                                                }
+                                            .clickable(enabled = src.url.startsWith("https://", ignoreCase = true)) {
+                                                onOpenSource(src.url)
                                             }
                                     ) {
                                         Row(
@@ -885,6 +894,12 @@ private fun MessageStreamList(
                                     }
                                 }
                             }
+                        }
+                        if (!msg.isStreaming && msg.sources.isNotEmpty()) {
+                            ResearchImageGallery(
+                                sources = msg.sources,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
                         }
 
                         if (!msg.isStreaming && msg.followups.isNotEmpty()) {
@@ -1036,6 +1051,7 @@ private fun StreamingTypingCursor() {
 
 @Composable
 private fun AnchoredComposerDock(
+    isWideScreen: Boolean,
     composerText: String,
     attachedFiles: List<String>,
     isStreaming: Boolean,
@@ -1121,6 +1137,7 @@ private fun AnchoredComposerDock(
             .fillMaxWidth()
             .navigationBarsPadding()
             .imePadding()
+            .then(if (isWideScreen) Modifier else Modifier.padding(bottom = 76.dp))
     ) {
         Column(
             modifier = Modifier
@@ -1214,12 +1231,15 @@ private fun AnchoredComposerDock(
                         }
                     }
 
+                    // Resolve theme colors in composition; drawBehind itself is not composable.
+                    val idleComposerBorderColor = MaterialTheme.colorScheme.outlineVariant
+
                     // Composer Box with pill-shaped animated rainbow glow border
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .drawBehind {
-                                val corner = CornerRadius(28.dp.toPx(), 28.dp.toPx())
+                                val corner = CornerRadius(22.dp.toPx(), 22.dp.toPx())
                                 // Subtle outer rainbow halo glow
                                 val haloLayers = if (isComposerGlowActive) {
                                     listOf(
@@ -1227,9 +1247,7 @@ private fun AnchoredComposerDock(
                                         4.dp.toPx() to 0.24f
                                     )
                                 } else {
-                                    listOf(
-                                        5.dp.toPx() to 0.10f
-                                    )
+                                    emptyList()
                                 }
                                 haloLayers.forEach { (spreadPx, layerAlpha) ->
                                     val half = spreadPx / 2f
@@ -1249,49 +1267,104 @@ private fun AnchoredComposerDock(
                                 val strokePx = borderWidth.toPx()
                                 val inset = strokePx / 2f
                                 drawRoundRect(
-                                    brush = rainbowBrush,
+                                    brush = if (isComposerGlowActive) rainbowBrush else SolidColor(idleComposerBorderColor),
                                     topLeft = Offset(inset, inset),
                                     size = Size(
                                         (size.width - strokePx).coerceAtLeast(1f),
                                         (size.height - strokePx).coerceAtLeast(1f)
                                     ),
                                     cornerRadius = corner,
-                                    alpha = glowIntensity.coerceIn(0f, 1f),
+                                    alpha = if (isComposerGlowActive) glowIntensity.coerceIn(0f, 1f) else 0.9f,
                                     style = Stroke(width = strokePx)
                                 )
                             }
                             .padding(borderWidth)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(26.dp),
-                            color = ext.surfaceLowest,
+                            shape = RoundedCornerShape(20.dp),
+                            color = ext.surfaceLow,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                             if (attachedFiles.isNotEmpty()) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(bottom = 6.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(bottom = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     attachedFiles.forEachIndexed { idx, file ->
+                                        val displayName = file.substringBefore("::")
+                                        val fileUri = Uri.parse(file.substringAfter("::", ""))
+                                        val mime = remember(file) {
+                                            runCatching { context.contentResolver.getType(fileUri).orEmpty() }.getOrDefault("")
+                                        }
                                         Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier.widthIn(min = 150.dp, max = 210.dp)
                                         ) {
                                             Row(
+                                                modifier = Modifier.padding(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(start = 10.dp, end = 2.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Text(file.substringBefore("::").take(28), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                                                IconButton(onClick = { onRemoveAttachment(idx) }) {
-                                                    Icon(
-                                                        Icons.Default.Close,
-                                                        contentDescription = "Remove $file",
-                                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                        modifier = Modifier.size(14.dp)
+                                                if (mime.startsWith("image/")) {
+                                                    AndroidView(
+                                                        factory = { viewContext ->
+                                                            ImageView(viewContext).apply {
+                                                                scaleType = ImageView.ScaleType.CENTER_CROP
+                                                            }
+                                                        },
+                                                        update = { imageView ->
+                                                            imageView.setImageURI(fileUri)
+                                                        },
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .clip(RoundedCornerShape(9.dp))
                                                     )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .clip(RoundedCornerShape(9.dp))
+                                                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = when {
+                                                                mime.startsWith("video/") -> Icons.Default.Slideshow
+                                                                mime.startsWith("audio/") -> Icons.Default.Headphones
+                                                                mime.contains("pdf") -> Icons.Default.TextFields
+                                                                else -> Icons.Default.AttachFile
+                                                            },
+                                                            contentDescription = mime.ifBlank { "File attachment" },
+                                                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                        )
+                                                    }
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        displayName,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        mime.substringAfter("/", mime).ifBlank { "File" },
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { onRemoveAttachment(idx) },
+                                                    modifier = Modifier.size(28.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Close, contentDescription = "Remove $displayName", modifier = Modifier.size(16.dp))
                                                 }
                                             }
                                         }
@@ -1322,6 +1395,29 @@ private fun AnchoredComposerDock(
                                         .onFocusChanged { isComposerFocused = it.isFocused }
                                         .testTag("composer_input")
                                 )
+                            }
+
+                            val nextCompletion = remember(composerText) { nextAuroraCompletion(composerText) }
+                            if (nextCompletion != null && !isStreaming) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onComposerChange(composerText.trimEnd() + nextCompletion) }
+                                        .padding(start = 6.dp, end = 8.dp, top = 2.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                                    Text("Continue", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        nextCompletion,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
 
                             Row(
@@ -2333,5 +2429,18 @@ private fun lastKnownDeviceLocation(context: android.content.Context): Location?
     val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
     return providers.firstNotNullOfOrNull { provider ->
         runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+    }
+}
+private fun nextAuroraCompletion(prompt: String): String? {
+    val text = prompt.trimEnd()
+    if (text.length < 8 || text.endsWith("?") || text.endsWith(".") || text.endsWith("!")) return null
+    val lower = text.lowercase(Locale.ROOT)
+    return when {
+        lower.startsWith("compare ") || lower.contains(" vs ") -> " with a clear comparison table and key differences"
+        lower.startsWith("research ") || lower.contains("research on") -> " using reliable sources, recent evidence, and a concise summary"
+        lower.startsWith("explain ") || lower.startsWith("what is ") -> " in simple terms, with an example and step-by-step explanation"
+        lower.startsWith("write ") || lower.startsWith("draft ") -> " in a clear, natural tone with a strong opening and conclusion"
+        lower.startsWith("plan ") -> " with practical steps, a realistic timeline, and useful checkpoints"
+        else -> " step by step, with practical examples and a concise summary"
     }
 }

@@ -59,7 +59,7 @@ import org.json.JSONObject
 enum class AuroraEngineId {
     NEURAL_VOICE, LIVE_CONVERSATION, VISION, DOCUMENT_INTELLIGENCE, SCREEN_INTELLIGENCE,
     IMAGE_GENERATION, AUDIO_OVERVIEW, PRESENTATION, INTENT_ROUTER, DEEP_RESEARCH,
-    APP_EXECUTION, CONTACT_EXECUTION, ALARM_TIMER, REMINDERS, WEATHER, NAVIGATION,
+    APP_EXECUTION, CONTACT_EXECUTION, ALARM_TIMER, REMINDERS, WEATHER, NAVIGATION, BROWSER,
     MARKET_DATA, CALCULATOR, TRANSLATION, LEARNING, QR_BARCODE, DEVICE_CONTROL
 }
 
@@ -119,7 +119,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.READY, "Native Kokoro English TTS runs through sherpa-onnx; model delivery uses a public Hugging Face manifest with resumable byte-range downloads and SHA-256 verification, then runs offline on-device. Android TTS remains the fallback."),
         EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.READY, "Hands-free turn-taking voice sessions with automatic listening recovery, bounded exponential retry after recoverable recognizer errors, and speech-response resumption; simultaneous full-duplex VAD/barge-in remains unavailable."),
         EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.READY, "Local image understanding supports text OCR and QR/barcode decoding on supplied bitmaps; live CameraX capture and multimodal provider analysis are not wired."),
-        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.READY, "TXT, CSV, DOCX and XLSX extraction, structured bounded CSV parsing, PDF page OCR and optional AI document analysis; XLSX formulas are reported with cached values when present."),
+        EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.READY, "TXT, CSV, Markdown, HTML, JSON, XML, DOCX and XLSX extraction, HTTP(S) link extraction, structured bounded CSV parsing, PDF page OCR and optional AI document analysis; XLSX formulas are reported with cached values when present."),
         EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.READY, "User-consented Live View samples the shared screen about every two seconds and, when Android 10+, RECORD_AUDIO permission, and the source app's capture policy allow it, samples eligible app playback (never microphone input); screen/audio stay in private app cache and are sent for multimodal analysis only after a user question; the persistent notification provides Stop."),
         EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.READY, "Uses the classic keyless Pollinations image endpoint; public free-tier requests are rate-limited and availability can change."),
         EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.READY, "Android TTS can export a spoken audio file; two-speaker dialogue generation and podcast-style mixing are not yet wired."),
@@ -132,6 +132,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.REMINDERS, "Reminders", EngineState.READY, "Local scheduled notifications are persisted and restored after reboot; Android 13+ notification permission must be granted for visible alerts."),
         EngineCapability(AuroraEngineId.WEATHER, "Weather", EngineState.READY, "Live Open-Meteo weather and city geocoding."),
         EngineCapability(AuroraEngineId.NAVIGATION, "Navigation", EngineState.READY, "OSRM route planning exists; turn-by-turn background navigation and live GPS are not wired."),
+        EngineCapability(AuroraEngineId.BROWSER, "AURORA Browser", EngineState.READY, "Dedicated in-app WebView browser with user-entered URLs/searches, back/forward/reload, local page-text reading, and an optional AI action planner that shares page text only after consent. Clicks and non-password field fills require a second confirmation; age-gated and sensitive transactions are blocked. File/content access is disabled; forms are never submitted automatically."),
         EngineCapability(AuroraEngineId.MARKET_DATA, "Market data", EngineState.READY, "Specialised live crypto/equity/FX quotes; broad statistics, SEO, business intelligence, dataset analysis and evidence-backed forecasting are handled through the Deep Research intelligence workflow."),
         EngineCapability(AuroraEngineId.CALCULATOR, "Calculator", EngineState.READY, "Offline arithmetic parser; no eval or arbitrary code execution."),
         EngineCapability(AuroraEngineId.TRANSLATION, "Translation", EngineState.READY, "Can route translation prompts through the configured AI repository."),
@@ -172,6 +173,7 @@ class AuroraEngineSuite(
             match(AuroraEngineId.PRESENTATION, listOf("create slides", "make a presentation", "build a powerpoint", "presentation about"), "Presentation request"),
             match(AuroraEngineId.WEATHER, listOf("weather", "temperature", "forecast"), "Weather query"),
             match(AuroraEngineId.NAVIGATION, listOf("directions", "navigate", "route to", "how do i get"), "Route query"),
+            match(AuroraEngineId.BROWSER, listOf("open browser", "launch browser", "browse the web", "open a website", "go to website"), "User-requested browser navigation"),
             match(AuroraEngineId.MARKET_DATA, listOf("stock price", "share price", "bitcoin price", "ethereum price", "crypto price", "exchange rate", "forex rate", "market quote", "ticker", "quote for"), "Live market quote request"),
             match(AuroraEngineId.CALCULATOR, listOf("calculate", "compute", "plus", "minus", "multiplied", "divided by"), "Calculation query"),
             match(AuroraEngineId.TRANSLATION, listOf("translate", "in french", "in yoruba", "in hausa", "in igbo"), "Translation query"),
@@ -662,10 +664,9 @@ class AuroraEngineSuite(
         withContext(Dispatchers.IO) {
             runCatching {
                 val mime = appContext.contentResolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
-                val name = displayName.lowercase(Locale.ROOT)
                 val extracted = appContext.contentResolver.openInputStream(uri)?.use { input ->
                     when {
-                        name.endsWith(".docx") || mime.contains("wordprocessingml") -> {
+                        AuroraDocumentFormatDetector.detect(displayName, mime) == AuroraDocumentFormat.DOCX -> {
                             val xml = ZipInputStream(input).use { zip ->
                                 var documentXml = ""
                                 while (true) {
@@ -704,14 +705,23 @@ class AuroraEngineSuite(
                                 (0 until nodes.length).joinToString(" ") { nodes.item(it).textContent }
                             }
                         }
-                        name.endsWith(".xlsx") || mime.contains("spreadsheetml") ->
+                        AuroraDocumentFormatDetector.detect(displayName, mime) == AuroraDocumentFormat.XLSX ->
                             extractXlsx(input)
-                        name.endsWith(".txt") || name.endsWith(".csv") || mime.startsWith("text/") ->
+                        AuroraDocumentFormatDetector.detect(displayName, mime) == AuroraDocumentFormat.TEXT ->
                             readTextLimited(input, MAX_TEXT_DOCUMENT_BYTES)
-                        else -> throw IllegalArgumentException("Supported local formats: TXT, CSV, DOCX and XLSX. Use PDF OCR for PDF files.")
+                        AuroraDocumentFormatDetector.detect(displayName, mime) == AuroraDocumentFormat.PDF_OCR ->
+                            throw IllegalArgumentException("PDF files use the dedicated PDF OCR workflow.")
+                        else -> throw IllegalArgumentException("Unsupported document type. Supported formats: TXT, CSV, Markdown, HTML, JSON, XML, DOCX and XLSX; PDF uses OCR.")
                     }
                 } ?: throw IllegalArgumentException("Could not open the selected document.")
-                EngineResult(true, "Extracted " + extracted.length + " characters.", extracted.take(200000))
+                val links = AuroraDocumentLinkExtractor.extract(extracted)
+                val withLinks = if (links.isEmpty()) extracted else
+                    extracted + "\n\nExtracted links:\n" + links.joinToString("\n")
+                EngineResult(
+                    true,
+                    "Extracted " + extracted.length + " characters and " + links.size + " web link(s).",
+                    withLinks.take(200000)
+                )
             }.getOrElse { EngineResult(false, it.message ?: "Document extraction failed.") }
         }
 

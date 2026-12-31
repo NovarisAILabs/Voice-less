@@ -105,3 +105,28 @@ test("reports missing Firebase Admin credentials without exposing secrets", asyn
   assert.equal(body.ok, false);
   assert.match(body.error, /not configured/);
 });
+
+test("health reports provider readiness without exposing credential values", async () => {
+  const response = await worker.fetch(new Request("https://voice-less.test/health"), env());
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.providers.gemini, true);
+  assert.equal(body.providers.groq, true);
+  assert.equal(JSON.stringify(body).includes("test-gemini"), false);
+  assert.equal(JSON.stringify(body).includes("test-groq"), false);
+  assert.equal(body.routing, "gemini-primary-groq-fallback");
+});
+
+test("returns a safe gateway error when neither provider is configured", async (t) => {
+  const mock = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("Provider must not be called without credentials");
+  });
+  const response = await worker.fetch(makeRequest(payload), {
+    CHAT_RATE_LIMITER: { limit: async () => ({ success: true }) }
+  });
+  const body = await response.json();
+  assert.equal(response.status, 502);
+  assert.equal(body.ok, false);
+  assert.match(body.error, /All configured AI providers failed/);
+  assert.equal(mock.mock.callCount(), 0);
+});

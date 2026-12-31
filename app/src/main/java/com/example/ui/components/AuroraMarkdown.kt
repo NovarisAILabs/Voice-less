@@ -2,12 +2,23 @@ package com.example.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
+import coil.compose.AsyncImage
+import com.example.domain.model.SourceItem
+import com.example.data.widgets.WikimediaPhotoHydrator
+import com.example.data.widgets.extractHydratedGalleryItems
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
@@ -44,6 +56,13 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import android.annotation.SuppressLint
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import com.example.ui.theme.InstrumentSansFontFamily
 import com.example.ui.theme.LocalAuroraColors
 import com.example.ui.theme.MonoTextStyle
@@ -76,6 +95,15 @@ fun MarkdownRichText(
     val codeBg = if (ext.isDark) Color(0xFF1F2437) else ext.surfaceHigh
     val bodySp = baseFontSizeSp.coerceIn(13f, 24f)
     val lineHeightSp = (bodySp * 1.48f)
+    var inAppLink by remember { mutableStateOf<String?>(null) }
+    val openLink: (String) -> Unit = { candidate ->
+        val parsed = runCatching { android.net.Uri.parse(candidate) }.getOrNull()
+        if (parsed?.scheme.equals("https", true) && !parsed?.host.isNullOrBlank()) {
+            inAppLink = candidate
+        } else if (parsed?.scheme.equals("http", true) && !parsed?.host.isNullOrBlank()) {
+            inAppLink = candidate.replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+        }
+    }
 
     val sanitized = remember(markdown, isStreaming) {
         sanitizeMarkdownForDisplay(markdown, isStreaming)
@@ -97,7 +125,7 @@ fun MarkdownRichText(
 
                 is MarkdownBlock.Heading -> {
                     val annotated = remember(block.text, textColor, linkColor, codeBg) {
-                        parseInlineMarkdown(block.text, textColor, linkColor, codeBg)
+                        parseInlineMarkdown(block.text, textColor, linkColor, codeBg, openLink)
                     }
                     Text(
                         text = annotated,
@@ -172,6 +200,127 @@ fun MarkdownRichText(
                         code = block.code,
                         isDark = ext.isDark
                     )
+                }
+            }
+        }
+    }
+    inAppLink?.let { url ->
+        AuroraInAppBrowserDialog(url = url, onDismiss = { inAppLink = null })
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun AuroraInAppBrowserDialog(url: String, onDismiss: () -> Unit) {
+    var webView by remember(url) { mutableStateOf<WebView?>(null) }
+    androidx.compose.runtime.LaunchedEffect(url) {
+        webView?.loadUrl(url)
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("AURORA · In-app page", style = MaterialTheme.typography.titleSmall)
+                    androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") }
+                }
+                AndroidView(
+                    modifier = Modifier.fillMaxWidth().height(560.dp),
+                    factory = { context ->
+                        WebView(context).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            settings.javaScriptCanOpenWindowsAutomatically = false
+                            settings.setSupportMultipleWindows(false)
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                    val target = request?.url ?: return true
+                                    return when (target.scheme?.lowercase()) {
+                                        "https" -> false
+                                        "http" -> {
+                                            view?.loadUrl(target.toString().replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://"))
+                                            true
+                                        }
+                                        else -> true
+                                    }
+                                }
+                            }
+                            webView = this
+                            loadUrl(url)
+                        }
+                    },
+                    update = { view ->
+                        webView = view
+                    },
+                    onRelease = { view ->
+                        if (webView === view) webView = null
+                        runCatching { view.stopLoading(); view.loadUrl("about:blank"); view.removeAllViews(); view.destroy() }
+                    }
+                )
+            }
+        }
+    }
+}
+
+
+/** Small, source-grounded image strip for research results. Photos are resolved from Wikimedia/Wikipedia. */
+@Composable
+fun ResearchImageGallery(sources: List<SourceItem>, modifier: Modifier = Modifier) {
+    var photos by remember(sources) { mutableStateOf(emptyList<com.example.data.widgets.HydratedGalleryItem>()) }
+    var loading by remember(sources) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(sources) {
+        val queries = sources.asSequence()
+            .map { it.title.trim().take(100) }
+            .filter { it.length >= 8 }
+            .distinct()
+            .take(4)
+            .toList()
+        if (queries.isEmpty()) {
+            photos = emptyList()
+            return@LaunchedEffect
+        }
+        loading = true
+        val fragment = queries.joinToString("\n") { query ->
+            val safe = query.replace("&", "&amp;").replace("\"", "&quot;").replace("<", " ").replace(">", " ")
+            """<img data-img-query="$safe" alt="$safe" />"""
+        }
+        val hydrated = withContext(Dispatchers.IO) {
+            runCatching {
+                val html = WikimediaPhotoHydrator().hydrateHtml(fragment).first
+                extractHydratedGalleryItems(html)
+            }.getOrDefault(emptyList())
+        }
+        photos = hydrated.distinctBy { it.url }.take(8)
+        loading = false
+    }
+    if (photos.isNotEmpty() || loading) {
+        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Research images", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                if (loading) androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.5.dp)
+                Text("· Wikimedia / Wikipedia", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                photos.forEach { photo ->
+                    Column(modifier = Modifier.width(156.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        AsyncImage(
+                            model = photo.url,
+                            contentDescription = photo.caption,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(12.dp))
+                        )
+                        Text(photo.caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
+                        Text(photo.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
                 }
             }
         }
@@ -357,7 +506,8 @@ internal fun parseInlineMarkdown(
     text: String,
     baseColor: Color,
     linkColor: Color,
-    codeBg: Color
+    codeBg: Color,
+    onOpenLink: (String) -> Unit = {}
 ): AnnotatedString = buildAnnotatedString {
     var i = 0
     while (i < text.length) {
@@ -380,7 +530,8 @@ internal fun parseInlineMarkdown(
                                             fontWeight = FontWeight.Medium,
                                             textDecoration = TextDecoration.Underline
                                         )
-                                    )
+                                    ),
+                                    linkInteractionListener = LinkInteractionListener { onOpenLink(url) }
                                 )
                             ) {
                                 append(label)

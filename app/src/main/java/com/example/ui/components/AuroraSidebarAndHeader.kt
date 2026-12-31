@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
@@ -95,16 +97,18 @@ fun AuroraTopHeader(
     onDismissMemoryPill: () -> Unit,
     onOpenOverlay: () -> Unit,
     onOpenAccessibility: () -> Unit = {},
+    onOpenBrowser: () -> Unit = {},
     onToggleCanvas: () -> Unit,
     onToggleTheme: () -> Unit
 ) {
     val ext = LocalAuroraColors.current
     val title = when (activeView) {
-        WorkspaceView.CHAT -> "AURORA"
+        WorkspaceView.CHAT -> "Chat"
         WorkspaceView.UNIVERSAL -> "Universal Workspace"
         WorkspaceView.EXPLORE -> "Explore"
-        WorkspaceView.PLUGINS -> "Plugins & Tools"
+        WorkspaceView.PLUGINS -> "Plugins"
         WorkspaceView.SETTINGS -> "Settings"
+        WorkspaceView.THEMES -> "Theme Studio"
     }
 
     Surface(
@@ -116,8 +120,8 @@ fun AuroraTopHeader(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .height(56.dp)
-                    .padding(horizontal = 8.dp),
+                    .height(if (showMenuButton) 56.dp else 64.dp)
+                    .padding(horizontal = if (showMenuButton) 16.dp else 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -135,12 +139,15 @@ fun AuroraTopHeader(
                     } else {
                         Spacer(Modifier.width(8.dp))
                     }
+                    Icon(Icons.Default.AutoAwesome, contentDescription = "AURORA", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(7.dp))
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (activeView == WorkspaceView.CHAT) {
                     Spacer(Modifier.width(8.dp))
                     Surface(
                         shape = CircleShape,
@@ -166,13 +173,14 @@ fun AuroraTopHeader(
                             )
                         }
                     }
+                    }
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (showMemoryPill) {
+                    if (showMemoryPill && !showMenuButton) {
                         Surface(
                             shape = CircleShape,
                             color = ext.successContainer.copy(alpha = 0.75f),
@@ -200,8 +208,19 @@ fun AuroraTopHeader(
                         }
                     }
 
+                    IconButton(
+                        onClick = onOpenBrowser,
+                        modifier = Modifier.testTag("aurora_browser_button")
+                    ) {
+                        Icon(
+                            Icons.Default.Public,
+                            contentDescription = "Open AURORA Browser",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
                     // System Overlay Mode Button
-                    Surface(
+                    if (!showMenuButton) Surface(
                         shape = CircleShape,
                         color = ext.surfaceContainer,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -221,7 +240,7 @@ fun AuroraTopHeader(
                         }
                     }
 
-                    IconButton(
+                    if (!showMenuButton) IconButton(
                         onClick = onOpenAccessibility,
                         modifier = Modifier.testTag("header_accessibility_button")
                     ) {
@@ -232,7 +251,7 @@ fun AuroraTopHeader(
                         )
                     }
 
-                    if (hasArtifact) {
+                    if (hasArtifact && !showMenuButton) {
                         IconButton(
                             onClick = onToggleCanvas,
                             modifier = Modifier.testTag("toggle_canvas_button")
@@ -241,7 +260,7 @@ fun AuroraTopHeader(
                         }
                     }
 
-                    IconButton(
+                    if (!showMenuButton) IconButton(
                         onClick = onToggleTheme,
                         modifier = Modifier.testTag("theme_toggle_button")
                     ) {
@@ -253,6 +272,66 @@ fun AuroraTopHeader(
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        }
+    }
+}
+
+@Composable
+fun AuroraMobileBottomDock(
+    activeView: WorkspaceView,
+    onSelectView: (WorkspaceView) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val items = listOf(
+        Triple(WorkspaceView.CHAT, Icons.Default.ChatBubbleOutline, "Chat"),
+        Triple(WorkspaceView.EXPLORE, Icons.Default.Explore, "Explore"),
+        Triple(WorkspaceView.PLUGINS, Icons.Default.Extension, "Plugins"),
+        Triple(WorkspaceView.THEMES, Icons.Default.Palette, "Theme"),
+        Triple(WorkspaceView.SETTINGS, Icons.Default.Settings, "Settings")
+    )
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .height(66.dp),
+        shape = RoundedCornerShape(34.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f)),
+        tonalElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            items.forEach { (view, icon, label) ->
+                val selected = activeView == view
+                Surface(
+                    modifier = Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
+                        .clickable { onSelectView(view) },
+                    shape = CircleShape,
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -285,9 +364,9 @@ fun AuroraSidebarContent(
 
     Column(
         modifier = Modifier
-            .width(276.dp)
+            .width(264.dp)
             .fillMaxHeight()
-            .background(ext.surfaceLow)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f))
             .statusBarsPadding()
     ) {
         // Brand Header
@@ -310,7 +389,7 @@ fun AuroraSidebarContent(
                 }
                 Column {
                     Text("AURORA", style = MaterialTheme.typography.titleMedium)
-                    Text("Novaris AI Labs", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("v2.4 · Novaris AI Labs", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (onCloseSidebar != null) {
@@ -402,8 +481,9 @@ fun AuroraSidebarContent(
         ) {
             SidebarNavRow("Chat", Icons.Default.ChatBubbleOutline, activeView == WorkspaceView.CHAT, onClick = { onSelectView(WorkspaceView.CHAT) })
             SidebarNavRow("Explore", Icons.Default.Explore, activeView == WorkspaceView.EXPLORE, onClick = { onSelectView(WorkspaceView.EXPLORE) })
+            SidebarNavRow("Theme Studio", Icons.Default.AutoAwesome, activeView == WorkspaceView.THEMES, onClick = { onSelectView(WorkspaceView.THEMES) })
             SidebarNavRow(
-                label = "Plugins & Tools",
+                label = "Plugins",
                 icon = Icons.Default.Extension,
                 selected = activeView == WorkspaceView.PLUGINS,
                 badge = activePluginCount.toString(),
