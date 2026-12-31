@@ -124,7 +124,10 @@ class AuroraGlassCoreView @JvmOverloads constructor(
         const val FRAGMENT = """
             precision highp float;
             varying vec2 vUv;
-            uniform float uTime;\n            uniform float uState;\n            uniform float uAudioLevel;\n            const float PI = 3.14159265359;
+            uniform float uTime;
+            uniform float uState;
+            uniform float uAudioLevel;
+            const float PI = 3.14159265359;
 
             float hash(vec3 p) {
                 p = fract(p * 0.3183099 + vec3(.1,.2,.3));
