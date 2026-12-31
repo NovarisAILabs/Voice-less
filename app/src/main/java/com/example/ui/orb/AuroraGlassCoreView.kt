@@ -2,6 +2,7 @@ package com.example.ui.orb
 
 import android.content.Context
 import android.opengl.GLES20
+import android.graphics.PixelFormat
 import android.opengl.GLSurfaceView
 import android.util.AttributeSet
 import java.nio.ByteBuffer
@@ -27,6 +28,9 @@ class AuroraGlassCoreView @JvmOverloads constructor(
 
     init {
         setEGLContextClientVersion(2)
+        setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+        holder.setFormat(PixelFormat.TRANSLUCENT)
+        setZOrderMediaOverlay(true)
         setRenderer(coreRenderer)
         renderMode = RENDERMODE_CONTINUOUSLY
         preserveEGLContextOnPause = true
@@ -55,7 +59,9 @@ class AuroraGlassCoreView @JvmOverloads constructor(
         private lateinit var vertices: FloatBuffer
 
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-            GLES20.glClearColor(0.015f, 0.02f, 0.06f, 0f)
+            GLES20.glClearColor(0f, 0f, 0f, 0f)
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
             val vertexShader = compile(GLES20.GL_VERTEX_SHADER, VERTEX)
             val fragmentShader = compile(GLES20.GL_FRAGMENT_SHADER, FRAGMENT)
             program = GLES20.glCreateProgram().also {
