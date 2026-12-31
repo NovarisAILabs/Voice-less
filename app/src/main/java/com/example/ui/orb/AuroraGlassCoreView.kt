@@ -168,7 +168,7 @@ class AuroraGlassCoreView @JvmOverloads constructor(
                 col += vec3(.12,.42,1.0)*ring;
                 col += vec3(.42,.12,1.0)*exp(-ringB*42.0)*.10;
 
-                float vignette = smoothstep(.92,.12,length(p));
+                float vignette = 1.0 - smoothstep(.12,.92,length(p));
                 col *= vignette;
                 gl_FragColor = vec4(col, max(alpha, ring*.5));
             }
