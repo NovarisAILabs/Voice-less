@@ -56,7 +56,17 @@ class AuroraOnboardingActivity : ComponentActivity() {
         setContent { AuroraWelcomeExperience(onContinue = ::finishOnboarding, onGlassViewCreated = { glassCoreView = it }) }
     }
 
-    override fun onResume() {\n        super.onResume()\n        glassCoreView?.onResume()\n    }\n\n    override fun onPause() {\n        glassCoreView?.onPause()\n        super.onPause()\n    }\n\n    private fun finishOnboarding() {
+    override fun onResume() {
+        super.onResume()
+        glassCoreView?.onResume()
+    }
+
+    override fun onPause() {
+        glassCoreView?.onPause()
+        super.onPause()
+    }
+
+    private fun finishOnboarding() {
         getSharedPreferences("aurora_onboarding", MODE_PRIVATE)
             .edit().putBoolean("welcome_seen", true).apply()
         startActivity(Intent(this, MainActivity::class.java).apply {
