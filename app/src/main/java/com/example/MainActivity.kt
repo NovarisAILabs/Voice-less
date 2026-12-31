@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.onboarding.AuroraOnboardingActivity
 import com.example.assistant.launchAuroraSystemOverlay
 import com.example.di.AuroraAppContainer
 import com.example.domain.model.OrbState
@@ -90,6 +91,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // First-run welcome experience is skippable and shown once per installation.
+        // The onboarding Activity records completion before returning to the main app.
+        val onboardingPrefs = getSharedPreferences("aurora_onboarding", MODE_PRIVATE)
+        val isOnboardingComplete = onboardingPrefs.getBoolean("welcome_seen", false)
+        val isOnboardingLaunch = intent?.component?.className == AuroraOnboardingActivity::class.java.name
+        if (!isOnboardingComplete && !isOnboardingLaunch) {
+            startActivity(Intent(this, AuroraOnboardingActivity::class.java))
+            finish()
+            return
+        }
 
         val crashPrefs = getSharedPreferences(CRASH_PREFS, MODE_PRIVATE)
         val previousCrash = crashPrefs.getString(KEY_LAST_CRASH, null)
