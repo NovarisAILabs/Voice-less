@@ -47,14 +47,16 @@ import com.example.MainActivity
 import com.example.ui.orb.AuroraGlassCoreView
 
 class AuroraOnboardingActivity : ComponentActivity() {
+    private var glassCoreView: AuroraGlassCoreView? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(5, 8, 22)
         window.navigationBarColor = android.graphics.Color.rgb(5, 8, 22)
-        setContent { AuroraWelcomeExperience(onContinue = ::finishOnboarding) }
+        setContent { AuroraWelcomeExperience(onContinue = ::finishOnboarding, onGlassViewCreated = { glassCoreView = it }) }
     }
 
-    private fun finishOnboarding() {
+    override fun onResume() {\n        super.onResume()\n        glassCoreView?.onResume()\n    }\n\n    override fun onPause() {\n        glassCoreView?.onPause()\n        super.onPause()\n    }\n\n    private fun finishOnboarding() {
         getSharedPreferences("aurora_onboarding", MODE_PRIVATE)
             .edit().putBoolean("welcome_seen", true).apply()
         startActivity(Intent(this, MainActivity::class.java).apply {
@@ -65,7 +67,7 @@ class AuroraOnboardingActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AuroraWelcomeExperience(onContinue: () -> Unit) {
+private fun AuroraWelcomeExperience(onContinue: () -> Unit, onGlassViewCreated: (AuroraGlassCoreView) -> Unit) {
     var page by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val background = Brush.verticalGradient(
@@ -89,7 +91,7 @@ private fun AuroraWelcomeExperience(onContinue: () -> Unit) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().size(330.dp),
-                    factory = { ctx -> AuroraGlassCoreView(ctx) },
+                    factory = { ctx -> AuroraGlassCoreView(ctx).also(onGlassViewCreated) },
                     update = { it.setMotionEnabled(true) }
                 )
             }
