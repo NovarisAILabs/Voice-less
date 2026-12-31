@@ -99,7 +99,7 @@ import com.example.ui.OverlayUiState
 import com.example.ui.components.AuroraAccessibilityMenu
 import com.example.ui.components.AuroraCallReminderStage
 import com.example.ui.components.DynamicLiveCardItem
-import com.example.ui.components.FluidAuroraOrb
+import com.example.ui.orb.AuroraGlassCoreOverlayOrb
 import com.example.ui.theme.AuroraColors
 import com.example.ui.theme.MonoTextStyle
 
@@ -540,9 +540,9 @@ fun AuroraAmbientOverlay(
                         }
                     }
 
-                    // Centered Fluid Aurora Orb straddling the top edge of the dock
-                    FluidAuroraOrb(
-                        orbState = orbState,
+                    // Shared real-time Glass Core orb. The main chat does not render this component.
+                    AuroraGlassCoreOverlayOrb(
+                        voiceState = orbState.name,
                         audioLevel = audioLevel,
                         onClick = {
                             if (!hasAudioPermission && orbState == OrbState.IDLE) {
@@ -551,6 +551,7 @@ fun AuroraAmbientOverlay(
                                 onOrbClick(hasAudioPermission)
                             }
                         },
+                        diameter = 148.dp,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .offset(y = (-14).dp)
