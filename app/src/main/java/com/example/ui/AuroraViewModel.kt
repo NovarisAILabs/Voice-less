@@ -794,7 +794,25 @@ class AuroraViewModel(
 Treat this as a general analytical assignment, not a finance-only request. Determine the relevant domain from the user's question (for example SEO, web analytics, business, education, demographics, science, public policy, markets or another field). Use supplied data and the gathered research evidence where available. Separate observed facts from estimates and assumptions; state metric definitions, units, sample sizes, date ranges and geographic scope when known. Show the method for important calculations, compare like with like, identify missing or biased data, and never invent figures, rankings, traffic, search volume or forecasts. Distinguish correlation from causation and label projections as estimates with assumptions. For SEO, consider technical health, crawl/indexability, content relevance, search intent, keyword coverage, backlinks, page experience, rankings and conversions only where evidence supports them. Give actionable findings and prioritise them by impact and confidence. Use concise tables or chart-ready summaries when they materially improve understanding; do not fabricate chart data."""
             } else ""
 
-            val providerPrompt = raw + researchContext + dataIntelligenceContext
+            // Read the editable Identity Studio profile for each turn so changes take effect
+            // immediately without requiring an app restart or a second settings store.
+            val identityPrefs = applicationContext.getSharedPreferences("aurora_onboarding", Context.MODE_PRIVATE)
+            val identityName = identityPrefs.getString("assistant_name", "AURORA")?.trim().orEmpty().ifBlank { "AURORA" }
+            val identityPersonality = identityPrefs.getString("personality", "Balanced")?.trim().orEmpty().ifBlank { "Balanced" }
+            val identityLanguage = identityPrefs.getString("language", "English")?.trim().orEmpty().ifBlank { "English" }
+            val identityInterests = identityPrefs.getString("interests", "")?.trim().orEmpty()
+            val identityVoiceName = identityPrefs.getString("voice", settings.value.selectedVoice)
+                ?.trim().orEmpty().ifBlank { settings.value.selectedVoice }
+            val identityContext = buildString {
+                append("\n\n[AURORA PERSONAL IDENTITY — user-configured preferences]")
+                append("\nAssistant name: ").append(identityName)
+                append("\nPersonality: ").append(identityPersonality)
+                append("\nPreferred response language: ").append(identityLanguage)
+                if (identityInterests.isNotBlank()) append("\nUser-provided interests: ").append(identityInterests.take(180))
+                append("\nApply these preferences naturally while answering. Do not claim to be a human or imply capabilities you do not have.")
+                append("\nKeep technical names, code, URLs and quoted source material unchanged when needed.")
+            }
+            val providerPrompt = raw + researchContext + dataIntelligenceContext + identityContext
             if (isDeepResearchRequest) {
                 updateAssistantMessage(assistantId) {
                     it.copy(thinkingLabel = if (researchInfo != null) "Blending research into your answer..." else "Preparing your answer...")
@@ -879,7 +897,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                                     voiceEngine.enqueueSpeechSentence(
                                         sentence = sentence,
                                         speed = settings.value.speechSpeed,
-                                        voiceName = settings.value.selectedVoice
+                                        voiceName = identityVoiceName
                                     )
                                 }
                             }
@@ -918,7 +936,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                             voiceEngine.enqueueSpeechSentence(
                                 sentence = tail,
                                 speed = settings.value.speechSpeed,
-                                voiceName = settings.value.selectedVoice
+                                voiceName = identityVoiceName
                             )
                         }
                         voiceEngine.markSpeechStreamComplete()
@@ -996,7 +1014,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                                 voiceEngine.enqueueSpeechSentence(
                                     sentence = sentence,
                                     speed = settings.value.speechSpeed,
-                                    voiceName = settings.value.selectedVoice
+                                    voiceName = identityVoiceName
                                 )
                             }
                         }
@@ -1084,7 +1102,7 @@ Treat this as a general analytical assignment, not a finance-only request. Deter
                                 voiceEngine.enqueueSpeechSentence(
                                     sentence = tail,
                                     speed = settings.value.speechSpeed,
-                                    voiceName = settings.value.selectedVoice
+                                    voiceName = identityVoiceName
                                 )
                             }
                             voiceEngine.markSpeechStreamComplete()
