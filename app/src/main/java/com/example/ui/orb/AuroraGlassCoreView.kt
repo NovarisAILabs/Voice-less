@@ -48,7 +48,7 @@ class AuroraGlassCoreView @JvmOverloads constructor(
     private class GlassCoreRenderer : Renderer {
         private var program = 0
         private var time = 0f
-        private var lastNanos = 0L\n        private var lastFrameNanos = 0L
+        private var lastNanos = 0L
         @Volatile private var voiceState = "IDLE"
         @Volatile private var voiceLevel = 0.12f
 
