@@ -1,13 +1,11 @@
 package com.example.assistant
 
 import android.Manifest
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.provider.Settings.Secure
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -173,14 +171,4 @@ class AuroraPermissionCenterActivity : ComponentActivity() {
             }
         }
     }
-}
-
-/** Returns false unless an actual declared AccessibilityService component is enabled. */
-fun isAURORAAccessibilityServiceEnabled(context: Context): Boolean {
-    val enabled = Secure.getString(context.contentResolver, Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-    val expected = android.content.ComponentName(
-        context.packageName,
-        "com.example.assistant.AuroraDeviceAccessibilityService"
-    ).flattenToString()
-    return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
 }
