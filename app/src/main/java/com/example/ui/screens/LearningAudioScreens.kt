@@ -197,6 +197,20 @@ fun AudioOverviewScreen(engineSuite: AuroraEngineSuite, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
         }
+        Button(enabled = !busy && source.trim().length >= 40, onClick = {
+            busy = true
+            status = "Drafting a lesson conversation with AI…"
+            scope.launch {
+                val result = engineSuite.generateAudioDialogueScript(source.trim(), dialogue.size.coerceAtLeast(2))
+                busy = false
+                @Suppress("UNCHECKED_CAST")
+                val lines = result.payload as? List<String>
+                if (result.success && lines != null) {
+                    dialogue = lines
+                    status = result.text + " You can edit every line before synthesis."
+                } else status = result.text
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Drafting dialogue…" else "Draft dialogue from lesson notes") }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(enabled = dialogue.size < 20, onClick = { dialogue = dialogue + "" }, modifier = Modifier.weight(1f)) { Text("Add turn") }
             OutlinedButton(enabled = dialogue.size > 2, onClick = { dialogue = dialogue.dropLast(1) }, modifier = Modifier.weight(1f)) { Text("Remove last") }

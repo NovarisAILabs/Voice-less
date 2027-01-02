@@ -1420,6 +1420,48 @@ class AuroraEngineSuite(
     }
 
 
+    /** Drafts an alternating two-speaker script grounded in the user's lesson notes. */
+    suspend fun generateAudioDialogueScript(source: String, turnCount: Int = 6): EngineResult {
+        val notes = source.trim()
+        if (notes.length < 40) return EngineResult(false, "Add at least a few sentences of notes before drafting a dialogue.")
+        if (notes.length > 30000) return EngineResult(false, "Audio source notes are limited to 30,000 characters.")
+        val count = turnCount.coerceIn(2, 20)
+        val prompt = """
+            Turn the lesson notes below into a clear educational conversation between two speakers.
+            Return ONLY a valid JSON array of exactly $count short spoken dialogue lines as strings.
+            Alternate speakers starting with speaker A, then speaker B. Do not include speaker labels.
+            Keep the explanation accurate and grounded only in the notes. Use natural conversational language.
+            Do not include markdown fences or any text outside the JSON array.
+            NOTES:
+            $notes
+        """.trimIndent()
+        var response: String? = null
+        var failure: String? = null
+        return try {
+            ai.streamResponse(prompt, "auto", emptyList(), "normal").collect { event ->
+                when (event) {
+                    is AiStreamEvent.Completed -> response = event.fullMarkdown
+                    is AiStreamEvent.Error -> failure = event.message
+                    else -> Unit
+                }
+            }
+            if (failure != null) return EngineResult(false, failure!!)
+            val raw = response ?: return EngineResult(false, "The AI did not return a dialogue script.")
+            val start = raw.indexOf("[")
+            val end = raw.lastIndexOf("]")
+            if (start < 0 || end <= start) return EngineResult(false, "The AI response was not a dialogue list.")
+            val array = org.json.JSONArray(raw.substring(start, end + 1))
+            val lines = (0 until array.length()).mapNotNull { array.optString(it).trim().takeIf(String::isNotBlank) }
+            if (lines.size != count || lines.any { it.length > 6000 }) {
+                EngineResult(false, "The dialogue draft was incomplete or too long. Please try again.")
+            } else EngineResult(true, "Drafted a $count-turn two-speaker lesson conversation.", lines)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            EngineResult(false, error.message ?: "Dialogue drafting failed.")
+        }
+    }
+
     /**
      * Synthesizes an alternating two-speaker overview and combines the Kokoro PCM
      * WAV segments into one playable mono WAV file. Dialogue/script writing remains
