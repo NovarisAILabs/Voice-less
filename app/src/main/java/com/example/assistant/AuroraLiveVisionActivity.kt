@@ -1,7 +1,7 @@
 package com.example.assistant
 
 import android.Manifest
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.Gravity
@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicLong
  * User-started live camera intelligence. Camera frames are analyzed on-device;
  * only the latest result is shown and nothing is uploaded or stored.
  */
-class AuroraLiveVisionActivity : Activity() {
+class AuroraLiveVisionActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var statusView: TextView
     private lateinit var modeButton: Button
