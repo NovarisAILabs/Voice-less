@@ -130,3 +130,45 @@ test("returns a safe gateway error when neither provider is configured", async (
   assert.match(body.error, /All configured AI providers failed/);
   assert.equal(mock.mock.callCount(), 0);
 });
+
+test("generates images through the Cloudflare Workers AI binding", async (t) => {
+  let modelUsed = "";
+  let receivedPrompt = "";
+  const bytes = new Uint8Array([137, 80, 78, 71]);
+  const response = await worker.fetch(new Request("https://voice-less.test/v1/images", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "127.0.0.1" },
+    body: JSON.stringify({ prompt: "A calm aurora over a mountain lake" })
+  }), {
+    AI: { run: async (model, input) => {
+      modelUsed = model;
+      receivedPrompt = input.prompt;
+      return { image: bytes };
+    } },
+    IMAGE_MODEL: "@cf/black-forest-labs/flux-2-klein-9b",
+    IMAGE_RATE_LIMITER: { limit: async () => ({ success: true }) }
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Content-Type"), "image/png");
+  assert.equal(modelUsed, "@cf/black-forest-labs/flux-2-klein-9b");
+  assert.equal(receivedPrompt, "A calm aurora over a mountain lake");
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes);
+});
+
+test("rejects image requests without a prompt", async () => {
+  const response = await worker.fetch(new Request("https://voice-less.test/v1/images", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt: " " })
+  }), { AI: { run: async () => { throw new Error("must not run"); } } });
+  assert.equal(response.status, 400);
+});
+
+test("reports missing Workers AI image binding clearly", async () => {
+  const response = await worker.fetch(new Request("https://voice-less.test/v1/images", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt: "A blue flower" })
+  }), {});
+  assert.equal(response.status, 503);
+});
