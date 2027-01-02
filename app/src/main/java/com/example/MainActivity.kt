@@ -580,6 +580,12 @@ fun AuroraApp(
                                 )
                             }
 
+                            WorkspaceView.LEARNING -> {
+                                com.example.ui.screens.LearningScreen(viewModel.engineSuite) { viewModel.switchView(WorkspaceView.CHAT) }
+                            }
+                            WorkspaceView.AUDIO_OVERVIEW -> {
+                                com.example.ui.screens.AudioOverviewScreen(viewModel.engineSuite) { viewModel.switchView(WorkspaceView.CHAT) }
+                            }
                             WorkspaceView.THEMES -> {
                                 ThemeStudioScreen(themeMode = settings.themeMode, selectedPreset = settings.themePreset, onSetThemeMode = viewModel::setThemeMode, onSetThemePreset = viewModel::setThemePreset)
                             }
