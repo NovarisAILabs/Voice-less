@@ -103,16 +103,9 @@ class AuroraPermissionCenterActivity : ComponentActivity() {
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Open notification access settings") }
-                        Text("Cross-app overlay permission: " + if (overlayGranted) "Allowed" else "Not allowed")
-                        OutlinedButton(
-                            onClick = {
-                                if (Build.VERSION.SDK_INT >= 23) {
-                                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                                    status = "Review AURORA's display-over-other-apps access in Android Settings."
-                                } else status = "This Android version does not require special overlay access."
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Review display-over-other-apps access") }
+                        Text("Cross-app overlay: AURORA currently uses a translucent assistant Activity, not a TYPE_APPLICATION_OVERLAY window.")
+                        Text("Special display-over-other-apps access is therefore not requested or required by this build.", style = MaterialTheme.typography.bodySmall)
+
                         Text("Android AccessibilityService: " + if (accessibilityEnabled) "Enabled" else "Not installed / disabled")
                         OutlinedButton(
                             onClick = {
