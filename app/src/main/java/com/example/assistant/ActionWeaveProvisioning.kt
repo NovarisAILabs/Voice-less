@@ -56,6 +56,7 @@ object ActionWeaveAdapterProvisioner {
     const val RECORD_AUDIO = "android.permission.RECORD_AUDIO"
     const val ACCESS_COARSE_LOCATION = "android.permission.ACCESS_COARSE_LOCATION"
     const val POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
+    const val CAMERA = "android.permission.CAMERA"
 
     private val adapters = listOf(
         ActionWeaveAdapterSpec(
@@ -90,7 +91,7 @@ object ActionWeaveAdapterProvisioner {
             id = "android.camera.capture",
             capabilityId = "android.camera.capture",
             label = "Capture a photo",
-            requiredRuntimePermissions = setOf("android.permission.CAMERA"),
+            requiredRuntimePermissions = setOf(CAMERA),
             remoteConfigKey = "aurora_adapter_camera_capture"
         ),
         ActionWeaveAdapterSpec(
