@@ -202,17 +202,25 @@ export default {
         return json({ error: "An image prompt of 1–1200 characters is required." }, 400);
       }
       try {
+        const form = new FormData();
+        form.append("prompt", prompt);
+        form.append("width", "768");
+        form.append("height", "768");
+        const serialized = new Response(form);
         const generated = await env.AI.run(
           env.IMAGE_MODEL || "@cf/black-forest-labs/flux-2-klein-9b",
-          { prompt, width: 768, height: 768 }
+          { multipart: { body: serialized.body, contentType: serialized.headers.get("content-type") } }
         );
-        const imageBody = generated?.image ?? generated;
-        if (!imageBody) throw new Error("Workers AI returned no image data.");
-        return new Response(imageBody, {
+        if (typeof generated?.image !== "string" || !generated.image) {
+          throw new Error("Workers AI returned no base64 image data.");
+        }
+        const binary = atob(generated.image);
+        const imageBytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+        return new Response(imageBytes, {
           status: 200,
           headers: {
             ...corsHeaders,
-            "Content-Type": "image/png",
+            "Content-Type": "image/jpeg",
             "Cache-Control": "no-store",
             "X-AURORA-Image-Provider": "cloudflare-workers-ai"
           }
