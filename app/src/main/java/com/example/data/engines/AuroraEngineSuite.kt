@@ -1220,72 +1220,78 @@ class AuroraEngineSuite(
     }
 
     /**
-     * Generates an image through Pollinations' classic public endpoint.
-     * No API key is required by this endpoint; the provider applies rate limits.
-     * The generated file is kept in app cache, not permanent storage.
+     * Generates an image through the Voice-less Cloudflare Workers AI gateway.
+     * Provider credentials remain server-side; the generated image is validated
+     * and retained only in the app's private cache.
      */
     suspend fun generateImage(prompt: String): EngineResult = withContext(Dispatchers.IO) {
         val cleaned = prompt.trim()
         if (cleaned.isBlank()) return@withContext EngineResult(false, "An image prompt is required.")
         if (cleaned.length > 1200) return@withContext EngineResult(false, "Image prompts are limited to 1,200 characters.")
         var target: File? = null
+        var connection: java.net.HttpURLConnection? = null
         try {
-            val url = "https://image.pollinations.ai/prompt/" + Uri.encode(cleaned) + "?width=768&height=768"
-            val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-            connection.connectTimeout = 20000
-            connection.readTimeout = 90000
-            connection.requestMethod = "GET"
-            connection.setRequestProperty("Accept", "image/avif,image/webp,image/png,image/jpeg")
-            connection.setRequestProperty("User-Agent", "AURORA-Android/1.0")
-            try {
-                val status = connection.responseCode
-                if (status !in 200..299) {
-                    return@withContext EngineResult(false, when (status) {
-                        429 -> "The free image service is rate-limited. Please try again later."
-                        502, 503, 504 -> "The image service is temporarily unavailable."
-                        else -> "Image generation failed (HTTP " + status + ")."
-                    })
-                }
-                val mime = connection.contentType.orEmpty().substringBefore(';').trim().lowercase(Locale.ROOT)
-                val extension = when (mime) {
-                    "image/jpeg", "image/jpg" -> "jpg"
-                    "image/png" -> "png"
-                    "image/webp" -> "webp"
-                    else -> return@withContext EngineResult(false, "The image service returned an unsupported image format.")
-                }
-                val file = File(appContext.cacheDir, "aurora_image_" + System.currentTimeMillis() + "." + extension)
-                target = file
-                connection.inputStream.use { input ->
-                    file.outputStream().buffered().use { output ->
-                        val buffer = ByteArray(8192)
-                        var total = 0
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            total += count
-                            if (total > MAX_GENERATED_IMAGE_BYTES) {
-                                throw IllegalStateException("The generated image exceeded the 12 MB safety limit.")
-                            }
-                            output.write(buffer, 0, count)
+            val endpoint = "https://voice-less.schoolershubit5.workers.dev/v1/images"
+            connection = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 20000
+                readTimeout = 120000
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "image/png, application/json")
+            }
+            val payload = JSONObject().put("prompt", cleaned).toString().toByteArray(Charsets.UTF_8)
+            connection.outputStream.use { it.write(payload) }
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val detail = runCatching {
+                    (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText() }
+                }.getOrDefault("")
+                return@withContext EngineResult(false, when (status) {
+                    429 -> "Cloudflare image generation is rate-limited. Please try again later."
+                    503 -> "Cloudflare Workers AI is not configured for image generation yet."
+                    502, 504 -> "Cloudflare image generation is temporarily unavailable."
+                    else -> "Image generation failed (HTTP $status)." +
+                        detail.take(180).takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+                })
+            }
+            val mime = connection.contentType.orEmpty().substringBefore(';').trim().lowercase(Locale.ROOT)
+            if (mime != "image/png") {
+                return@withContext EngineResult(false, "Cloudflare returned an unexpected image format.")
+            }
+            val file = File(appContext.cacheDir, "aurora_image_" + System.currentTimeMillis() + ".png")
+            target = file
+            connection.inputStream.use { input ->
+                file.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_GENERATED_IMAGE_BYTES) {
+                            throw IllegalStateException("The generated image exceeded the 12 MB safety limit.")
                         }
+                        output.write(buffer, 0, count)
                     }
                 }
-                check(file.isFile && file.length() > 0L) { "The image service returned an empty image." }
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.absolutePath, bounds)
-                val pixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
-                check(bounds.outWidth > 0 && bounds.outHeight > 0 && pixels <= 40_000_000L) {
-                    "The image response was invalid or exceeded the 40-megapixel safety limit."
-                }
-                EngineResult(true, "Image generated and verified using the free public Pollinations endpoint.", file.absolutePath)
-            } finally {
-                connection.disconnect()
             }
+            check(file.isFile && file.length() > 0L) { "Cloudflare returned an empty image." }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val pixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
+            check(bounds.outWidth > 0 && bounds.outHeight > 0 && pixels <= 40_000_000L) {
+                "The image response was invalid or exceeded the 40-megapixel safety limit."
+            }
+            EngineResult(true, "Image generated and verified through Cloudflare Workers AI.", file.absolutePath)
         } catch (error: Exception) {
             target?.delete()
-            EngineResult(false, error.message ?: "Image generation could not connect to the public provider.")
+            EngineResult(false, error.message ?: "Cloudflare image generation could not complete.")
+        } finally {
+            connection?.disconnect()
         }
     }
+
     /** Explicitly downloads the free Kokoro model; no model bytes are fetched until requested. */
     suspend fun prepareKokoroVoiceModel(): EngineResult {
         return kokoroVoice.prepareModel().fold(
