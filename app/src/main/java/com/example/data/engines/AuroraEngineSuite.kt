@@ -94,6 +94,8 @@ data class FlashcardReviewSummary(
     val nextDueAtMillis: Long?
 )
 
+data class AudioDialogueTurn(val text: String, val voiceId: Int)
+
 /**
  * No hidden permissions are requested and no screen is changed by this service.
  * Sensitive actions use Android's explicit user-facing intents or existing controller.
@@ -1415,6 +1417,87 @@ class AuroraEngineSuite(
         }
     }
 
+
+    /**
+     * Synthesizes an alternating two-speaker overview and combines the Kokoro PCM
+     * WAV segments into one playable mono WAV file. Dialogue/script writing remains
+     * the caller's responsibility; this method handles synthesis and assembly.
+     */
+    suspend fun generateTwoSpeakerAudioOverview(
+        turns: List<AudioDialogueTurn>
+    ): EngineResult = withContext(Dispatchers.IO) {
+        if (turns.size !in 2..20) return@withContext EngineResult(false, "A two-speaker overview needs 2–20 dialogue turns.")
+        if (turns.sumOf { it.text.length } > 100000) return@withContext EngineResult(false, "Audio overview is limited to 100,000 characters.")
+        if (turns.any { it.text.isBlank() || it.text.length > 6000 || AuroraKokoroVoiceEngine.voices.none { voice -> voice.id == it.voiceId } }) {
+            return@withContext EngineResult(false, "Each dialogue turn needs text (up to 6,000 characters) and a supported Kokoro voice ID.")
+        }
+        if (!kokoroVoice.isModelInstalled()) return@withContext EngineResult(false, "Install the Kokoro voice model before generating a two-speaker overview.")
+        val segments = mutableListOf<File>()
+        var output: File? = null
+        try {
+            turns.forEach { turn ->
+                val segment = kokoroVoice.synthesize(turn.text, turn.voiceId).getOrThrow()
+                segments += segment
+            }
+            val wavParts = segments.map { file ->
+                val bytes = file.readBytes()
+                require(bytes.size >= 44 && bytes.copyOfRange(0, 4).decodeToString() == "RIFF" &&
+                    bytes.copyOfRange(8, 12).decodeToString() == "WAVE" &&
+                    bytes.copyOfRange(36, 40).decodeToString() == "data") {
+                    "Kokoro returned an invalid PCM WAV segment."
+                }
+                fun u16(offset: Int) = (bytes[offset].toInt() and 0xff) or ((bytes[offset + 1].toInt() and 0xff) shl 8)
+                fun u32(offset: Int) = (bytes[offset].toInt() and 0xff) or
+                    ((bytes[offset + 1].toInt() and 0xff) shl 8) or
+                    ((bytes[offset + 2].toInt() and 0xff) shl 16) or
+                    ((bytes[offset + 3].toInt() and 0xff) shl 24)
+                require(u16(20) == 1 && u16(22) == 1 && u16(34) == 16) {
+                    "Two-speaker export requires mono 16-bit PCM WAV segments."
+                }
+                val rate = u32(24)
+                val dataLength = u32(40)
+                require(rate > 0 && dataLength >= 0 && 44L + dataLength <= bytes.size) {
+                    "Kokoro returned an incomplete WAV segment."
+                }
+                Triple(rate, bytes, dataLength)
+            }
+            val sampleRate = wavParts.first().first
+            require(wavParts.all { it.first == sampleRate }) { "Speaker audio sample rates do not match." }
+            val silenceBytes = (sampleRate * 2 * 120 / 1000)
+            val dataLength = wavParts.sumOf { it.third.toLong() } + silenceBytes.toLong() * (wavParts.size - 1)
+            require(dataLength <= 100L * 1024L * 1024L) { "The combined audio export exceeds the 100 MB limit." }
+            val bytesOut = java.io.ByteArrayOutputStream((dataLength + 44).toInt())
+            fun writeAscii(value: String) = bytesOut.write(value.toByteArray(Charsets.US_ASCII))
+            fun writeLeShort(value: Int) { bytesOut.write(value and 0xff); bytesOut.write((value shr 8) and 0xff) }
+            fun writeLeInt(value: Int) {
+                bytesOut.write(value and 0xff); bytesOut.write((value shr 8) and 0xff)
+                bytesOut.write((value shr 16) and 0xff); bytesOut.write((value shr 24) and 0xff)
+            }
+            writeAscii("RIFF"); writeLeInt(36 + dataLength.toInt()); writeAscii("WAVE")
+            writeAscii("fmt "); writeLeInt(16); writeLeShort(1); writeLeShort(1)
+            writeLeInt(sampleRate); writeLeInt(sampleRate * 2); writeLeShort(2); writeLeShort(16)
+            writeAscii("data"); writeLeInt(dataLength.toInt())
+            wavParts.forEachIndexed { index, part ->
+                bytesOut.write(part.second, 44, part.third)
+                if (index < wavParts.lastIndex) bytesOut.write(ByteArray(silenceBytes))
+            }
+            val file = File(appContext.cacheDir, "aurora_two_speaker_overview_${System.currentTimeMillis()}.wav")
+            output = file
+            file.writeBytes(bytesOut.toByteArray())
+            check(file.isFile && file.length() == dataLength + 44L) { "The combined audio file failed its integrity check." }
+            EngineResult(true, "Two-speaker Kokoro audio overview generated.", mapOf(
+                "path" to file.absolutePath,
+                "turnCount" to turns.size,
+                "voiceIds" to turns.map { it.voiceId },
+                "format" to "wav"
+            ))
+        } catch (error: Exception) {
+            output?.delete()
+            EngineResult(false, error.message ?: "Two-speaker audio overview could not be generated.")
+        } finally {
+            segments.forEach { it.delete() }
+        }
+    }
 
     /** Register a generated flashcard for local spaced-repetition review. */
     fun registerFlashcard(cardId: String, nowMillis: Long = System.currentTimeMillis()): EngineResult {
