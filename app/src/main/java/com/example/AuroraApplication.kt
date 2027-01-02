@@ -12,7 +12,11 @@ import com.example.firebase.initializeFirebaseApp
 class AuroraApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        val ready = initializeFirebaseApp(this)
+        installCrashRecorder()
+
+        val ready = runCatching { initializeFirebaseApp(this) }
+            .onFailure { Log.w(TAG, "Firebase initialization failed; continuing in guest/gateway mode.", it) }
+            .getOrDefault(false)
         if (ready) {
             Log.i(TAG, "Default FirebaseApp initialized.")
         } else {
@@ -20,7 +24,28 @@ class AuroraApplication : Application() {
         }
     }
 
+    /**
+     * Record a minimal local crash marker before delegating to Android's normal handler.
+     * We intentionally store the exception class only, not user content or stack details.
+     */
+    private fun installCrashRecorder() {
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                getSharedPreferences(CRASH_PREFS, MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_LAST_CRASH, throwable.javaClass.simpleName.ifBlank { "Unknown error" })
+                    .commit()
+            }.onFailure {
+                Log.e(TAG, "Could not persist local crash marker.", it)
+            }
+            previousHandler?.uncaughtException(thread, throwable)
+        }
+    }
+
     private companion object {
         const val TAG = "AuroraApplication"
+        const val CRASH_PREFS = "aurora_crash_report"
+        const val KEY_LAST_CRASH = "last_crash_message"
     }
 }
