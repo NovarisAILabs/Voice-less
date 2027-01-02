@@ -64,6 +64,7 @@
             <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:host="mcp-oauth" android:pathPrefix="/callback" android:scheme="aurora" /></intent-filter>
         </activity>
 
+        <activity android:name=".assistant.AuroraLiveVisionActivity" android:exported="false" android:screenOrientation="portrait" android:theme="@style/Theme.MyApplication" />
         <activity android:name=".assistant.AuroraPermissionCenterActivity" android:exported="false" android:theme="@style/Theme.MyApplication" />
         <activity android:name=".assistant.AssistOverlayActivity" android:excludeFromRecents="true" android:exported="true" android:launchMode="singleTop" android:taskAffinity="" android:theme="@style/Theme.Aurora.Overlay" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.ASSIST" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>

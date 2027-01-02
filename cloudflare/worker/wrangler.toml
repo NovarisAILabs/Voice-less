@@ -9,8 +9,17 @@ enabled = true
 [vars]
 GEMINI_MODEL = "gemini-2.5-flash"
 GROQ_MODEL = "llama-3.3-70b-versatile"
+IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-9b"
 
 [[ratelimits]]
 name = "CHAT_RATE_LIMITER"
 namespace_id = "1001001"
 simple = { limit = 20, period = 60 }
+
+[ai]
+binding = "AI"
+
+[[ratelimits]]
+name = "IMAGE_RATE_LIMITER"
+namespace_id = "1001002"
+simple = { limit = 5, period = 60 }

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.automirrored.filled.ViewSidebar
@@ -109,6 +110,8 @@ fun AuroraTopHeader(
         WorkspaceView.PLUGINS -> "Plugins"
         WorkspaceView.SETTINGS -> "Settings"
         WorkspaceView.THEMES -> "Theme Studio"
+        WorkspaceView.LEARNING -> "Learning"
+        WorkspaceView.AUDIO_OVERVIEW -> "Audio Overview"
     }
 
     Surface(
@@ -482,6 +485,8 @@ fun AuroraSidebarContent(
             SidebarNavRow("Chat", Icons.Default.ChatBubbleOutline, activeView == WorkspaceView.CHAT, onClick = { onSelectView(WorkspaceView.CHAT) })
             SidebarNavRow("Explore", Icons.Default.Explore, activeView == WorkspaceView.EXPLORE, onClick = { onSelectView(WorkspaceView.EXPLORE) })
             SidebarNavRow("Theme Studio", Icons.Default.AutoAwesome, activeView == WorkspaceView.THEMES, onClick = { onSelectView(WorkspaceView.THEMES) })
+            SidebarNavRow("Learning", Icons.Default.School, activeView == WorkspaceView.LEARNING, onClick = { onSelectView(WorkspaceView.LEARNING) })
+            SidebarNavRow("Audio Overview", Icons.Default.BarChart, activeView == WorkspaceView.AUDIO_OVERVIEW, onClick = { onSelectView(WorkspaceView.AUDIO_OVERVIEW) })
             SidebarNavRow(
                 label = "Plugins",
                 icon = Icons.Default.Extension,

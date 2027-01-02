@@ -94,6 +94,8 @@ data class FlashcardReviewSummary(
     val nextDueAtMillis: Long?
 )
 
+data class AudioDialogueTurn(val text: String, val voiceId: Int)
+
 /**
  * No hidden permissions are requested and no screen is changed by this service.
  * Sensitive actions use Android's explicit user-facing intents or existing controller.
@@ -108,6 +110,8 @@ class AuroraEngineSuite(
 ) {
     private val appContext = context.applicationContext
     private val kokoroVoice by lazy { AuroraKokoroVoiceEngine.getInstance(appContext) }
+    val kokoroVoices: List<AuroraKokoroVoiceEngine.Voice> get() = AuroraKokoroVoiceEngine.voices
+    fun isKokoroVoiceInstalled(): Boolean = kokoroVoice.isModelInstalled()
     private companion object {
         const val MAX_TEXT_DOCUMENT_BYTES = 4 * 1024 * 1024
         const val MAX_GENERATED_IMAGE_BYTES = 12 * 1024 * 1024
@@ -118,11 +122,11 @@ class AuroraEngineSuite(
     val capabilities: List<EngineCapability> = listOf(
         EngineCapability(AuroraEngineId.NEURAL_VOICE, "Neural voice", EngineState.READY, "Native Kokoro English TTS runs through sherpa-onnx; model delivery uses a public Hugging Face manifest with resumable byte-range downloads and SHA-256 verification, then runs offline on-device. Android TTS remains the fallback."),
         EngineCapability(AuroraEngineId.LIVE_CONVERSATION, "Live conversation", EngineState.READY, "Hands-free turn-taking voice sessions with automatic listening recovery, bounded exponential retry after recoverable recognizer errors, and speech-response resumption; simultaneous full-duplex VAD/barge-in remains unavailable."),
-        EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.READY, "Local image understanding supports text OCR and QR/barcode decoding on supplied bitmaps; live CameraX capture and multimodal provider analysis are not wired."),
+        EngineCapability(AuroraEngineId.VISION, "Vision", EngineState.PARTIAL, "Live CameraX OCR and local image OCR are available on-device. Sending camera frames or images to a multimodal provider for semantic image understanding is not yet integrated."),
         EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.READY, "TXT, CSV, Markdown, HTML, JSON, XML, DOCX and XLSX extraction, HTTP(S) link extraction, structured bounded CSV parsing, PDF page OCR and optional AI document analysis; XLSX formulas are reported with cached values when present."),
         EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.READY, "User-consented Live View samples the shared screen about every two seconds and, when Android 10+, RECORD_AUDIO permission, and the source app's capture policy allow it, samples eligible app playback (never microphone input); screen/audio stay in private app cache and are sent for multimodal analysis only after a user question; the persistent notification provides Stop."),
-        EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.READY, "Uses the classic keyless Pollinations image endpoint; public free-tier requests are rate-limited and availability can change."),
-        EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.READY, "Android TTS can export a spoken audio file; two-speaker dialogue generation and podcast-style mixing are not yet wired."),
+        EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.PARTIAL, "Android sends prompts to the Novaris Cloudflare Worker /v1/images endpoint and validates/caches returned image bytes. Live Worker deployment, provider availability, and end-to-end generation on a device are not yet verified."),
+        EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Single-speaker narration supports Kokoro or Android TTS. A user-scripted alternating two-speaker export is available when the on-device Kokoro model is installed; automatic dialogue writing is not included."),
         EngineCapability(AuroraEngineId.PRESENTATION, "Presentation", EngineState.READY, "AI slide outlines can be exported as paginated PDF or editable PowerPoint PPTX packages."),
         EngineCapability(AuroraEngineId.INTENT_ROUTER, "Intent router", EngineState.READY, "Local deterministic intent classification is available."),
         EngineCapability(AuroraEngineId.DEEP_RESEARCH, "Deep research", EngineState.READY, "Plans four parallel research branches, can add up to six bounded follow-up sub-branches, validates and deduplicates HTTP(S) sources, and synthesizes a provenance-aware report; it uses search snippets rather than full-page crawling or independent fact verification."),
@@ -131,13 +135,13 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.ALARM_TIMER, "Alarm and timer", EngineState.READY, "Uses Android Clock intents; the Clock app owns the scheduled alarm/timer."),
         EngineCapability(AuroraEngineId.REMINDERS, "Reminders", EngineState.READY, "Local scheduled notifications are persisted and restored after reboot; Android 13+ notification permission must be granted for visible alerts."),
         EngineCapability(AuroraEngineId.WEATHER, "Weather", EngineState.READY, "Live Open-Meteo weather and city geocoding."),
-        EngineCapability(AuroraEngineId.NAVIGATION, "Navigation", EngineState.READY, "OSRM route planning exists; turn-by-turn background navigation and live GPS are not wired."),
+        EngineCapability(AuroraEngineId.NAVIGATION, "Navigation", EngineState.PARTIAL, "OSRM route planning is available. Live GPS tracking, rerouting and turn-by-turn background guidance are not integrated."),
         EngineCapability(AuroraEngineId.BROWSER, "AURORA Browser", EngineState.READY, "Dedicated in-app WebView browser with user-entered URLs/searches, back/forward/reload, local page-text reading, and an optional AI action planner that shares page text only after consent. Clicks and non-password field fills require a second confirmation; age-gated and sensitive transactions are blocked. File/content access is disabled; forms are never submitted automatically."),
         EngineCapability(AuroraEngineId.MARKET_DATA, "Market data", EngineState.READY, "Specialised live crypto/equity/FX quotes; broad statistics, SEO, business intelligence, dataset analysis and evidence-backed forecasting are handled through the Deep Research intelligence workflow."),
         EngineCapability(AuroraEngineId.CALCULATOR, "Calculator", EngineState.READY, "Offline arithmetic parser; no eval or arbitrary code execution."),
         EngineCapability(AuroraEngineId.TRANSLATION, "Translation", EngineState.READY, "Can route translation prompts through the configured AI repository."),
-        EngineCapability(AuroraEngineId.LEARNING, "Learning", EngineState.READY, "Flashcard generation exists with persistent local SM-2 spaced-repetition scheduling; deck UI integration is not wired."),
-        EngineCapability(AuroraEngineId.QR_BARCODE, "QR and barcode", EngineState.READY, "ML Kit decodes QR codes and barcodes from supplied bitmaps; live camera scanning is not wired."),
+        EngineCapability(AuroraEngineId.LEARNING, "Learning", EngineState.READY, "AI-generated flashcards from supplied notes, locally saved decks, and SM-2 spaced-repetition review are available in the Learning screen."),
+        EngineCapability(AuroraEngineId.QR_BARCODE, "QR and barcode", EngineState.READY, "ML Kit decodes supplied images and the user-started CameraX scanner performs live QR/barcode recognition on-device; camera permission is requested only when the user opens the scanner."),
         EngineCapability(AuroraEngineId.DEVICE_CONTROL, "Device control", EngineState.READY, "Existing Android controller supports permitted device actions and settings panels.")
     )
 
@@ -166,6 +170,7 @@ class AuroraEngineSuite(
         return listOfNotNull(
             match(AuroraEngineId.SCREEN_INTELLIGENCE, listOf("read my screen", "analyze my screen", "capture screen", "screen context"), "Screen context request"),
             match(AuroraEngineId.NEURAL_VOICE, listOf("read aloud", "speak this", "say this aloud", "generate speech", "make a voice"), "Neural voice request"),
+            match(AuroraEngineId.VISION, listOf("open live camera", "live camera text", "scan text with camera", "read text with camera"), "Live camera OCR request"),
             match(AuroraEngineId.VISION, listOf("what is in this image", "describe this image", "analyze this photo", "read this picture"), "Image understanding request"),
             match(AuroraEngineId.DOCUMENT_INTELLIGENCE, listOf("summarize this document", "analyze this document", "read this pdf", "extract this file"), "Document analysis request"),
             match(AuroraEngineId.IMAGE_GENERATION, listOf("generate an image", "create an image", "draw me", "make a picture", "/imagine"), "Image generation request"),
@@ -183,7 +188,7 @@ class AuroraEngineSuite(
             match(AuroraEngineId.CONTACT_EXECUTION, listOf("find contact", "open contacts", "pick a contact", "call my contact"), "Contact action"),
             match(AuroraEngineId.ALARM_TIMER, listOf("set alarm", "set timer", "wake me"), "Clock action"),
             match(AuroraEngineId.REMINDERS, listOf("remind me", "set a reminder", "remember to remind"), "Reminder request"),
-            match(AuroraEngineId.QR_BARCODE, listOf("scan qr", "scan barcode", "read qr code", "decode barcode"), "Code scanning request"),
+            match(AuroraEngineId.QR_BARCODE, listOf("scan qr", "scan barcode", "read qr code", "decode barcode", "open live qr scanner"), "Code scanning request"),
             match(AuroraEngineId.DEVICE_CONTROL, listOf("turn on flashlight", "turn off flashlight", "change volume", "open wi-fi settings", "toggle bluetooth"), "Device control request")
         ).maxByOrNull { it.confidence } ?: IntentRoute(AuroraEngineId.LIVE_CONVERSATION, 0.55f, "Default conversational route")
     }
@@ -248,6 +253,8 @@ class AuroraEngineSuite(
                 if (query.isBlank()) EngineResult(false, "What topic should I research?")
                 else deepResearch(query)
             }
+            AuroraEngineId.VISION -> openLiveVision(com.example.assistant.AuroraLiveVisionActivity.MODE_OCR)
+            AuroraEngineId.QR_BARCODE -> openLiveVision(com.example.assistant.AuroraLiveVisionActivity.MODE_QR)
             AuroraEngineId.TRANSLATION -> {
                 val match = Regex("^(?:please\\s+)?translate\\s+(.+?)\\s+(?:to|into|in)\\s+([\\p{L} -]{2,40})$", RegexOption.IGNORE_CASE)
                     .find(prompt.trim())
@@ -632,6 +639,19 @@ class AuroraEngineSuite(
                 "Contact picker opened. Choose a contact in the system app; this launch-only flow does not read or store the selected contact."
             )
         }.getOrElse { EngineResult(false, "Could not open the system contact picker: " + (it.message ?: "unknown Android error")) }
+    }
+
+    private fun openLiveVision(mode: String): EngineResult {
+        val intent = Intent(appContext, com.example.assistant.AuroraLiveVisionActivity::class.java).apply {
+            putExtra(com.example.assistant.AuroraLiveVisionActivity.EXTRA_MODE, mode)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            appContext.startActivity(intent)
+            EngineResult(true, if (mode == com.example.assistant.AuroraLiveVisionActivity.MODE_QR)
+                "Live QR/barcode scanner opened. Camera analysis runs on-device."
+            else "Live camera text recognition opened. Camera analysis runs on-device.")
+        }.getOrElse { EngineResult(false, "Could not open live camera intelligence: " + (it.message ?: "unknown error")) }
     }
 
     fun openNavigation(destination: String): EngineResult {
@@ -1220,72 +1240,79 @@ class AuroraEngineSuite(
     }
 
     /**
-     * Generates an image through Pollinations' classic public endpoint.
-     * No API key is required by this endpoint; the provider applies rate limits.
-     * The generated file is kept in app cache, not permanent storage.
+     * Generates an image through the Voice-less Cloudflare Workers AI gateway.
+     * Provider credentials remain server-side; the generated image is validated
+     * and retained only in the app's private cache.
      */
     suspend fun generateImage(prompt: String): EngineResult = withContext(Dispatchers.IO) {
         val cleaned = prompt.trim()
         if (cleaned.isBlank()) return@withContext EngineResult(false, "An image prompt is required.")
         if (cleaned.length > 1200) return@withContext EngineResult(false, "Image prompts are limited to 1,200 characters.")
         var target: File? = null
+        var connection: java.net.HttpURLConnection? = null
         try {
-            val url = "https://image.pollinations.ai/prompt/" + Uri.encode(cleaned) + "?width=768&height=768"
-            val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-            connection.connectTimeout = 20000
-            connection.readTimeout = 90000
-            connection.requestMethod = "GET"
-            connection.setRequestProperty("Accept", "image/avif,image/webp,image/png,image/jpeg")
-            connection.setRequestProperty("User-Agent", "AURORA-Android/1.0")
-            try {
-                val status = connection.responseCode
-                if (status !in 200..299) {
-                    return@withContext EngineResult(false, when (status) {
-                        429 -> "The free image service is rate-limited. Please try again later."
-                        502, 503, 504 -> "The image service is temporarily unavailable."
-                        else -> "Image generation failed (HTTP " + status + ")."
-                    })
-                }
-                val mime = connection.contentType.orEmpty().substringBefore(';').trim().lowercase(Locale.ROOT)
-                val extension = when (mime) {
-                    "image/jpeg", "image/jpg" -> "jpg"
-                    "image/png" -> "png"
-                    "image/webp" -> "webp"
-                    else -> return@withContext EngineResult(false, "The image service returned an unsupported image format.")
-                }
-                val file = File(appContext.cacheDir, "aurora_image_" + System.currentTimeMillis() + "." + extension)
-                target = file
-                connection.inputStream.use { input ->
-                    file.outputStream().buffered().use { output ->
-                        val buffer = ByteArray(8192)
-                        var total = 0
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            total += count
-                            if (total > MAX_GENERATED_IMAGE_BYTES) {
-                                throw IllegalStateException("The generated image exceeded the 12 MB safety limit.")
-                            }
-                            output.write(buffer, 0, count)
+            val endpoint = "https://voice-less.schoolershubit5.workers.dev/v1/images"
+            connection = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 20000
+                readTimeout = 120000
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "image/png, application/json")
+            }
+            val payload = JSONObject().put("prompt", cleaned).toString().toByteArray(Charsets.UTF_8)
+            connection.outputStream.use { it.write(payload) }
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val detail = runCatching {
+                    (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText() }
+                }.getOrDefault("")
+                return@withContext EngineResult(false, when (status) {
+                    429 -> "Cloudflare image generation is rate-limited. Please try again later."
+                    503 -> "Cloudflare Workers AI is not configured for image generation yet."
+                    502, 504 -> "Cloudflare image generation is temporarily unavailable."
+                    else -> "Image generation failed (HTTP $status)." +
+                        detail.take(180).takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+                })
+            }
+            val mime = connection.contentType.orEmpty().substringBefore(';').trim().lowercase(Locale.ROOT)
+            if (mime != "image/jpeg" && mime != "image/png") {
+                return@withContext EngineResult(false, "Cloudflare returned an unexpected image format.")
+            }
+            val imageExtension = if (mime == "image/jpeg") "jpg" else "png"
+            val file = File(appContext.cacheDir, "aurora_image_" + System.currentTimeMillis() + "." + imageExtension)
+            target = file
+            connection.inputStream.use { input ->
+                file.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_GENERATED_IMAGE_BYTES) {
+                            throw IllegalStateException("The generated image exceeded the 12 MB safety limit.")
                         }
+                        output.write(buffer, 0, count)
                     }
                 }
-                check(file.isFile && file.length() > 0L) { "The image service returned an empty image." }
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.absolutePath, bounds)
-                val pixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
-                check(bounds.outWidth > 0 && bounds.outHeight > 0 && pixels <= 40_000_000L) {
-                    "The image response was invalid or exceeded the 40-megapixel safety limit."
-                }
-                EngineResult(true, "Image generated and verified using the free public Pollinations endpoint.", file.absolutePath)
-            } finally {
-                connection.disconnect()
             }
+            check(file.isFile && file.length() > 0L) { "Cloudflare returned an empty image." }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val pixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
+            check(bounds.outWidth > 0 && bounds.outHeight > 0 && pixels <= 40_000_000L) {
+                "The image response was invalid or exceeded the 40-megapixel safety limit."
+            }
+            EngineResult(true, "Image generated and verified through Cloudflare Workers AI.", file.absolutePath)
         } catch (error: Exception) {
             target?.delete()
-            EngineResult(false, error.message ?: "Image generation could not connect to the public provider.")
+            EngineResult(false, error.message ?: "Cloudflare image generation could not complete.")
+        } finally {
+            connection?.disconnect()
         }
     }
+
     /** Explicitly downloads the free Kokoro model; no model bytes are fetched until requested. */
     suspend fun prepareKokoroVoiceModel(): EngineResult {
         return kokoroVoice.prepareModel().fold(
@@ -1393,6 +1420,173 @@ class AuroraEngineSuite(
     }
 
 
+    /** Drafts an alternating two-speaker script grounded in the user's lesson notes. */
+    suspend fun generateAudioDialogueScript(source: String, turnCount: Int = 6): EngineResult {
+        val notes = source.trim()
+        if (notes.length < 40) return EngineResult(false, "Add at least a few sentences of notes before drafting a dialogue.")
+        if (notes.length > 30000) return EngineResult(false, "Audio source notes are limited to 30,000 characters.")
+        val count = turnCount.coerceIn(2, 20)
+        val prompt = """
+            Turn the lesson notes below into a clear educational conversation between two speakers.
+            Return ONLY a valid JSON array of exactly $count short spoken dialogue lines as strings.
+            Alternate speakers starting with speaker A, then speaker B. Do not include speaker labels.
+            Keep the explanation accurate and grounded only in the notes. Use natural conversational language.
+            Do not include markdown fences or any text outside the JSON array.
+            NOTES:
+            $notes
+        """.trimIndent()
+        var response: String? = null
+        var failure: String? = null
+        return try {
+            ai.streamResponse(prompt, "auto", emptyList(), "normal").collect { event ->
+                when (event) {
+                    is AiStreamEvent.Completed -> response = event.fullMarkdown
+                    is AiStreamEvent.Error -> failure = event.message
+                    else -> Unit
+                }
+            }
+            if (failure != null) return EngineResult(false, failure!!)
+            val raw = response ?: return EngineResult(false, "The AI did not return a dialogue script.")
+            val start = raw.indexOf("[")
+            val end = raw.lastIndexOf("]")
+            if (start < 0 || end <= start) return EngineResult(false, "The AI response was not a dialogue list.")
+            val array = org.json.JSONArray(raw.substring(start, end + 1))
+            val lines = (0 until array.length()).mapNotNull { array.optString(it).trim().takeIf(String::isNotBlank) }
+            if (lines.size != count || lines.any { it.length > 6000 }) {
+                EngineResult(false, "The dialogue draft was incomplete or too long. Please try again.")
+            } else EngineResult(true, "Drafted a $count-turn two-speaker lesson conversation.", lines)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            EngineResult(false, error.message ?: "Dialogue drafting failed.")
+        }
+    }
+
+    /**
+     * Synthesizes an alternating two-speaker overview and combines the Kokoro PCM
+     * WAV segments into one playable mono WAV file. Dialogue/script writing remains
+     * the caller's responsibility; this method handles synthesis and assembly.
+     */
+    suspend fun generateTwoSpeakerAudioOverview(
+        turns: List<AudioDialogueTurn>
+    ): EngineResult = withContext(Dispatchers.IO) {
+        if (turns.size !in 2..20) return@withContext EngineResult(false, "A two-speaker overview needs 2–20 dialogue turns.")
+        if (turns.sumOf { it.text.length } > 100000) return@withContext EngineResult(false, "Audio overview is limited to 100,000 characters.")
+        if (turns.any { it.text.isBlank() || it.text.length > 6000 || AuroraKokoroVoiceEngine.voices.none { voice -> voice.id == it.voiceId } }) {
+            return@withContext EngineResult(false, "Each dialogue turn needs text (up to 6,000 characters) and a supported Kokoro voice ID.")
+        }
+        if (!kokoroVoice.isModelInstalled()) return@withContext EngineResult(false, "Install the Kokoro voice model before generating a two-speaker overview.")
+        val segments = mutableListOf<File>()
+        var output: File? = null
+        try {
+            turns.forEach { turn ->
+                val segment = kokoroVoice.synthesize(turn.text, turn.voiceId).getOrThrow()
+                segments += segment
+            }
+            val wavParts = segments.map { file ->
+                val bytes = file.readBytes()
+                require(bytes.size >= 44 && bytes.copyOfRange(0, 4).decodeToString() == "RIFF" &&
+                    bytes.copyOfRange(8, 12).decodeToString() == "WAVE" &&
+                    bytes.copyOfRange(36, 40).decodeToString() == "data") {
+                    "Kokoro returned an invalid PCM WAV segment."
+                }
+                fun u16(offset: Int) = (bytes[offset].toInt() and 0xff) or ((bytes[offset + 1].toInt() and 0xff) shl 8)
+                fun u32(offset: Int) = (bytes[offset].toInt() and 0xff) or
+                    ((bytes[offset + 1].toInt() and 0xff) shl 8) or
+                    ((bytes[offset + 2].toInt() and 0xff) shl 16) or
+                    ((bytes[offset + 3].toInt() and 0xff) shl 24)
+                require(u16(20) == 1 && u16(22) == 1 && u16(34) == 16) {
+                    "Two-speaker export requires mono 16-bit PCM WAV segments."
+                }
+                val rate = u32(24)
+                val dataLength = u32(40)
+                require(rate > 0 && dataLength >= 0 && 44L + dataLength <= bytes.size) {
+                    "Kokoro returned an incomplete WAV segment."
+                }
+                Triple(rate, bytes, dataLength)
+            }
+            val sampleRate = wavParts.first().first
+            require(wavParts.all { it.first == sampleRate }) { "Speaker audio sample rates do not match." }
+            val silenceBytes = (sampleRate * 2 * 120 / 1000)
+            val dataLength = wavParts.sumOf { it.third.toLong() } + silenceBytes.toLong() * (wavParts.size - 1)
+            require(dataLength <= 100L * 1024L * 1024L) { "The combined audio export exceeds the 100 MB limit." }
+            val bytesOut = java.io.ByteArrayOutputStream((dataLength + 44).toInt())
+            fun writeAscii(value: String) = bytesOut.write(value.toByteArray(Charsets.US_ASCII))
+            fun writeLeShort(value: Int) { bytesOut.write(value and 0xff); bytesOut.write((value shr 8) and 0xff) }
+            fun writeLeInt(value: Int) {
+                bytesOut.write(value and 0xff); bytesOut.write((value shr 8) and 0xff)
+                bytesOut.write((value shr 16) and 0xff); bytesOut.write((value shr 24) and 0xff)
+            }
+            writeAscii("RIFF"); writeLeInt(36 + dataLength.toInt()); writeAscii("WAVE")
+            writeAscii("fmt "); writeLeInt(16); writeLeShort(1); writeLeShort(1)
+            writeLeInt(sampleRate); writeLeInt(sampleRate * 2); writeLeShort(2); writeLeShort(16)
+            writeAscii("data"); writeLeInt(dataLength.toInt())
+            wavParts.forEachIndexed { index, part ->
+                bytesOut.write(part.second, 44, part.third)
+                if (index < wavParts.lastIndex) bytesOut.write(ByteArray(silenceBytes))
+            }
+            val file = File(appContext.cacheDir, "aurora_two_speaker_overview_${System.currentTimeMillis()}.wav")
+            output = file
+            file.writeBytes(bytesOut.toByteArray())
+            check(file.isFile && file.length() == dataLength + 44L) { "The combined audio file failed its integrity check." }
+            EngineResult(true, "Two-speaker Kokoro audio overview generated.", mapOf(
+                "path" to file.absolutePath,
+                "turnCount" to turns.size,
+                "voiceIds" to turns.map { it.voiceId },
+                "format" to "wav"
+            ))
+        } catch (error: Exception) {
+            output?.delete()
+            EngineResult(false, error.message ?: "Two-speaker audio overview could not be generated.")
+        } finally {
+            segments.forEach { it.delete() }
+        }
+    }
+
+    /** Generate a validated flashcard set from user-provided study notes. */
+    suspend fun generateFlashcards(source: String, count: Int = 8): EngineResult {
+        val notes = source.trim()
+        if (notes.length < 40) return EngineResult(false, "Add at least a few sentences of study notes first.")
+        if (notes.length > 30000) return EngineResult(false, "Study notes are limited to 30,000 characters per generation.")
+        val requested = count.coerceIn(3, 15)
+        val prompt = """
+            Create exactly $requested useful study flashcards from the notes below.
+            Return ONLY a valid JSON array. Each item must have string fields "front" and "back".
+            Questions should test understanding and recall; answers should be concise and grounded only in the notes.
+            Do not add markdown fences or text outside the JSON array.
+            NOTES:
+            $notes
+        """.trimIndent()
+        var response: String? = null
+        var failure: String? = null
+        return try {
+            ai.streamResponse(prompt, "auto", emptyList(), "normal").collect { event ->
+                when (event) {
+                    is AiStreamEvent.Completed -> response = event.fullMarkdown
+                    is AiStreamEvent.Error -> failure = event.message
+                    else -> Unit
+                }
+            }
+            if (failure != null) return EngineResult(false, failure!!)
+            val raw = response ?: return EngineResult(false, "The AI did not return flashcards. Please try again.")
+            val start = raw.indexOf("[")
+            val end = raw.lastIndexOf("]")
+            if (start < 0 || end <= start) return EngineResult(false, "The AI response was not a flashcard list. Please try again.")
+            val array = org.json.JSONArray(raw.substring(start, end + 1))
+            val cards = (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val frontText = item.optString("front").trim()
+                val backText = item.optString("back").trim()
+                if (frontText.isBlank() || backText.isBlank() || frontText.length > 1000 || backText.length > 2000) null else frontText to backText
+            }.distinctBy { it.first.lowercase(Locale.ROOT) }
+            if (cards.size < 3) EngineResult(false, "Only " + cards.size + " valid cards were returned. Try clearer notes.")
+            else EngineResult(true, "Generated " + cards.size + " flashcards from your notes.", cards)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            EngineResult(false, error.message ?: "Flashcard generation failed.")
+        }
+    }
     /** Register a generated flashcard for local spaced-repetition review. */
     fun registerFlashcard(cardId: String, nowMillis: Long = System.currentTimeMillis()): EngineResult {
         val normalizedId = cardId.trim()

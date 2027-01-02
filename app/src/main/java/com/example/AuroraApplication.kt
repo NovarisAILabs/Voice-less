@@ -39,7 +39,12 @@ class AuroraApplication : Application() {
             }.onFailure {
                 Log.e(TAG, "Could not persist local crash marker.", it)
             }
-            previousHandler?.uncaughtException(thread, throwable)
+            if (previousHandler != null) {
+                previousHandler.uncaughtException(thread, throwable)
+            } else {
+                // Preserve the JVM/Android thread-group fallback if no default handler existed.
+                thread.threadGroup?.uncaughtException(thread, throwable)
+            }
         }
     }
 

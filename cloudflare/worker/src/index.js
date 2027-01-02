@@ -184,6 +184,53 @@ export default {
       return verifyFirebaseAdmin(env);
     }
 
+    // Image generation is server-side so the Android app never needs provider credentials.
+    if (request.method === "POST" && url.pathname === "/v1/images") {
+      const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+      if (env.IMAGE_RATE_LIMITER) {
+        const { success } = await env.IMAGE_RATE_LIMITER.limit({ key: clientIp });
+        if (!success) return json({ error: "Image generation is rate-limited. Please wait and try again." }, 429);
+      }
+      if (!env.AI || typeof env.AI.run !== "function") {
+        return json({ error: "Cloudflare Workers AI is not configured for image generation." }, 503);
+      }
+      let body;
+      try { body = await request.json(); }
+      catch { return json({ error: "Request body must be valid JSON." }, 400); }
+      const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+      if (!prompt || prompt.length > 1200) {
+        return json({ error: "An image prompt of 1–1200 characters is required." }, 400);
+      }
+      try {
+        const form = new FormData();
+        form.append("prompt", prompt);
+        form.append("width", "768");
+        form.append("height", "768");
+        const serialized = new Response(form);
+        const generated = await env.AI.run(
+          env.IMAGE_MODEL || "@cf/black-forest-labs/flux-2-klein-9b",
+          { multipart: { body: serialized.body, contentType: serialized.headers.get("content-type") } }
+        );
+        if (typeof generated?.image !== "string" || !generated.image) {
+          throw new Error("Workers AI returned no base64 image data.");
+        }
+        const binary = atob(generated.image);
+        const imageBytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+        return new Response(imageBytes, {
+          status: 200,
+          headers: {
+            ...corsHeaders,
+            "Content-Type": "image/jpeg",
+            "Cache-Control": "no-store",
+            "X-AURORA-Image-Provider": "cloudflare-workers-ai"
+          }
+        });
+      } catch (error) {
+        console.error("Cloudflare image generation failed:", error?.message || "unknown error");
+        return json({ error: "Cloudflare image generation failed. Please retry later." }, 502);
+      }
+    }
+
     if (request.method !== "POST" || url.pathname !== "/v1/chat") {
       return json({ error: "Not found." }, 404);
     }
