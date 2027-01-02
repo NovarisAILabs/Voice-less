@@ -1272,10 +1272,11 @@ class AuroraEngineSuite(
                 })
             }
             val mime = connection.contentType.orEmpty().substringBefore(';').trim().lowercase(Locale.ROOT)
-            if (mime != "image/png") {
+            if (mime != "image/jpeg" && mime != "image/png") {
                 return@withContext EngineResult(false, "Cloudflare returned an unexpected image format.")
             }
-            val file = File(appContext.cacheDir, "aurora_image_" + System.currentTimeMillis() + ".png")
+            val imageExtension = if (mime == "image/jpeg") "jpg" else "png"
+            val file = File(appContext.cacheDir, "aurora_image_" + System.currentTimeMillis() + "." + imageExtension)
             target = file
             connection.inputStream.use { input ->
                 file.outputStream().buffered().use { output ->
