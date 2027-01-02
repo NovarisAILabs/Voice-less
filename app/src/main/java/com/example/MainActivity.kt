@@ -632,7 +632,7 @@ fun AuroraApp(
                                         launchAuroraSystemOverlay(context, openAccessibilityMenu = true)
                                     },
                                     onOpenAssistantSystemSettings = { viewModel.openAndroidAssistantSettings(context) },
-                                    onOpenSystemAccessibilitySettings = { viewModel.openAndroidAccessibilitySettings(context) },
+                                    onOpenSystemAccessibilitySettings = { context.startActivity(Intent(context, com.example.assistant.AuroraPermissionCenterActivity::class.java)) },
                                     onClearHistory = viewModel::clearHistory,
                                     userEmail = userEmail,
                                     isGuest = isGuest,
