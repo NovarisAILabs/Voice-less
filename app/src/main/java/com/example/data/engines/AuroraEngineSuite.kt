@@ -166,6 +166,7 @@ class AuroraEngineSuite(
         return listOfNotNull(
             match(AuroraEngineId.SCREEN_INTELLIGENCE, listOf("read my screen", "analyze my screen", "capture screen", "screen context"), "Screen context request"),
             match(AuroraEngineId.NEURAL_VOICE, listOf("read aloud", "speak this", "say this aloud", "generate speech", "make a voice"), "Neural voice request"),
+            match(AuroraEngineId.VISION, listOf("open live camera", "live camera text", "scan text with camera", "read text with camera"), "Live camera OCR request"),
             match(AuroraEngineId.VISION, listOf("what is in this image", "describe this image", "analyze this photo", "read this picture"), "Image understanding request"),
             match(AuroraEngineId.DOCUMENT_INTELLIGENCE, listOf("summarize this document", "analyze this document", "read this pdf", "extract this file"), "Document analysis request"),
             match(AuroraEngineId.IMAGE_GENERATION, listOf("generate an image", "create an image", "draw me", "make a picture", "/imagine"), "Image generation request"),
@@ -183,7 +184,7 @@ class AuroraEngineSuite(
             match(AuroraEngineId.CONTACT_EXECUTION, listOf("find contact", "open contacts", "pick a contact", "call my contact"), "Contact action"),
             match(AuroraEngineId.ALARM_TIMER, listOf("set alarm", "set timer", "wake me"), "Clock action"),
             match(AuroraEngineId.REMINDERS, listOf("remind me", "set a reminder", "remember to remind"), "Reminder request"),
-            match(AuroraEngineId.QR_BARCODE, listOf("scan qr", "scan barcode", "read qr code", "decode barcode"), "Code scanning request"),
+            match(AuroraEngineId.QR_BARCODE, listOf("scan qr", "scan barcode", "read qr code", "decode barcode", "open live qr scanner"), "Code scanning request"),
             match(AuroraEngineId.DEVICE_CONTROL, listOf("turn on flashlight", "turn off flashlight", "change volume", "open wi-fi settings", "toggle bluetooth"), "Device control request")
         ).maxByOrNull { it.confidence } ?: IntentRoute(AuroraEngineId.LIVE_CONVERSATION, 0.55f, "Default conversational route")
     }
@@ -248,6 +249,8 @@ class AuroraEngineSuite(
                 if (query.isBlank()) EngineResult(false, "What topic should I research?")
                 else deepResearch(query)
             }
+            AuroraEngineId.VISION -> openLiveVision(com.example.assistant.AuroraLiveVisionActivity.MODE_OCR)
+            AuroraEngineId.QR_BARCODE -> openLiveVision(com.example.assistant.AuroraLiveVisionActivity.MODE_QR)
             AuroraEngineId.TRANSLATION -> {
                 val match = Regex("^(?:please\\s+)?translate\\s+(.+?)\\s+(?:to|into|in)\\s+([\\p{L} -]{2,40})$", RegexOption.IGNORE_CASE)
                     .find(prompt.trim())
@@ -632,6 +635,19 @@ class AuroraEngineSuite(
                 "Contact picker opened. Choose a contact in the system app; this launch-only flow does not read or store the selected contact."
             )
         }.getOrElse { EngineResult(false, "Could not open the system contact picker: " + (it.message ?: "unknown Android error")) }
+    }
+
+    private fun openLiveVision(mode: String): EngineResult {
+        val intent = Intent(appContext, com.example.assistant.AuroraLiveVisionActivity::class.java).apply {
+            putExtra(com.example.assistant.AuroraLiveVisionActivity.EXTRA_MODE, mode)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            appContext.startActivity(intent)
+            EngineResult(true, if (mode == com.example.assistant.AuroraLiveVisionActivity.MODE_QR)
+                "Live QR/barcode scanner opened. Camera analysis runs on-device."
+            else "Live camera text recognition opened. Camera analysis runs on-device.")
+        }.getOrElse { EngineResult(false, "Could not open live camera intelligence: " + (it.message ?: "unknown error")) }
     }
 
     fun openNavigation(destination: String): EngineResult {
