@@ -110,6 +110,8 @@ class AuroraEngineSuite(
 ) {
     private val appContext = context.applicationContext
     private val kokoroVoice by lazy { AuroraKokoroVoiceEngine.getInstance(appContext) }
+    val kokoroVoices: List<AuroraKokoroVoiceEngine.Voice> get() = AuroraKokoroVoiceEngine.voices
+    fun isKokoroVoiceInstalled(): Boolean = kokoroVoice.isModelInstalled()
     private companion object {
         const val MAX_TEXT_DOCUMENT_BYTES = 4 * 1024 * 1024
         const val MAX_GENERATED_IMAGE_BYTES = 12 * 1024 * 1024
@@ -124,7 +126,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.DOCUMENT_INTELLIGENCE, "Document intelligence", EngineState.READY, "TXT, CSV, Markdown, HTML, JSON, XML, DOCX and XLSX extraction, HTTP(S) link extraction, structured bounded CSV parsing, PDF page OCR and optional AI document analysis; XLSX formulas are reported with cached values when present."),
         EngineCapability(AuroraEngineId.SCREEN_INTELLIGENCE, "Screen intelligence", EngineState.READY, "User-consented Live View samples the shared screen about every two seconds and, when Android 10+, RECORD_AUDIO permission, and the source app's capture policy allow it, samples eligible app playback (never microphone input); screen/audio stay in private app cache and are sent for multimodal analysis only after a user question; the persistent notification provides Stop."),
         EngineCapability(AuroraEngineId.IMAGE_GENERATION, "Image generation", EngineState.PARTIAL, "Android sends prompts to the Novaris Cloudflare Worker /v1/images endpoint and validates/caches returned image bytes. Live Worker deployment, provider availability, and end-to-end generation on a device are not yet verified."),
-        EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Single-speaker narration can be exported through Kokoro or Android TTS. Two-speaker dialogue generation and podcast-style mixing are not integrated."),
+        EngineCapability(AuroraEngineId.AUDIO_OVERVIEW, "Audio overview", EngineState.PARTIAL, "Single-speaker narration supports Kokoro or Android TTS. A user-scripted alternating two-speaker export is available when the on-device Kokoro model is installed; automatic dialogue writing is not included."),
         EngineCapability(AuroraEngineId.PRESENTATION, "Presentation", EngineState.READY, "AI slide outlines can be exported as paginated PDF or editable PowerPoint PPTX packages."),
         EngineCapability(AuroraEngineId.INTENT_ROUTER, "Intent router", EngineState.READY, "Local deterministic intent classification is available."),
         EngineCapability(AuroraEngineId.DEEP_RESEARCH, "Deep research", EngineState.READY, "Plans four parallel research branches, can add up to six bounded follow-up sub-branches, validates and deduplicates HTTP(S) sources, and synthesizes a provenance-aware report; it uses search snippets rather than full-page crawling or independent fact verification."),

@@ -128,6 +128,11 @@ fun AudioOverviewScreen(engineSuite: AuroraEngineSuite, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var source by remember { mutableStateOf("") }
+    var dialogue by remember { mutableStateOf(listOf("", "")) }
+    var speakerAVoice by remember { mutableIntStateOf(1) }
+    var speakerBVoice by remember { mutableIntStateOf(5) }
+    var voiceMenu by remember { mutableStateOf(false) }
+    var selectingSpeaker by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("Paste lesson notes or an explanation to create spoken audio.") }
     var outputPath by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -164,6 +169,57 @@ fun AudioOverviewScreen(engineSuite: AuroraEngineSuite, onBack: () -> Unit) {
                 }
             }
         }
+        Divider()
+        Text("Two-speaker conversation", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Write alternating lines for two speakers. This export requires the optional Kokoro model to be installed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { selectingSpeaker = 0; voiceMenu = true }, modifier = Modifier.weight(1f)) {
+                Text("Speaker A · " + (engineSuite.kokoroVoices.firstOrNull { it.id == speakerAVoice }?.label ?: "Voice"))
+            }
+            OutlinedButton(onClick = { selectingSpeaker = 1; voiceMenu = true }, modifier = Modifier.weight(1f)) {
+                Text("Speaker B · " + (engineSuite.kokoroVoices.firstOrNull { it.id == speakerBVoice }?.label ?: "Voice"))
+            }
+        }
+        DropdownMenu(expanded = voiceMenu, onDismissRequest = { voiceMenu = false }) {
+            engineSuite.kokoroVoices.forEach { voice ->
+                DropdownMenuItem(text = { Text(voice.label + " (" + voice.name + ")") }, onClick = {
+                    if (selectingSpeaker == 0) speakerAVoice = voice.id else speakerBVoice = voice.id
+                    voiceMenu = false
+                })
+            }
+        }
+        dialogue.forEachIndexed { index, line ->
+            OutlinedTextField(
+                value = line,
+                onValueChange = { value -> dialogue = dialogue.toMutableList().also { it[index] = value } },
+                label = { Text(if (index % 2 == 0) "Speaker A · Turn " + (index + 1) else "Speaker B · Turn " + (index + 1)) },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = dialogue.size < 20, onClick = { dialogue = dialogue + "" }, modifier = Modifier.weight(1f)) { Text("Add turn") }
+            OutlinedButton(enabled = dialogue.size > 2, onClick = { dialogue = dialogue.dropLast(1) }, modifier = Modifier.weight(1f)) { Text("Remove last") }
+        }
+        Button(enabled = !busy && dialogue.size >= 2 && dialogue.all { it.isNotBlank() }, onClick = {
+            if (!engineSuite.isKokoroVoiceInstalled()) {
+                status = "Install the Kokoro model in Voice settings before creating a two-speaker export."
+            } else {
+                busy = true
+                outputPath = null
+                status = "Synthesizing alternating speaker voices…"
+                scope.launch {
+                    val turns = dialogue.mapIndexed { index, text ->
+                        com.example.data.engines.AudioDialogueTurn(text.trim(), if (index % 2 == 0) speakerAVoice else speakerBVoice)
+                    }
+                    val result = engineSuite.generateTwoSpeakerAudioOverview(turns)
+                    busy = false
+                    status = result.text
+                    val payload = result.payload as? Map<*, *>
+                    outputPath = if (result.success) payload?.get("path") as? String else null
+                }
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Creating two-speaker audio…" else "Generate two-speaker audio") }
         Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
