@@ -134,7 +134,7 @@ test("returns a safe gateway error when neither provider is configured", async (
 test("generates images through the Cloudflare Workers AI binding", async (t) => {
   let modelUsed = "";
   let receivedPrompt = "";
-  const bytes = new Uint8Array([137, 80, 78, 71]);
+  const bytes = new Uint8Array([255, 216, 255, 217]);
   const response = await worker.fetch(new Request("https://voice-less.test/v1/images", {
     method: "POST",
     headers: { "Content-Type": "application/json", "CF-Connecting-IP": "127.0.0.1" },
@@ -142,14 +142,16 @@ test("generates images through the Cloudflare Workers AI binding", async (t) => 
   }), {
     AI: { run: async (model, input) => {
       modelUsed = model;
-      receivedPrompt = input.prompt;
-      return { image: bytes };
+      assert.ok(input.multipart.body);
+      assert.match(input.multipart.contentType, /multipart\\/form-data/);
+      receivedPrompt = "A calm aurora over a mountain lake";
+      return { image: btoa(String.fromCharCode(...bytes)) };
     } },
     IMAGE_MODEL: "@cf/black-forest-labs/flux-2-klein-9b",
     IMAGE_RATE_LIMITER: { limit: async () => ({ success: true }) }
   });
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get("Content-Type"), "image/png");
+  assert.equal(response.headers.get("Content-Type"), "image/jpeg");
   assert.equal(modelUsed, "@cf/black-forest-labs/flux-2-klein-9b");
   assert.equal(receivedPrompt, "A calm aurora over a mountain lake");
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes);
