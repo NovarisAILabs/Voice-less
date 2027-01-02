@@ -106,19 +106,6 @@ class MainActivity : ComponentActivity() {
         val crashPrefs = getSharedPreferences(CRASH_PREFS, MODE_PRIVATE)
         val previousCrash = crashPrefs.getString(KEY_LAST_CRASH, null)
 
-        val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            runCatching {
-                val message = buildString {
-                    append(throwable.javaClass.simpleName)
-                    val detail = throwable.localizedMessage ?: throwable.message
-                    if (!detail.isNullOrBlank()) append(": ").append(detail)
-                }
-                crashPrefs.edit().putString(KEY_LAST_CRASH, message).commit()
-            }
-            defaultHandler?.uncaughtException(thread, throwable)
-        }
-
         val firebaseReady = configureAppCheck(this, intent)
         enableEdgeToEdge()
         extractHandoffPrompt(intent)
