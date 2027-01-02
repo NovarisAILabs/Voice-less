@@ -138,7 +138,7 @@ class AuroraEngineSuite(
         EngineCapability(AuroraEngineId.MARKET_DATA, "Market data", EngineState.READY, "Specialised live crypto/equity/FX quotes; broad statistics, SEO, business intelligence, dataset analysis and evidence-backed forecasting are handled through the Deep Research intelligence workflow."),
         EngineCapability(AuroraEngineId.CALCULATOR, "Calculator", EngineState.READY, "Offline arithmetic parser; no eval or arbitrary code execution."),
         EngineCapability(AuroraEngineId.TRANSLATION, "Translation", EngineState.READY, "Can route translation prompts through the configured AI repository."),
-        EngineCapability(AuroraEngineId.LEARNING, "Learning", EngineState.PARTIAL, "Flashcard generation and persistent local SM-2 scheduling are available to callers. A user-facing deck and review interface is not integrated."),
+        EngineCapability(AuroraEngineId.LEARNING, "Learning", EngineState.READY, "AI-generated flashcards from supplied notes, locally saved decks, and SM-2 spaced-repetition review are available in the Learning screen."),
         EngineCapability(AuroraEngineId.QR_BARCODE, "QR and barcode", EngineState.READY, "ML Kit decodes supplied images and the user-started CameraX scanner performs live QR/barcode recognition on-device; camera permission is requested only when the user opens the scanner."),
         EngineCapability(AuroraEngineId.DEVICE_CONTROL, "Device control", EngineState.READY, "Existing Android controller supports permitted device actions and settings panels.")
     )
@@ -1499,6 +1499,50 @@ class AuroraEngineSuite(
         }
     }
 
+    /** Generate a validated flashcard set from user-provided study notes. */
+    suspend fun generateFlashcards(source: String, count: Int = 8): EngineResult {
+        val notes = source.trim()
+        if (notes.length < 40) return EngineResult(false, "Add at least a few sentences of study notes first.")
+        if (notes.length > 30000) return EngineResult(false, "Study notes are limited to 30,000 characters per generation.")
+        val requested = count.coerceIn(3, 15)
+        val prompt = """
+            Create exactly $requested useful study flashcards from the notes below.
+            Return ONLY a valid JSON array. Each item must have string fields "front" and "back".
+            Questions should test understanding and recall; answers should be concise and grounded only in the notes.
+            Do not add markdown fences or text outside the JSON array.
+            NOTES:
+            $notes
+        """.trimIndent()
+        var response: String? = null
+        var failure: String? = null
+        return try {
+            ai.streamResponse(prompt, "auto", emptyList(), "normal").collect { event ->
+                when (event) {
+                    is AiStreamEvent.Completed -> response = event.fullMarkdown
+                    is AiStreamEvent.Error -> failure = event.message
+                    else -> Unit
+                }
+            }
+            if (failure != null) return EngineResult(false, failure!!)
+            val raw = response ?: return EngineResult(false, "The AI did not return flashcards. Please try again.")
+            val start = raw.indexOf("[")
+            val end = raw.lastIndexOf("]")
+            if (start < 0 || end <= start) return EngineResult(false, "The AI response was not a flashcard list. Please try again.")
+            val array = org.json.JSONArray(raw.substring(start, end + 1))
+            val cards = (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val frontText = item.optString("front").trim()
+                val backText = item.optString("back").trim()
+                if (frontText.isBlank() || backText.isBlank() || frontText.length > 1000 || backText.length > 2000) null else frontText to backText
+            }.distinctBy { it.first.lowercase(Locale.ROOT) }
+            if (cards.size < 3) EngineResult(false, "Only " + cards.size + " valid cards were returned. Try clearer notes.")
+            else EngineResult(true, "Generated " + cards.size + " flashcards from your notes.", cards)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            EngineResult(false, error.message ?: "Flashcard generation failed.")
+        }
+    }
     /** Register a generated flashcard for local spaced-repetition review. */
     fun registerFlashcard(cardId: String, nowMillis: Long = System.currentTimeMillis()): EngineResult {
         val normalizedId = cardId.trim()

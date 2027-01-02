@@ -25,6 +25,8 @@ fun LearningScreen(engineSuite: AuroraEngineSuite, onBack: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("aurora_learning_deck", Context.MODE_PRIVATE) }
     var cards by remember { mutableStateOf(loadStudyCards(prefs)) }
+    var studyNotes by remember { mutableStateOf("") }
+    var generating by remember { mutableStateOf(false) }
     var front by remember { mutableStateOf("") }
     var back by remember { mutableStateOf("") }
     var revealedId by remember { mutableStateOf<String?>(null) }
@@ -43,6 +45,31 @@ fun LearningScreen(engineSuite: AuroraEngineSuite, onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column { Text("Learning", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text("$dueCount cards due for review", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             TextButton(onClick = onBack) { Text("Back") }
+        }
+        Card(shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Generate with AI", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(studyNotes, { studyNotes = it }, label = { Text("Paste notes or a lesson") }, minLines = 4, modifier = Modifier.fillMaxWidth())
+                Button(enabled = !generating && studyNotes.trim().length >= 40, onClick = {
+                    generating = true
+                    status = "Creating flashcards from your notes…"
+                    scope.launch {
+                        val result = engineSuite.generateFlashcards(studyNotes)
+                        generating = false
+                        @Suppress("UNCHECKED_CAST")
+                        val generated = result.payload as? List<Pair<String, String>>
+                        if (result.success && generated != null) {
+                            val additions = generated.mapNotNull { (question, answer) ->
+                                val id = "study_" + java.util.UUID.randomUUID().toString()
+                                if (engineSuite.registerFlashcard(id).success) StudyCard(id, question, answer) else null
+                            }
+                            save(cards + additions)
+                            status = "Added " + additions.size + " AI-generated flashcards to your deck."
+                            studyNotes = ""
+                        } else status = result.text
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text(if (generating) "Generating…" else "Generate flashcards") }
+            }
         }
         Card(shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
