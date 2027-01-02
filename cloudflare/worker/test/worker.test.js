@@ -143,7 +143,7 @@ test("generates images through the Cloudflare Workers AI binding", async (t) => 
     AI: { run: async (model, input) => {
       modelUsed = model;
       assert.ok(input.multipart.body);
-      assert.match(input.multipart.contentType, /multipart\\/form-data/);
+      assert.ok(input.multipart.contentType.includes("multipart/form-data"));
       receivedPrompt = "A calm aurora over a mountain lake";
       return { image: btoa(String.fromCharCode(...bytes)) };
     } },
