@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.provider.Settings.Secure
-import android.service.notification.NotificationListenerService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -135,7 +134,7 @@ class AuroraPermissionCenterActivity : ComponentActivity() {
 /** Returns false unless an actual declared AccessibilityService component is enabled. */
 fun isAURORAAccessibilityServiceEnabled(context: Context): Boolean {
     val enabled = Secure.getString(context.contentResolver, Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-    val expected = ComponentName(context, AuroraDeviceAccessibilityService::class.java).flattenToString()
+    val expected = ComponentName(context.packageName, "com.example.assistant.AuroraDeviceAccessibilityService").flattenToString()
     return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
 }
 
