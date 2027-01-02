@@ -126,7 +126,12 @@ object AuroraCapabilityCatalog {
     }
 
     private fun nativePermissions(type: PhoneActionType): Set<String> = when (type) {
-        PhoneActionType.OPEN_CAMERA -> emptySet() // Camera app owns its own camera permission.
+        // CameraManager.setTorchMode is a camera-service operation and requires CAMERA.
+        // Opening the external camera app itself does not require AURORA to hold CAMERA.
+        PhoneActionType.FLASHLIGHT_ON,
+        PhoneActionType.FLASHLIGHT_OFF,
+        PhoneActionType.FLASHLIGHT_TOGGLE -> setOf(android.Manifest.permission.CAMERA)
+        PhoneActionType.OPEN_CAMERA -> emptySet()
         else -> emptySet()
     }
 
