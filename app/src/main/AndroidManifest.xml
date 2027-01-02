@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -16,6 +17,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
 
     <queries>
@@ -54,99 +56,37 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
 
-        <activity
-            android:name=".ui.identity.AuroraIdentityStudioActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:theme="@style/Theme.MyApplication" />
+        <activity android:name=".ui.identity.AuroraIdentityStudioActivity" android:exported="false" android:screenOrientation="portrait" android:theme="@style/Theme.MyApplication" />
+        <activity android:name=".ui.onboarding.AuroraOnboardingActivity" android:exported="false" android:screenOrientation="portrait" android:theme="@style/Theme.MyApplication" />
 
-        <activity
-            android:name=".ui.onboarding.AuroraOnboardingActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:theme="@style/Theme.MyApplication" />
-
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:launchMode="singleTop"
-            android:theme="@style/Theme.MyApplication"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:host="mcp-oauth" android:pathPrefix="/callback" android:scheme="aurora" />
-            </intent-filter>
+        <activity android:name=".MainActivity" android:exported="true" android:label="@string/app_name" android:launchMode="singleTop" android:theme="@style/Theme.MyApplication" android:windowSoftInputMode="adjustResize">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:host="mcp-oauth" android:pathPrefix="/callback" android:scheme="aurora" /></intent-filter>
         </activity>
 
-        <activity
-            android:name=".assistant.AssistOverlayActivity"
-            android:excludeFromRecents="true"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:taskAffinity=""
-            android:theme="@style/Theme.Aurora.Overlay"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.ASSIST" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VOICE_COMMAND" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.search.action.GLOBAL_SEARCH" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
+        <activity android:name=".assistant.AuroraPermissionCenterActivity" android:exported="false" android:theme="@style/Theme.MyApplication" />
+        <activity android:name=".assistant.AssistOverlayActivity" android:excludeFromRecents="true" android:exported="true" android:launchMode="singleTop" android:taskAffinity="" android:theme="@style/Theme.Aurora.Overlay" android:windowSoftInputMode="adjustResize">
+            <intent-filter><action android:name="android.intent.action.ASSIST" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.VOICE_COMMAND" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
+            <intent-filter><action android:name="android.search.action.GLOBAL_SEARCH" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
         </activity>
 
-        <service
-            android:name=".assistant.AuroraVoiceInteractionService"
-            android:exported="true"
-            android:permission="android.permission.BIND_VOICE_INTERACTION">
+        <service android:name=".assistant.AuroraVoiceInteractionService" android:exported="true" android:permission="android.permission.BIND_VOICE_INTERACTION">
             <meta-data android:name="android.voice_interaction" android:resource="@xml/voice_interaction_service" />
             <intent-filter><action android:name="android.service.voice.VoiceInteractionService" /></intent-filter>
         </service>
-        <service
-            android:name=".assistant.AuroraVoiceInteractionSessionService"
-            android:exported="true"
-            android:permission="android.permission.BIND_VOICE_INTERACTION" />
-        <service
-            android:name=".assistant.AuroraQuickSettingsTileService"
-            android:exported="true"
-            android:icon="@drawable/ic_aurora_tile"
-            android:label="@string/aurora_tile_label"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+        <service android:name=".assistant.AuroraVoiceInteractionSessionService" android:exported="true" android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <service android:name=".assistant.AuroraQuickSettingsTileService" android:exported="true" android:icon="@drawable/ic_aurora_tile" android:label="@string/aurora_tile_label" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
         </service>
-        <activity
-            android:name=".assistant.ScreenCaptureActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:theme="@style/Theme.MyApplication" />
-        <service
-            android:name=".assistant.ScreenCaptureService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
-        <activity
-            android:name=".data.engines.AuroraReminderCallActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTop"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
-            android:theme="@style/Theme.MyApplication" />
-        <receiver
-            android:name=".data.engines.AuroraReminderReceiver"
-            android:enabled="true"
-            android:exported="false">
+        <service android:name=".assistant.AuroraNotificationListenerService" android:label="@string/app_name" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+            <meta-data android:name="android.service.notification" android:resource="@xml/aurora_notification_listener" />
+        </service>
+        <activity android:name=".assistant.ScreenCaptureActivity" android:excludeFromRecents="true" android:exported="false" android:theme="@style/Theme.MyApplication" />
+        <service android:name=".assistant.ScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />
+        <activity android:name=".data.engines.AuroraReminderCallActivity" android:excludeFromRecents="true" android:exported="false" android:launchMode="singleTop" android:showWhenLocked="true" android:turnScreenOn="true" android:theme="@style/Theme.MyApplication" />
+        <receiver android:name=".data.engines.AuroraReminderReceiver" android:enabled="true" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
         </receiver>
     </application>

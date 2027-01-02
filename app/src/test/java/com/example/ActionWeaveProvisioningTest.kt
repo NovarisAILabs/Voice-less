@@ -45,6 +45,33 @@ class ActionWeaveProvisioningTest {
         assertEquals(ActionWeaveProvisioningStatus.NEEDS_APP_UPDATE, result.status)
     }
 
+    @Test fun `camera adapter requires manifest declaration before permission request`() {
+        val result = ActionWeaveAdapterProvisioner.evaluate(
+            "android.camera.capture",
+            snapshot(
+                bundled = setOf("android.camera.capture"),
+                declared = emptySet(),
+                consented = setOf("android.camera.capture"),
+                remote = setOf("aurora_adapter_camera_capture")
+            )
+        )
+        assertEquals(ActionWeaveProvisioningStatus.NEEDS_APP_UPDATE, result.status)
+    }
+
+    @Test fun `camera adapter requests runtime permission after consent`() {
+        val result = ActionWeaveAdapterProvisioner.evaluate(
+            "android.camera.capture",
+            snapshot(
+                bundled = setOf("android.camera.capture"),
+                declared = setOf(ActionWeaveAdapterProvisioner.CAMERA),
+                consented = setOf("android.camera.capture"),
+                remote = setOf("aurora_adapter_camera_capture")
+            )
+        )
+        assertEquals(ActionWeaveProvisioningStatus.NEEDS_RUNTIME_PERMISSION, result.status)
+        assertTrue(result.missingRuntimePermissions.contains(ActionWeaveAdapterProvisioner.CAMERA))
+    }
+
     @Test fun `adapter consent comes before Android runtime permission request`() {
         val result = ActionWeaveAdapterProvisioner.evaluate("android.audio.capture", snapshot())
         assertEquals(ActionWeaveProvisioningStatus.NEEDS_USER_CONSENT, result.status)
