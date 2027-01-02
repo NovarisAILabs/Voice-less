@@ -23,6 +23,7 @@ private data class StudyCard(val id: String, val front: String, val back: String
 @Composable
 fun LearningScreen(engineSuite: AuroraEngineSuite, onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("aurora_learning_deck", Context.MODE_PRIVATE) }
     var cards by remember { mutableStateOf(loadStudyCards(prefs)) }
     var studyNotes by remember { mutableStateOf("") }
